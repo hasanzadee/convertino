@@ -31,6 +31,11 @@ jobs:
       - name: Documents, books, mail, CAD, fonts, 3D
         shell: bash
         run: bash tools/formats-smoke.sh dist/win-x64/Convertino.exe
+      - name: ffmpeg
+        run: choco install ffmpeg -y --no-progress | Select-Object -Last 3
+      - name: PDF, photo, sound and handling
+        shell: bash
+        run: for t in docs photo media handy; do echo "== $t"; bash tools/$t-smoke.sh dist/win-x64/Convertino.exe > $t.log 2>&1 || { tail -40 $t.log; echo "::error::$t $(grep -iE 'fail|error' $t.log | tail -3 | tr '\n' ' ')"; exit 1; }; tail -1 $t.log; done
       - name: Browser drop self-test
         shell: pwsh
         run: |
@@ -100,6 +105,8 @@ jobs:
         run: bash tools/recipes-smoke.sh dist/linux-x64/convertino
       - name: Documents, books, mail, CAD, fonts, 3D
         run: bash tools/formats-smoke.sh dist/linux-x64/convertino
+      - name: PDF, photo, sound and handling
+        run: for t in docs photo media handy; do echo "== $t"; bash tools/$t-smoke.sh dist/linux-x64/convertino > $t.log 2>&1 || { tail -40 $t.log; echo "::error::$t $(grep -iE 'fail|error' $t.log | tail -3 | tr '\n' ' ')"; exit 1; }; tail -1 $t.log; done
       - name: Browser drops (self-test, fetch)
         run: |
           ./dist/linux-x64/convertino --browser-drop-selftest webtest
@@ -147,6 +154,10 @@ jobs:
         run: tools/mac-smoke.sh dist/Convertino.app ${{ matrix.arch == 'arm64' && '--gui' || '' }}
       - name: Documents, books, mail, CAD, fonts, 3D
         run: bash tools/formats-smoke.sh dist/Convertino.app/Contents/MacOS/convertino
+      - name: ffmpeg
+        run: command -v ffmpeg || brew install -q ffmpeg
+      - name: PDF, photo, sound and handling
+        run: for t in docs photo media handy; do echo "== $t"; bash tools/$t-smoke.sh dist/Convertino.app/Contents/MacOS/convertino > $t.log 2>&1 || { tail -40 $t.log; echo "::error::$t $(grep -iE 'fail|error' $t.log | tail -3 | tr '\n' ' ')"; exit 1; }; tail -1 $t.log; done
       - name: Zip the app
         if: always()
         run: ditto -c -k --keepParent dist/Convertino.app convertino-macos-${{ matrix.arch }}-ci.zip

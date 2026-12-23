@@ -52,11 +52,21 @@ Converting a file usually means opening an app, finding *Export…*, picking a f
 | 💬 **Subtitles** | SRT ⇄ VTT ⇄ ASS/SSA (and LRC) with exact timings and italics, a video's subtitle track → SRT |
 | 🔡 **Encodings** | Any text file (TXT, MD, CSV, JSON, SRT…) → UTF-8 from Windows-1251/1252/1254, KOI8-R, DOS 866 or UTF-16; LF ⇄ CRLF |
 | ✂️ **Editors** | **Crop**, **Add BG** (screenshot beautifier), **Annotate** (arrows, text, numbered steps, highlighter), **Redact** (pixelate / blur / black, *find text automatically*), **Adjust** (light, colour, sharpen, vignette, rotate, resize) |
-| 🤖 **Cut out** | AI background removal (BiRefNet-lite), fully offline, GPU-accelerated on Windows |
+| 🤖 **Photo AI** | **Cut out** the background, **Upscale** ×2 / ×4, **Erase** an object, **Blur faces** and number plates. Offline; each model is [downloaded only if you want it](#ai-models-optional) |
+| 🪪 **ID photo & Scan** | Passport and ID formats with a head-height guide and a 10×15 cm print sheet; a photographed page straightened into a clean scan |
+| 🎯 **Fit into a size** | A video, photo or PDF under 10 / 20 / 25 / 50 / 100 MB or your own limit, for chats and e-mail |
+| ✂️ **Video** | **Trim** on a timeline, **Join**, **Burn in** subtitles, **9:16** for Reels and TikTok |
+| 🎙 **Speech & sound** | Speech → TXT / SRT / VTT with Whisper, offline; **Denoise**, **Clean voice**, vocals and music apart |
 | 🔤 **Text** | Copy text from images and scanned PDFs (Windows OCR / Apple Vision / Tesseract) |
 | 🧹 **Clean** | Strip EXIF & GPS — losslessly for JPEGs; strip PDF metadata |
 | 🗜 **Compress** | Smart image compression with the savings shown: `1.2 MB → 340 KB (−72%)` |
-| 📑 **PDF tools** | Merge, split, rotate, page numbers, cover image, extract every image at original quality, compress (with Ghostscript) |
+| 📑 **PDF tools** | Merge, split, rotate, page numbers, cover image, extract every image at original quality, compress (with Ghostscript); **Searchable** scans, **Sign** (a picture, not a certificate), **Watermark**, **Password** / **Unlock**, **Fill in** forms, tables → XLSX |
+| 🔍 **Compare** | Drop two documents together: a report with every added and removed word marked |
+| ✍️ **Rename** | Many files by a pattern (`{taken}_{n:3}`), with a live preview and Undo |
+| 📱 **To phone** | A QR code, and the phone fetches the files over your own Wi-Fi, or sends you some |
+| 🗂 **Shelf** | Collect files from several folders, then open one flower for all of them |
+| 🔎 **Search & favourites** | Type `pdf` while the flower is open; reorder, hide and star petals in the panel |
+| 🧩 **Plugins** | Petals made by other people, shown to you before they run ([docs](docs/PLUGINS.md)) |
 | 📥 **Watch folders** | New files in a folder convert by themselves into its `Converted` subfolder (panel, or `convertino watch`) |
 | 🧪 **Recipes** | Chain petals into one: *Web-ready* = Full HD → WEBP → Clean, *Email PDF* = PDF → Compress, *Insta square* = Square → JPG. They get a ring of their own right after Convert; make them in the panel (one-click templates or a small builder), with `convertino recipe add` or in `recipes.json`. Only the final result lands ([how](#recipes-and-your-own-commands)) |
 | ⚙️ **Your commands** | Your own programs as petals (`optipng`, `ffmpeg`, an upload script…) with `{in}` / `{out}` placeholders, run without a shell so file names can't inject anything; they can be recipe steps too |
@@ -165,13 +175,26 @@ PDF rendering and OCR use what's built into macOS (CoreGraphics, the Vision fram
 
 Intel Macs get every petal except **Cut out**: ONNX Runtime ships no Intel-Mac build.
 
-### AI cut-out (optional, all platforms)
+### AI models (optional)
 
-The **Cut out** petal appears once its model is installed (224 MB, one-time, checked against its SHA-256):
+No model comes with Convertino. A petal that needs one says how big it is and asks before the first download; after that it works offline. Or fetch them ahead:
 
 ```bash
-convertino model install
+convertino model list
+convertino model install cutout
 ```
+
+| For | Model | Size |
+|---|---|---|
+| Cut out | BiRefNet-lite (MIT) | 214 MB |
+| Upscale | Real-ESRGAN x4v3 (BSD-3) | 5 MB |
+| Erase | LaMa (Apache-2.0) | 88 MB |
+| Blur faces, plates | YuNet (MIT), LPD-YuNet (Apache-2.0) | 4 MB |
+| Speech to text | Whisper base / small / large (MIT) | 141 / 465 / 547 MB |
+| Clean voice | DeepFilterNet3 (MIT) | 8 MB |
+| Vocals and music | Spleeter (MIT) | 38 MB |
+
+Speech: *small* is fine for the big languages; for Azerbaijani and other smaller ones take *large*. Models that run on ONNX Runtime need Apple silicon on a Mac; Whisper also runs on Intel. On Linux speech needs `libgomp1`. Don't want any of it? Turn off **AI petals** in the panel.
 
 ## Using it
 
@@ -241,7 +264,7 @@ No file to drag? Two global shortcuts open the same flower anyway (on Linux, <kb
 | **Image** | PNG · JPG · WEBP · AVIF · PDF · GIF | Cut out · Compress · Clean · Adjust · Annotate · Add BG · Crop · Redact · Text |
 | **Several images** | same, as a batch; PDF merges them | Compress · Clean · Cut out · Text · Zip |
 | **Images + PDFs** | Merge into one PDF · Zip · Path | |
-| **PDF** | DOCX · JPG · TXT · PNG | Text (OCR) · Split · Rotate · Clean · Merge · Zip |
+| **PDF** | DOCX · JPG · TXT · PNG · XLSX | Sign · Fill in · Searchable · Password · Watermark · Text (OCR) · Split · Rotate · Clean · Merge · Zip |
 | **Word / RTF / ODT** | PDF · DOCX · TXT · PNG pages · HTML · MD · EPUB *(RTF · ODT with an office suite)* | Zip · Path · SHA-256 |
 | **Excel / CSV / ODS** | PDF · XLSX · CSV · ODS · HTML · JSON · MD *(CSV ⇄ XLSX, JSON and the HTML / Markdown tables without an office suite)* | Zip · Path · SHA-256 |
 | **JSON / YAML / TOML / XML** | JSON · YAML · TOML · XML · CSV · XLSX *(+ JSONL for JSON)* | Pretty · Minify *(JSON, XML)* · Copy · Zip · Path · SHA-256 · Base64 |
@@ -249,7 +272,7 @@ No file to drag? Two global shortcuts open the same flower anyway (on Linux, <kb
 | **PowerPoint / ODP** | PDF · PNG slides · PPTX · ODP | Zip · Path · SHA-256 |
 | **Markdown** | HTML · PDF · DOCX · Copy | UTF-8 · LF/CRLF · Zip · Path · SHA-256 |
 | **Text** | PDF · DOCX · Copy | UTF-8 · LF/CRLF · Zip · Path · SHA-256 · Base64 |
-| **Video** | MP4 · WEBM · GIF · MP3 · MOV · MKV · WAV | Compress · 720p · Mute · Frame · Subtitles |
+| **Video** | MP4 · WEBM · GIF · MP3 · MOV · MKV · WAV · TXT / SRT / VTT | Trim · Join · Burn in · Speech · Denoise · Compress · 720p · Mute · Frame · Subtitles |
 | **Audio** | MP3 · M4A · WAV · FLAC · OGG · OPUS | Loudness · Trim silence · Zip · Path |
 | **Subtitles** (SRT / VTT / ASS / SSA / LRC) | SRT · VTT · ASS · TXT | UTF-8 · LF/CRLF · Zip · Path · SHA-256 |
 | **Archive** (ZIP, 7Z, RAR, TAR, TAR.GZ…) | Extract · Path · SHA-256 | Split · MD5 · SHA-1 · SHA-512 |
@@ -283,7 +306,7 @@ Newer kinds:
 | **INI · ENV · PLIST** | JSON · YAML · TOML · XML |
 | **Pictures, also to** | JPEG 2000 · PSD · DDS · TGA · EXR · PPM, from camera RAW of every big maker |
 
-Petals only appear when the engine behind them is available. Without Microsoft Office or LibreOffice, Convertino lays documents out itself and prints them with the Chromium browser you already have (Chrome, Edge, Brave…; hidden, offline and with a throwaway profile). That keeps text, styles, tables, pictures and slides; charts become tables of their numbers, and PDF → DOCX carries the text only.
+Petals only appear when the engine behind them is available. Without Microsoft Office or LibreOffice, Convertino lays documents out itself and prints them with the Chromium browser you already have (Chrome, Edge, Brave…; hidden, offline and with a throwaway profile). That keeps text, styles, tables, pictures and slides; common charts are drawn, rarer ones become tables of their numbers, and PDF → DOCX carries the text only.
 Plain-text files of any kind (TXT, Markdown, CSV/TSV, JSON, YAML, XML, INI, HTML, scripts, subtitles…) also get **UTF-8** and **LF** or **CRLF** (whichever the file doesn't use) at the front of their tools; files with NUL bytes are treated as binary and never get them.
 
 ## Recipes and your own commands
@@ -355,7 +378,13 @@ convertino clip --to jpg --out ~/Desktop          # also webp, pdf…; text: md,
 convertino convert page.html --to pdf             # web pages, books, mail, DWG, fonts, 3D…
 convertino run mergepdf *.html                    # one PDF, in page1, page2, page10 order
 convertino update                                 # install the latest release (--check: only look)
-convertino model install | status | remove        # the AI cut-out model
+convertino model list | install | remove <id>     # the optional AI models
+convertino run fit-20 clip.mp4                    # under 20 MB (any number)
+convertino media trim | speech | join …           # options: convertino media
+convertino pdf lock | unlock | sign | watermark | form …
+convertino rename *.jpg --pattern "{taken}_{n:3}"   # shows the names; --apply renames, --undo takes it back
+convertino send <files> · convertino receive      # QR code for a phone on the same network
+convertino petals image · convertino plugin list
 convertino watch ~/Inbox --to pdf                 # convert every new file there, until Ctrl+C
 convertino watch add ~/Inbox --to webp            # same, run by the desktop app (also: watch list | remove)
 convertino recipe add Web-ready --steps fithd,to-webp,meta   # a chain of petals as one (also: recipe list | run | remove)

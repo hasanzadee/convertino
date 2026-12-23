@@ -18,8 +18,16 @@ Convertino is MIT-licensed. It builds on these projects (all used unmodified, vi
 | [MiniExcel](https://github.com/mini-software/MiniExcel) 1.46.0 | Apache-2.0 | reading and writing XLSX without an office suite |
 | [ZXing.Net](https://github.com/micjahn/ZXing.Net) 0.16.11 | Apache-2.0 | reading QR / Data Matrix / Aztec codes |
 | [QRCoder](https://github.com/Shane32/QRCoder) 1.6.0 | MIT | making QR codes (PNG written by QRCoder itself, no System.Drawing) |
-| [ONNX Runtime](https://github.com/microsoft/onnxruntime) (+ DirectML) | MIT | running the cut-out model |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) (+ DirectML) | MIT | running the photo and sound models |
 | [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) — `BiRefNet_lite` ONNX export by [onnx-community](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX) | MIT | background removal model (downloaded on request, not redistributed) |
+| [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) general x4v3 | BSD-3-Clause | upscaling model (downloaded on request) |
+| [LaMa](https://github.com/advimman/lama), [OpenCV Zoo](https://github.com/opencv/opencv_zoo) export | Apache-2.0 | erasing model (downloaded on request) |
+| [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet), OpenCV Zoo | MIT | face finder (downloaded on request) |
+| [LPD-YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/license_plate_detection_yunet), OpenCV Zoo | Apache-2.0 | number plate finder (downloaded on request) |
+| [Whisper.net](https://github.com/sandrohanea/whisper.net) 1.9.6 / [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | MIT | running the speech models |
+| [Whisper](https://github.com/openai/whisper) | MIT | speech to text models (downloaded on request) |
+| [DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet) | MIT / Apache-2.0 | voice clean-up model (downloaded on request) |
+| [Spleeter](https://github.com/deezer/spleeter) 2 stems | MIT | vocals and music model (downloaded on request) |
 | [Avalonia](https://github.com/AvaloniaUI/Avalonia) | MIT | Linux and macOS user interface |
 | [Inter](https://github.com/rsms/inter) (via Avalonia.Fonts.Inter) | OFL-1.1 | Linux / macOS UI font |
 | [Catppuccin](https://github.com/catppuccin/catppuccin) palette | MIT | colour themes |

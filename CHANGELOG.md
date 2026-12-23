@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.6.0 — 2026-12-23
+
+The things you'd otherwise open another program for: sign, unlock, trim, transcribe, erase, straighten, rename, send to the phone.
+
+**Video and sound** (with ffmpeg)
+- **Fit into a size**: 10, 20 (Discord), 25 (e-mail), 50, 100 MB or your own number, for videos, photos and PDFs. The result is really under the limit, or it says that it can't be done.
+- **Trim** on a timeline (keep a piece or cut it out, exact or fast), **Join** videos of any size and format, **Burn in** subtitles, **9:16** for Reels and TikTok (cropped, or whole on a blurred background).
+- **Speech → TXT, SRT, VTT**, offline, with Whisper. **Denoise**, **Clean voice**, and a song split into **vocals and music**.
+
+**PDF and documents**
+- **Searchable**: a scan gets an invisible text layer you can select and search; the pages themselves stay as they were.
+- **Sign** (a picture of your signature or a stamp, not a digital certificate), **Watermark** (pictures too), **Password** (AES-256) and **Unlock** when you know it, **Fill in** forms.
+- Tables from a PDF → **XLSX**. Two documents dropped together → **Compare**, with every added and removed word marked.
+- Charts in Word, Excel and PowerPoint files are drawn as charts without an office suite.
+
+**Photos**
+- **Upscale** ×2 and ×4, **Erase** an object with a brush, **Blur faces** and number plates (check the result before you share it: small or covered plates can be missed).
+- **ID photo**: eight formats, a head-height guide, a white background, a 10×15 cm print sheet.
+- **Scan**: a photographed page straightened and evened out, by hand or automatically.
+
+**Handling**
+- **Type to search** the petals while the flower is open. **Your own petals**: reorder, hide, star favourites.
+- **Rename** many files by a pattern, with a preview and Undo. **Shelf**: collect files from several folders, then open one flower for all of them.
+- **To phone**: a QR code, and the phone fetches the files over your own network; it can send files back too.
+- **Plugins** made by other people ([how to write one](docs/PLUGINS.md)). Convertino shows what a plugin would run and asks first.
+- Windows: an optional **Convertino** menu in Explorer's right-click menu, with the conversions for that type of file.
+
+**AI models are optional.** None comes with the app: the petal tells you the size and asks before the first download, then works offline. **AI petals** in the panel hides them, and lists the downloaded ones with a button to remove them.
+
 ## 1.5.0 — 2026-12-23
 
 Twice as many formats, and documents that convert with nothing else installed.

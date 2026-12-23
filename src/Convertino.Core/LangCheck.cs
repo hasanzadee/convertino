@@ -20,7 +20,7 @@ public static class LangCheck
     /// </summary>
     static readonly Dictionary<string, int[]> Calls = new()
     {
-        ["L.T"] = [0], ["L.N"] = [1], ["L.En"] = [0], ["Tool"] = [1, 3], ["Catalog.Tool"] = [1, 3], ["Editor"] = [1, 3],
+        ["L.T"] = [0], ["L.N"] = [1], ["L.En"] = [0], ["Tool"] = [1, 3], ["Catalog.Tool"] = [1, 3], ["Editor"] = [1, 3], ["Window"] = [1, 3],
     };
 
     /// <summary>Catalog.cs's own helpers: the hints of Fmt and Pack, and its local F / D that hand a hint on to Fmt.</summary>
