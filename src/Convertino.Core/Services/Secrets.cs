@@ -25,7 +25,7 @@ public static class Secrets
         try
         {
             if (OperatingSystem.IsMacOS() && !Own) return Mac.Get(id);
-            if (OperatingSystem.IsLinux() && !Own && Tool(null, "lookup", "app", "convertino", "key", id) is { Length: > 0 } found) return found;
+            if (OperatingSystem.IsLinux() && !Own && Vault(null, "lookup", "app", "convertino", "key", id) is { Length: > 0 } found) return found;
             var file = FileOf(id);
             if (!File.Exists(file)) return null;
             var b = File.ReadAllBytes(file);
@@ -44,8 +44,8 @@ public static class Secrets
         if (OperatingSystem.IsMacOS() && !Own) { Mac.Set(id, drop ? null : value); return; }
         if (OperatingSystem.IsLinux() && !Own)
         {
-            if (drop) Tool(null, "clear", "app", "convertino", "key", id);
-            else if (Tool(value, "store", "--label=Convertino: " + id, "app", "convertino", "key", id) != null && Tool(null, "lookup", "app", "convertino", "key", id) == value) { File.Delete(FileOf(id)); return; }
+            if (drop) Vault(null, "clear", "app", "convertino", "key", id);
+            else if (Vault(value, "store", "--label=Convertino: " + id, "app", "convertino", "key", id) != null && Vault(null, "lookup", "app", "convertino", "key", id) == value) { File.Delete(FileOf(id)); return; }
         }
         var file = FileOf(id);
         if (drop) { if (File.Exists(file)) File.Delete(file); return; }
@@ -63,7 +63,7 @@ public static class Secrets
     }
 
     /// <summary>secret-tool's answer, or null when it isn't there, says no or waits for a password nobody types. The secret goes in through its input.</summary>
-    static string? Tool(string? input, params string[] args)
+    static string? Vault(string? input, params string[] args)
     {
         if (Paths.Which("secret-tool") is not { } exe) return null;
         try

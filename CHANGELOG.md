@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.7.0
+
+**Translate**: drop a file, pick a language, and get the same file in that language beside it: `contract (ru).docx`.
+
+- **Keeps the document**: styles, tables, pictures, links, formulas, code and subtitle timings stay as they were. Word, Excel, PowerPoint, OpenDocument, HTML, Markdown, TXT, EPUB, SRT / VTT / ASS and PDF.
+- **PDF in place**: the words on the page are taken out and the translation is written into the same boxes, a little smaller where it's longer. Its fonts are replaced by similar ones, and a scan needs **Searchable** first.
+- **Convert and translate at once**: PDF → translated DOCX, DOCX → translated PDF, and the other conversions you already have.
+- **On your computer**: Mozilla's Firefox translation models, 57 languages and English, 26 to 69 MB for each language, downloaded once after you agree. No account, nothing sent, and they run on Intel Macs too. Between two languages other than English the text goes through English, which costs some accuracy.
+- **Or online with your own key**: Google Cloud Translation or DeepL; or your own LibreTranslate, Ollama or LM Studio server. Convertino asks before text goes to a company for the first time. Keys are kept encrypted by Windows, in the macOS keychain or the Linux secret service (without one: in a file only you can read), never in the settings.
+- Command line: `convertino translate report.docx --to ru`.
+
+A machine wrote these translations: have someone read a contract before you sign it.
+
 ## 1.6.0 — 2026-12-23
 
 The things you'd otherwise open another program for: sign, unlock, trim, transcribe, erase, straighten, rename, send to the phone.

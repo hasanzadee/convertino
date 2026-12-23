@@ -27,7 +27,7 @@ Converting a file usually means opening an app, finding *Export…*, picking a f
 
 - **No windows to open.** The flower appears where your cursor is, and only while you drag.
 - **Nothing to configure.** The output goes beside the source (`photo.heic` → `photo.jpg`), never overwriting anything.
-- **Offline.** Every conversion, OCR and the AI cut-out run on your machine.
+- **Offline.** Every conversion, OCR and the AI models run on your machine. Only translation can use an online service, if you choose one.
 - **Fast.** Most image conversions finish in under 100 ms. Long jobs (video, office documents) show a progress card you can cancel.
 
 ## Highlights
@@ -57,6 +57,7 @@ Converting a file usually means opening an app, finding *Export…*, picking a f
 | 🎯 **Fit into a size** | A video, photo or PDF under 10 / 20 / 25 / 50 / 100 MB or your own limit, for chats and e-mail |
 | ✂️ **Video** | **Trim** on a timeline, **Join**, **Burn in** subtitles, **9:16** for Reels and TikTok |
 | 🎙 **Speech & sound** | Speech → TXT / SRT / VTT with Whisper, offline; **Denoise**, **Clean voice**, vocals and music apart |
+| 🌐 **Translate** | Word, Excel, PowerPoint, OpenDocument, PDF, HTML, Markdown, EPUB, subtitles and text into another language, with layout and formatting kept, or straight into another format. Offline, or with your own Google Cloud, DeepL, LibreTranslate or Ollama ([how](#translating)) |
 | 🔤 **Text** | Copy text from images and scanned PDFs (Windows OCR / Apple Vision / Tesseract) |
 | 🧹 **Clean** | Strip EXIF & GPS — losslessly for JPEGs; strip PDF metadata |
 | 🗜 **Compress** | Smart image compression with the savings shown: `1.2 MB → 340 KB (−72%)` |
@@ -193,8 +194,9 @@ convertino model install cutout
 | Speech to text | Whisper base / small / large (MIT) | 141 / 465 / 547 MB |
 | Clean voice | DeepFilterNet3 (MIT) | 8 MB |
 | Vocals and music | Spleeter (MIT) | 38 MB |
+| Translate | Firefox Translations (MPL-2.0), one for each language | 26–69 MB |
 
-Speech: *small* is fine for the big languages; for Azerbaijani and other smaller ones take *large*. Models that run on ONNX Runtime need Apple silicon on a Mac; Whisper also runs on Intel. On Linux speech needs `libgomp1`. Don't want any of it? Turn off **AI petals** in the panel.
+Speech: *small* is fine for the big languages; for Azerbaijani and other smaller ones take *large*. Models that run on ONNX Runtime need Apple silicon on a Mac; Whisper and Translate also run on Intel. On Linux speech needs `libgomp1`. Don't want any of it? Turn off **AI petals** in the panel.
 
 ## Using it
 
@@ -309,6 +311,26 @@ Newer kinds:
 Petals only appear when the engine behind them is available. Without Microsoft Office or LibreOffice, Convertino lays documents out itself and prints them with the Chromium browser you already have (Chrome, Edge, Brave…; hidden, offline and with a throwaway profile). That keeps text, styles, tables, pictures and slides; common charts are drawn, rarer ones become tables of their numbers, and PDF → DOCX carries the text only.
 Plain-text files of any kind (TXT, Markdown, CSV/TSV, JSON, YAML, XML, INI, HTML, scripts, subtitles…) also get **UTF-8** and **LF** or **CRLF** (whichever the file doesn't use) at the front of their tools; files with NUL bytes are treated as binary and never get them.
 
+## Translating
+
+**Translate** is in the Tools ring of every file with words in it. Choose the language, what translates, and the format of the result; the language of the file is found out. The original is never changed.
+
+| Translate with | Needs | Your text |
+|---|---|---|
+| **On this computer** | a download of 26–69 MB for each language | stays here |
+| **Google Cloud**, **DeepL** (free or pro) | your own API key; their prices | goes to that company |
+| **LibreTranslate** | the address of a server, sometimes a key | goes to that server |
+| **AI model server** (Ollama, LM Studio, anything with an OpenAI-compatible address) | its address and a model | goes to that server |
+
+Convertino asks before text goes to a company for the first time. Addresses must be https, except on this computer or your local network. Keys are encrypted by Windows, or kept in the macOS keychain or the Linux secret service (without one: in a file only you can read). For the command line they can also come from `CONVERTINO_GOOGLE_KEY`, `CONVERTINO_DEEPL_KEY`, `CONVERTINO_LIBRE_KEY` or `CONVERTINO_LLM_KEY`.
+
+What to expect:
+
+- The offline models know 57 languages and English. They are good between English and the big languages, weaker for smaller ones. Between two others (Russian → Azerbaijani) the text goes through English and loses some meaning.
+- Excel: only text cells; formulas, numbers and sheet names stay. Markdown: code and addresses stay. Subtitles keep their timings.
+- PDF: the translation is written into the boxes of the original with similar fonts, smaller where it's longer. A scan has no text: run **Searchable** on it first. Languages whose letters join or stack (Arabic, Hebrew, Hindi, Thai and their neighbours) can't be written into PDF pages; choose DOCX.
+- It's a machine's translation. Have someone read anything that matters.
+
 ## Recipes and your own commands
 
 A **recipe** is a chain of petals that shows up as one petal, on a **Recipes** ring right after Convert (one more tap of the key, <kbd>Tab</kbd> or a turn of the wheel). Drop a photo on *Web-ready* and you get `photo (Web-ready).webp`: shrunk to fit Full HD, saved as WEBP, metadata gone. The steps work on copies in a temporary folder, so nothing half-done appears next to your files and only the final result lands; cancelling cleans up, and a step that fails says which one it was (*Web-ready stopped at step 2: WEBP*). The ring only shows the recipes whose every step works on the files you're dragging.
@@ -382,6 +404,7 @@ convertino model list | install | remove <id>     # the optional AI models
 convertino run fit-20 clip.mp4                    # under 20 MB (any number)
 convertino media trim | speech | join …           # options: convertino media
 convertino pdf lock | unlock | sign | watermark | form …
+convertino translate report.docx --to ru           # → report (ru).docx; --as pdf, --engine deepl, --from en, --languages
 convertino rename *.jpg --pattern "{taken}_{n:3}"   # shows the names; --apply renames, --undo takes it back
 convertino send <files> · convertino receive      # QR code for a phone on the same network
 convertino petals image · convertino plugin list
@@ -410,6 +433,7 @@ On Windows the executable is `Convertino.exe` (in `%LOCALAPPDATA%\Programs\Conve
 | Picture on the clipboard | WPF clipboard (PNG + bitmap) | `wl-copy` (Wayland) or `xclip` (X11) | NSPasteboard (PNG + TIFF) |
 | Video / audio | ffmpeg | ffmpeg | ffmpeg (Homebrew) |
 | Subtitles | built in (ffmpeg for a video's track) | built in | built in |
+| Translate on this computer | built in (C#), Firefox Translations models | same | same |
 | Cut out | ONNX Runtime + DirectML (GPU), CPU fallback | ONNX Runtime (CPU) | ONNX Runtime (CPU, Apple silicon) |
 | UI | WPF, Win32 hooks, OLE drag & drop | Avalonia, X11 polling, XDND | Avalonia, Quartz polling, AppKit drag & drop |
 
@@ -449,7 +473,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for developer flags (render the flower to
 
 ## FAQ
 
-**Does it upload anything?** No. Nothing leaves your machine, except a one-time download of the cut-out model if you ask for it and, if you say yes when Convertino asks, a daily check of the latest release on GitHub. That check is one anonymous request, with no ID or usage data, and it only shows a card when a new version is out. Press **Update** on that card and Convertino downloads the release from GitHub, checks it against the SHA-256 GitHub lists for it, and installs it; nothing is downloaded before you do. Your own HTML page printed to PDF may load what it links to, as in a browser; books, mail and documents may not. Turn it off any time with *Tell me about new versions* in the tray panel or menu, or check by hand with *Check for updates…*.
+**Does it upload anything?** Not unless you choose an online engine for [Translate](#translating): then the text of that file goes to it, after you agree. Otherwise nothing leaves your machine, except a one-time download of each AI model you ask for and, if you say yes when Convertino asks, a daily check of the latest release on GitHub. That check is one anonymous request, with no ID or usage data, and it only shows a card when a new version is out. Press **Update** on that card and Convertino downloads the release from GitHub, checks it against the SHA-256 GitHub lists for it, and installs it; nothing is downloaded before you do. Your own HTML page printed to PDF may load what it links to, as in a browser; books, mail and documents may not. Turn it off any time with *Tell me about new versions* in the tray panel or menu, or check by hand with *Check for updates…*.
 
 **Shift-drag already means "move" in Explorer — does Convertino break that?** No. The flower only takes the drop if you release over a petal. Drag away from the flower and it fades after half a second, so a normal Shift-move carries on.
 

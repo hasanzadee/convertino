@@ -28,6 +28,7 @@ Convertino is MIT-licensed. It builds on these projects (all used unmodified, vi
 | [Whisper](https://github.com/openai/whisper) | MIT | speech to text models (downloaded on request) |
 | [DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet) | MIT / Apache-2.0 | voice clean-up model (downloaded on request) |
 | [Spleeter](https://github.com/deezer/spleeter) 2 stems | MIT | vocals and music model (downloaded on request) |
+| [Firefox Translations models](https://github.com/mozilla/firefox-translations-models) (Mozilla) | MPL-2.0 | translation on your computer (downloaded on request, not redistributed); Convertino runs them with its own code |
 | [Avalonia](https://github.com/AvaloniaUI/Avalonia) | MIT | Linux and macOS user interface |
 | [Inter](https://github.com/rsms/inter) (via Avalonia.Fonts.Inter) | OFL-1.1 | Linux / macOS UI font |
 | [Catppuccin](https://github.com/catppuccin/catppuccin) palette | MIT | colour themes |

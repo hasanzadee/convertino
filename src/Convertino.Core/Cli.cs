@@ -454,7 +454,7 @@ public static class Cli
         if (id == null || id == "download") return 0;
         var action = Catalog.All([file]).FirstOrDefault(x => x.Id == id);
         if (action == null) { o.WriteLine($"'{id}' isn't available for {Path.GetFileName(file)}. Try: convertino actions {Quote(file)}"); return 2; }
-        if (action.Interactive) { o.WriteLine($"'{id}' opens an editor — use the desktop app (drag + Shift)."); return 2; }
+        if (action.Interactive) { o.WriteLine(PdfCli.Instead(id) ?? $"'{id}' opens an editor — use the desktop app (drag + Shift)."); return 2; }
         var job = await Jobs.RunHeadless(action, [file]);
         foreach (var f in job.Outputs) { Services.Fetch.Mark(f, Services.Fetch.Parse(url)); o.WriteLine(f); }
         if (!string.IsNullOrEmpty(job.Title)) o.WriteLine(job.Title);
