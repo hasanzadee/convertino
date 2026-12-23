@@ -136,6 +136,22 @@ public partial class App : Application
             return;
         }
 
+        // --pdf-selftest <out folder> <pdf> <pdf with a form> <picture> <signature> [theme] [language] [width] [height]: the PDF windows, drawn but not shown
+        if (e.Args.Length >= 6 && e.Args[0] == "--pdf-selftest")
+        {
+            Settings.Load();
+            Theme.Apply(e.Args.Length > 6 ? e.Args[6] : Settings.Current.Theme);
+            if (e.Args.Length > 7) L.Use(e.Args[7]);
+            var size = e.Args.Length > 9 ? new Size(double.Parse(e.Args[8]), double.Parse(e.Args[9])) : new Size(1100, 700);
+            var shots = System.IO.Path.GetFullPath(e.Args[1]);
+            Convertino.Editors.PdfEditors.DevShots(shots, [.. e.Args[2..6].Select(System.IO.Path.GetFullPath)], size).ContinueWith(t =>
+            {
+                System.IO.File.WriteAllLines(System.IO.Path.Combine(shots, "log.txt"), t.IsFaulted ? [t.Exception!.ToString()] : t.Result);
+                Dispatcher.BeginInvoke(() => Shutdown());
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+            return;
+        }
+
         if (e.Args.Length >= 3 && e.Args[0] == "--edit")
         {
             Settings.Load();

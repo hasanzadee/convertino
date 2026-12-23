@@ -40,4 +40,17 @@ public static class PdfLock
             return dst;
         }
     }
+
+    public static async Task Run(Job job, string password, bool on)
+    {
+        for (int i = 0; i < job.Inputs.Count; i++)
+        {
+            job.Token.ThrowIfCancellationRequested();
+            job.Report(i, job.Inputs.Count);
+            var src = job.Inputs[i];
+            job.Outputs.Add(await Task.Run(() => on ? Lock(src, password) : Unlock(src, password)));
+        }
+        job.Summary = on ? L.T("Opens only with the password now: there is no way back in without it") : L.T("Opens without a password now");
+        job.Saved = 0;
+    }
 }

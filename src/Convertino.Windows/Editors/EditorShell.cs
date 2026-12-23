@@ -165,7 +165,7 @@ public sealed class EditorShell : Window
         _root.Background = new SolidColorBrush(c);
     }
 
-    async Task DoSave()
+    internal async Task DoSave()
     {
         if (_saving) return;
         _saving = true;

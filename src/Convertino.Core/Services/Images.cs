@@ -359,7 +359,7 @@ public static class Images
         job.Summary = job.Outputs.Count == 1 && suffix is "half" or "fit" ? sizes : SizeSummary(job);
     }
 
-    static (string? path, string sizes) EditOne(string src, string suffix, Func<MagickImage, bool> edit)
+    internal static (string? path, string sizes) EditOne(string src, string suffix, Func<MagickImage, bool> edit)
     {
         var ext = EditExt(src);
         bool resize = suffix is "half" or "fit";

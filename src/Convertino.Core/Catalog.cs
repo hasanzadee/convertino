@@ -149,6 +149,22 @@ public static class Catalog
         return run == null ? null : Tool(id, label, icon, verb, run, interactive: true);
     }
 
+    /// <summary>Password, signature, form, watermark, text layer. A locked PDF starts with Unlock: nothing else works on it.</summary>
+    static IEnumerable<PetalAction> PdfWindows(IReadOnlyList<string> files)
+    {
+        bool single = files.Count == 1, locked = PdfLock.Locked(files);
+        PetalAction?[] list =
+        [
+            locked ? Editor("unlock", "Unlock", "unlock", "Remove the password") : null,
+            single && !locked ? Editor("sign", "Sign", "sign", "Put your signature or stamp on it") : null,
+            single && PdfFacts.Of(files[0]).Form ? Editor("fillform", "Fill in", "form", "Fill in the form") : null,
+            !locked && Searchable.Available ? Tool("searchable", "Searchable", "searchable", "Make a scan searchable", Searchable.Run) : null,
+            locked ? null : Editor("lock", "Password", "lock", "Set a password"),
+            locked ? null : Editor("watermark", "Watermark", "watermark", "Put a text or logo on it"),
+        ];
+        return list.OfType<PetalAction>();
+    }
+
     static Pages ForKind(Kind kind, IReadOnlyList<string> files, string title, string badge)
     {
         bool single = files.Count == 1;
@@ -206,6 +222,8 @@ public static class Catalog
                 more.Add(Tool("half", "Half", "half", "Half the size", Images.Half));
                 more.Add(Tool("fithd", "Full HD", "fithd", "Fit in 1920×1080", Images.FitFullHd));
                 more.Add(Tool("gray", "B&W", "gray", "Black & white", Images.Grayscale));
+                if (Editor("watermark", "Watermark", "watermark", "Put a text or logo on it") is { } mark) more.Add(mark);
+                if (Searchable.Available) more.Add(Tool("searchable", "Searchable PDF", "searchable", "Scan to a PDF you can search", Searchable.Run));
                 more.AddRange(ImageTools.Petals(files)); // Messenger, Square, Rounded, Palette, Favicon, Copy, QR; Compare/Contact/Slideshow for several
 
                 var cutout = Ai("cutout", "cutout", "Cut out", "cutout", "Remove background", Cutout.Run);
@@ -242,8 +260,10 @@ public static class Catalog
                 conv.Add(Fmt("jpg", "pages", j => Pdfs.ToImages(j, "jpg")));
                 conv.Add(Fmt("txt", "text", Pdfs.ToText));
                 conv.Add(Fmt("png", "pages", j => Pdfs.ToImages(j, "png")));
+                conv.Add(Fmt("xlsx", "tables", PdfTables.Run));
                 if (!single) tools.Add(Tool("merge", "Merge", "merge", L.T("Merge {0} PDFs", files.Count), Pdfs.Merge));
                 if (Pdfs.CanCompress) tools.Add(Tool("compress", "Compress", "compress", "Make the PDF smaller", Pdfs.Compress));
+                tools.AddRange(PdfWindows(files));
                 tools.Add(Tool("pdfimages", "Images", "picture", "Extract the images", Pdfs.ExtractImages));
                 tools.Add(Tool("pagenum", "Numbers", "hash", "Add page numbers", Pdfs.PageNumbers));
                 tools.Add(Tool("cover", "Cover", "camera", "First page as PNG", Pdfs.Cover));

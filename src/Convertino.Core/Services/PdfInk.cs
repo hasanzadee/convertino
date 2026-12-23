@@ -17,6 +17,9 @@ static class PdfInk
 {
     public static string F(double v) => (double.IsFinite(v) ? v : 0).ToString("0.####", CultureInfo.InvariantCulture);
 
+    /// <summary>A matrix entry: small ones need more digits than a position does.</summary>
+    public static string M(double v) => (double.IsFinite(v) ? v : 0).ToString("0.########", CultureInfo.InvariantCulture);
+
     /// <summary>The visible part of a page. View space: points, origin at the bottom left of the page as shown, y up.</summary>
     public readonly record struct Frame(double X, double Y, double W, double H, int Rot)
     {
@@ -268,5 +271,50 @@ public static class PdfFacts
                 .Any(x => x.FieldType is not (UglyToad.PdfPig.AcroForms.Fields.AcroFieldType.PushButton or UglyToad.PdfPig.AcroForms.Fields.AcroFieldType.Signature or UglyToad.PdfPig.AcroForms.Fields.AcroFieldType.Unknown)));
         }
         catch { return new(false, false); }
+    }
+}
+
+/// <summary>The pages of a PDF for a window that shows them.</summary>
+public static class PdfPages
+{
+    /// <summary>How many there are, and the size of each as displayed, in points.</summary>
+    public static (int Count, List<(double W, double H)> Pages) Sizes(string path)
+    {
+        using var doc = PdfInk.Open(path);
+        var list = Enumerable.Range(0, doc.PageCount).Select(i => PdfInk.FrameOf(doc.Pages[i])).Select(f => (f.ViewW, f.ViewH)).ToList();
+        return (list.Count, list);
+    }
+
+    /// <summary>One page as a picture that is at most <paramref name="pixels"/> on its long side.</summary>
+    public static Task<byte[]> Render(string path, int page, (double W, double H) size, int pixels, CancellationToken ct = default) =>
+        Platform.Current.RenderPdfPage(path, page, Math.Clamp(pixels * 72 / Math.Max(1, Math.Max(size.W, size.H)), 2, 400), ct);
+
+    /// <summary>A PDF open in a window: pages are rendered when they are looked at, the last few are kept.</summary>
+    public sealed class Book
+    {
+        public string Path { get; }
+        public List<(double W, double H)> Pages { get; }
+        public int Count => Pages.Count;
+        readonly List<(int Page, Task<byte[]> Png)> _kept = [];
+        const int Pixels = 1500;
+
+        public Book(string path)
+        {
+            Path = path;
+            Pages = Sizes(path).Pages;
+            if (Count == 0) throw new IOException(L.En("This PDF has no pages"));
+        }
+
+        /// <param name="page">Counted from 0. UI thread only.</param>
+        public Task<byte[]> Png(int page)
+        {
+            int at = _kept.FindIndex(k => k.Page == page);
+            if (at >= 0 && !_kept[at].Png.IsFaulted) return _kept[at].Png;
+            if (at >= 0) _kept.RemoveAt(at);
+            if (_kept.Count >= 5) _kept.RemoveAt(0);
+            var t = Task.Run(() => Render(Path, page + 1, Pages[page], Pixels));
+            _kept.Add((page, t));
+            return t;
+        }
     }
 }

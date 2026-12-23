@@ -38,6 +38,10 @@ public static class PdfForms
         public bool Comb { get; init; }
         public List<Place> Places { get; } = [];
 
+        /// <summary>What a value looks like in the field: an option by its label, a password as dots.</summary>
+        public string Shown(string value) => Password ? new string('*', value.Length)
+            : Kind == FieldKind.Choice ? string.Join("\n", value.Split('\n').Select(v => Options.FirstOrDefault(o => o.Value == v).Label ?? v)) : value;
+
         internal PdfDictionary Dict { get; init; } = null!;
         internal List<PdfDictionary> Widgets { get; } = [];
         internal string Look { get; init; } = "";
@@ -377,6 +381,13 @@ public static class PdfForms
         doc.Internals.Catalog.Elements.Remove("/AcroForm");
     }
 
-    /// <summary>For the result card.</summary>
-    public static string Summary(int filled, bool signed) => L.N(filled, "{0} field filled in", "{0} fields filled in") + (signed ? " · " + L.T("its digital signature is no longer valid") : "");
+    public static async Task Run(Job job, IReadOnlyDictionary<int, string> values, bool flatten)
+    {
+        var src = job.Inputs[0];
+        var dst = Paths.Beside(src, "pdf", "(filled)");
+        bool signed = await Task.Run(() => Fill(src, dst, values, flatten, job.Token), job.Token);
+        job.Outputs.Add(dst);
+        job.Summary = L.N(values.Count, "{0} field filled in", "{0} fields filled in") + (signed ? " · " + L.T("its digital signature is no longer valid") : "");
+        job.Saved = 0;
+    }
 }
