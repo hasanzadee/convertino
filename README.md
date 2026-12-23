@@ -19,6 +19,8 @@ A radial converter & quick editor for Windows, Linux and macOS. Start dragging a
 
 ---
 
+**[Try the gesture in your browser →](https://hasanzadee.github.io/convertino/)**
+
 ## Why
 
 Converting a file usually means opening an app, finding *Export…*, picking a format, picking a folder. Convertino turns that into one gesture you're already halfway through: you were dragging the file anyway.
@@ -84,6 +86,13 @@ Converting a file usually means opening an app, finding *Export…*, picking a f
 
 Download **`Convertino-Setup.exe`** from the [latest release](https://github.com/hasanzadee/convertino/releases/latest) and run it. It isn't code-signed, so SmartScreen may ask first (*More info → Run anyway*).
 
+Or with [Scoop](https://scoop.sh):
+
+```powershell
+scoop bucket add hasanzadee https://github.com/hasanzadee/scoop-bucket
+scoop install hasanzadee/convertino
+```
+
 Or without a setup program:
 
 1. Download **`convertino-win-x64.zip`** from the same page and unzip it.
@@ -130,6 +139,12 @@ Paste this into Terminal (it picks the build for your chip, and the same line up
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/hasanzadee/convertino/main/packaging/macos/get.sh | bash
+```
+
+Or with [Homebrew](https://brew.sh):
+
+```bash
+brew install --cask hasanzadee/tap/convertino
 ```
 
 Or by hand: download **`convertino-macos-arm64.zip`** (Apple silicon: M1 and later) or **`convertino-macos-x64.zip`** (Intel) from the [latest release](https://github.com/hasanzadee/convertino/releases/latest), unzip it and run `cd ~/Downloads/convertino && ./install.sh`. Use the installer rather than dragging `Convertino.app` into Applications yourself: Convertino isn't notarized by Apple (that needs a paid developer account), so a copy downloaded with a browser gets *"Apple could not verify Convertino"*; the installer and the line above don't.

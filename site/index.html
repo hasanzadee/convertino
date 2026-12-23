@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Convertino: drag a file, tap Shift, pick a petal</title>
+<meta name="description" content="A free, open-source file converter for Windows, Linux and macOS that opens under your cursor while you drag. Try the gesture in your browser.">
+<meta property="og:title" content="Convertino: drag a file, tap Shift, pick a petal">
+<meta property="og:description" content="A free, open-source file converter that opens under your cursor while you drag. Everything runs on your computer.">
+<meta property="og:image" content="https://hasanzadee.github.io/convertino/live-preview.webp">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="#top"><img src="icon.png" width="32" height="32" alt="">Convertino</a>
+  <nav>
+    <a href="#formats" data-t="navFormats">Formats</a>
+    <a href="#install" data-t="navInstall">Install</a>
+    <a href="https://github.com/hasanzadee/convertino">GitHub</a>
+    <select id="lang" aria-label="Language"><option value="en">English</option><option value="ru">Русский</option><option value="az">Azərbaycanca</option></select>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <h1 data-t="h1">Drag a file. Tap Shift. Pick a petal.</h1>
+    <p class="lead" data-t="lead">Convertino converts and edits files in the gesture you already make. Try it right here, with one of these files or a picture from your own computer.</p>
+  </section>
+
+  <section class="stage" id="stage" aria-label="Demo">
+    <div class="files" id="files"></div>
+    <p class="hint" id="hint" role="status"></p>
+    <button class="shift" id="shift" type="button" hidden>Shift</button>
+    <svg id="flower" hidden aria-hidden="true" viewBox="-210 -210 420 420"></svg>
+    <div class="ghost" id="ghost" hidden></div>
+    <div class="cards" id="cards" aria-live="polite"></div>
+  </section>
+  <p class="under" data-t="under">Pictures are really converted here, inside your browser: nothing is uploaded. PDF, video and Word files only show the gesture; the app does the work.</p>
+
+  <section id="formats" class="split">
+    <div>
+      <h2 data-t="fmtH">What do you have?</h2>
+      <p data-t="fmtP">Type an extension to see what it can become.</p>
+      <input id="ext" type="search" autocomplete="off" spellcheck="false" placeholder="dwg, heic, epub, msg…" aria-label="File extension">
+      <div class="chips" id="chips"></div>
+    </div>
+    <div id="answer" class="answer" aria-live="polite"></div>
+  </section>
+
+  <section class="shots">
+    <figure><img src="live-preview.webp" alt="" loading="lazy" width="1560" height="520"><figcaption data-t="cap1">Hover a petal and the centre shows the result with its real size, before you let go.</figcaption></figure>
+    <figure><img src="themes.webp" alt="" loading="lazy"><figcaption data-t="cap2">Four themes, eleven languages.</figcaption></figure>
+  </section>
+
+  <section class="facts">
+    <p><b data-t="f1b">Stays on your computer.</b> <span data-t="f1">Conversions, text recognition and AI run offline. No account, no upload, no telemetry.</span></p>
+    <p><b data-t="f2b">Never touches the original.</b> <span data-t="f2">The result lands beside it as a new file.</span></p>
+    <p><b data-t="f3b">Free and open.</b> <span data-t="f3">MIT licence, the whole source is on GitHub.</span></p>
+  </section>
+
+  <section id="install" class="install">
+    <h2 data-t="insH">Install</h2>
+    <div class="tabs" id="tabs">
+      <button type="button" data-os="win">Windows</button><button type="button" data-os="mac">macOS</button><button type="button" data-os="linux">Linux</button>
+    </div>
+    <div class="panel" data-os="win">
+      <a class="big" href="https://github.com/hasanzadee/convertino/releases/latest/download/Convertino-Setup.exe" data-t="winBtn">Download for Windows 10 and 11</a>
+      <p data-t="winP">Installs for your user, no administrator rights. The installer isn't signed yet, so Windows may show “Windows protected your PC”: choose More info, then Run anyway.</p>
+    </div>
+    <div class="panel" data-os="mac">
+      <pre><code>curl -fsSL https://raw.githubusercontent.com/hasanzadee/convertino/main/packaging/macos/get.sh | bash</code></pre>
+      <p data-t="macP">Paste into Terminal. macOS 13 or newer, Apple silicon and Intel.</p>
+    </div>
+    <div class="panel" data-os="linux">
+      <pre><code>curl -fL https://github.com/hasanzadee/convertino/releases/latest/download/convertino-linux-x64.tar.gz | tar xz
+./convertino/install.sh</code></pre>
+      <p data-t="linP">x64, needs an X11 session. Installs into your home folder, no root.</p>
+    </div>
+  </section>
+</main>
+<footer><span>Convertino · MIT</span><a href="https://github.com/hasanzadee/convertino/releases" data-t="ftRel">All releases</a><a href="https://github.com/hasanzadee/convertino/issues" data-t="ftBug">Report a problem</a></footer>
+<script src="text.js"></script>
+<script src="demo.js"></script>
+</body>
+</html>
