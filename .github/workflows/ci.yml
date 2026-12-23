@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, formats-1.5]
+    branches: [main]
   pull_request:
 
 jobs:
