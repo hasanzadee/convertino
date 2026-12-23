@@ -14,7 +14,7 @@ export CONVERTINO_APPDATA="$(native "$W")/settings"; mkdir -p settings tmp
 export TMP="$(native "$W")/tmp"; export TEMP="$TMP" TMPDIR="$TMP"
 export BIN HERE="$(native "$W")"
 "$(command -v python3 || command -v python)" - <<'E'
-import glob, http.server, io, json, os, re, signal, subprocess, threading, time, zipfile, zlib, xml.etree.ElementTree as ET
+import glob, http.server, io, json, os, re, signal, subprocess, sys, threading, time, zipfile, zlib, xml.etree.ElementTree as ET
 BIN, HERE = os.environ['BIN'], os.environ['HERE']
 if os.name == 'nt' and BIN[0] == '/': BIN = BIN[1] + ':' + BIN[2:]
 KEYS = {'google': 'AIza-not-a-real-key', 'deepl': 'not-a-real-key:fx', 'libre': 'libre-pass', 'llm': 'llm-pass'}
@@ -302,6 +302,11 @@ heard.clear(); t = time.time()
 code, said = run('translate', 'key.txt', '--to', 'ru', '--engine', 'llm', '--url', 'https://192.0.2.1/v1', env=none); check('no model is asked for before the yes', code != 0 and '--agree' in said, said)
 code, said = run('translate', '--languages', '--engine', 'libre', '--url', 'https://192.0.2.1', env=none); check('  and no languages', code != 0 and '--agree' in said and time.time() - t < 15, said)
 code, said = run('translate', '--languages', '--engine', 'google', env={**env, 'CONVERTINO_APPDATA': os.path.join(HERE, 'fresh')}); check('  nor at a company', code != 0 and '--agree' in said and not heard, said)
+
+if sys.platform == 'linux': # a keychain of its own: the key goes in through its input, and nothing says no when there is no folder yet
+    os.makedirs('bin'); write('bin/secret-tool', '#!/bin/sh\necho "$@" >> "$SEEN"\nfor last; do :; done\ncase $1 in store) cat > "$SEEN.$last";; lookup) cat "$SEEN.$last";; esac\n'); os.chmod('bin/secret-tool', 0o755)
+    chain = {**{k: v for k, v in none.items() if not k.startswith(('XDG_', 'CONVERTINO_APPDATA'))}, 'HOME': HERE + '/home', 'SEEN': HERE + '/seen', 'PATH': HERE + '/bin:' + os.environ['PATH']}
+    code, said = run('translate', '--key', 'libre', '--url', AT, env=chain, feed=b'chain-pass\n'); check('a key in the keychain', code == 0 and 'chain-pass' not in read('seen') + said and not glob.glob('home/**/*.key', recursive=True), said)
 
 # ---- files made to hurt
 def refused(f, *more, says=''):

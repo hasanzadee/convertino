@@ -55,7 +55,7 @@ public static class Secrets
         if (OperatingSystem.IsLinux() && !Own)
         {
             if (drop) Vault(null, "clear", "app", "convertino", "key", id);
-            else if (Vault(value, "store", "--label=" + label, "app", "convertino", "key", id) != null && Vault(null, "lookup", "app", "convertino", "key", id) == value) { File.Delete(FileOf(id)); return; }
+            else if (Vault(value, "store", "--label=" + label, "app", "convertino", "key", id) != null && Vault(null, "lookup", "app", "convertino", "key", id) == value) { if (File.Exists(FileOf(id))) File.Delete(FileOf(id)); return; }
         }
         var file = FileOf(id);
         if (drop) { if (File.Exists(file)) File.Delete(file); return; }
