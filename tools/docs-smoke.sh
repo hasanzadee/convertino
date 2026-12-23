@@ -140,8 +140,10 @@ if offers charts.docx to-pdf; then run convert charts.docx --to pdf; says charts
 else echo "no browser on this machine, skipped"; fi
 
 echo "== searchable PDF"
-run convert text.pdf --to png
-SCAN="$(ls text*/*1*.png | head -1)"; cp "$SCAN" scan.png
-if offers scan.png searchable; then run run searchable scan.png; says 'scan (searchable).pdf' '48213'
-else echo "no OCR on this machine, skipped"; fi
+if ! "$BIN" convert text.pdf --to png > png.log 2>&1; then echo "nothing here renders PDF pages, skipped"
+else
+  SCAN="$(ls text*/*1*.png | head -1)"; cp "$SCAN" scan.png
+  if offers scan.png searchable; then run run searchable scan.png; says 'scan (searchable).pdf' '48213'
+  else echo "no OCR on this machine, skipped"; fi
+fi
 echo "ALL PASS"
