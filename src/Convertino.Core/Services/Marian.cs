@@ -24,7 +24,11 @@ sealed class Marian
     readonly Pieces _in, _out;
 
     /// <summary>One sentence's translation. Pairs of character ranges: which stretch of the source each piece of the result came from.</summary>
-    public sealed record Result(string Text, IReadOnlyList<Link> Links);
+    public sealed record Result(string Text, IReadOnlyList<Link> Links)
+    {
+        /// <summary>Something of the source seems to be missing.</summary>
+        public bool Lost { get; init; }
+    }
     public readonly record struct Link(int At, int End, int From, int To);
 
     public Marian(string model, string vocab, string? targetVocab)
@@ -138,8 +142,20 @@ sealed class Marian
             var (text, ends) = _out.Decode(s.Words);
             var links = new List<Link>(ends.Count);
             for (int k = 0, at = 0; k < ends.Count; at = ends[k++]) if (ends[k] > at) links.Add(new(at, ends[k], s.Source[s.From[k]].At, s.Source[s.From[k]].End));
-            return new Result(text, links);
+            return new Result(text, links) { Lost = Lost(s) };
         })];
+    }
+
+    /// <summary>The models now and then leave out the end of a long sentence, or go round in circles: a stretch of words nothing came from gives it away.</summary>
+    static bool Lost(State s)
+    {
+        int n = s.N - 1, gap = 0, at = -1;
+        if (n < 16) return false;
+        if (s.Words.Count >= 3 * s.N + 10) return true;
+        foreach (int k in s.From.Order().Append(n)) { gap = Math.Max(gap, k - at - 1); at = Math.Max(at, k); }
+        // the full stop at the end is always there, whatever is missing before it
+        int last = s.From.Where(k => k < n - 1).DefaultIfEmpty(-1).Max();
+        return n - 2 - last > 3 || gap > Math.Max(8, n / 5) || s.Words.Count * 3 < n;
     }
 
     void Embed(float[] table, int word, Span<float> to)

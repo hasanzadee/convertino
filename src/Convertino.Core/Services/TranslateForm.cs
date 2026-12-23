@@ -39,13 +39,31 @@ public sealed class TranslateForm
 
     public bool NeedsKey => TranslateEngines.All.First(e => e.Id == Engine).Key;
     public bool NeedsUrl => TranslateEngines.All.First(e => e.Id == Engine).Url;
-    public string KeyLabel => Secrets.Has(Engine) ? L.T("API key (kept; type to change it)") : Engine is "libre" or "llm" ? L.T("API key, if it needs one") : L.T("API key");
+    /// <summary>There is a key for what is chosen now, and for this address. Known a moment later: <see cref="LookForKey"/>.</summary>
+    public bool KeyKept { get; private set; }
+    public string KeyLabel => KeyKept ? L.T("API key (kept; type to change it)") : Engine is "libre" or "llm" ? L.T("API key, if it needs one") : L.T("API key");
 
     public void Use(string engine)
     {
         Engine = engine;
         Url = engine == "llm" ? _prefs.LlmUrl : _prefs.LibreUrl;
         _known = null;
+        KeyKept = false;
+    }
+
+    /// <summary>The server the key is for: null for a company, empty for an address that isn't one yet.</summary>
+    string? Server => NeedsUrl ? Wire.OriginOf(Url) ?? "" : null;
+    static Task<bool> Has(string engine, string? server) => server == "" ? Task.FromResult(false) : Task.Run(() => Secrets.Has(engine, server));
+
+    /// <summary>Is a key kept? Not asked in the window's own thread: the system's keychain can take seconds.</summary>
+    public async Task LookForKey(CancellationToken ct, bool typing = false)
+    {
+        if (typing) { KeyKept = false; var now = Url; await Task.Delay(400, ct); if (Url != now) return; }
+        if (!NeedsKey) return;
+        var (engine, server) = (Engine, Server);
+        bool has = await Has(engine, server);
+        ct.ThrowIfCancellationRequested();
+        if (engine == Engine && server == Server) KeyKept = has;
     }
 
     public void Pick(string? code) { _picked = true; if (PickFrom) From = code; else if (code != null) To = code; }
@@ -63,7 +81,7 @@ public sealed class TranslateForm
         try
         {
             if (engine is "local" or "llm") { _known = engine == "local" ? LocalTranslator.Known : null; return; }
-            if (engine != "libre" && !Secrets.Has(engine) || engine == "libre" && _prefs.LibreUrl.Length == 0) return;
+            if (engine != "libre" && !await Has(engine, null) || engine == "libre" && _prefs.LibreUrl.Length == 0) return;
             var t = await TranslateEngines.Open(engine, _prefs, ct);
             if (t.Online && !_prefs.Agreed.Contains(t.Company)) return;
             var known = await t.Languages(ct);
@@ -102,12 +120,15 @@ public sealed class TranslateForm
     }
 
     /// <summary>The window's answer, kept for next time. A key goes to the keychain of the system, never into the settings.</summary>
-    public PetalAction Choose(string key)
+    public async Task<PetalAction> Choose(string key, CancellationToken ct)
     {
-        if (NeedsKey && key.Trim().Length > 0) Secrets.Set(Engine, key);
-        if (Engine is "google" or "deepl" && !Secrets.Has(Engine)) throw new ArgumentException(L.En("{0} needs your own API key", Engine == "google" ? "Google Cloud" : "DeepL"));
+        var (engine, server) = (Engine, Server);
         if (NeedsUrl && Url.Trim().Length == 0) throw new ArgumentException(Engine == "llm" ? L.En("Enter the address of the AI model server") : L.En("Enter the address of the LibreTranslate server"));
+        if (server == "") throw new ArgumentException(L.En("That doesn't look like a server address"));
         if (From != null && Languages.Same(From, To)) throw new ArgumentException(L.En("This is in {0} already", Languages.Name(To)));
+        if (NeedsKey && key.Trim().Length > 0) await Task.Run(() => Secrets.Set(engine, key, server), ct);
+        else if (server == null && NeedsKey && !await Has(engine, null)) throw new ArgumentException(L.En("{0} needs your own API key", engine == "google" ? "Google Cloud" : "DeepL"));
+        ct.ThrowIfCancellationRequested();
         if (Engine == "llm") (_prefs.LlmUrl, _prefs.LlmModel) = (Url.Trim(), Model.Trim()); else if (Engine == "libre") _prefs.LibreUrl = Url.Trim();
         _prefs.Engine = Engine;
         _prefs.Used(To);

@@ -17,12 +17,21 @@ public abstract class Translatable : IDisposable
     public virtual void Check(string to) { }
     public abstract void Save(string dst, string to, CancellationToken ct);
     public virtual void Dispose() { }
+    /// <summary>Finds the texts. Apart from the constructor, so that a damaged file is closed again.</summary>
+    protected virtual void Load(CancellationToken ct) { }
 
     static readonly string[] Known = ["docx", "docm", "dotx", "pptx", "pptm", "ppsx", "potx", "xlsx", "xlsm", "xltx", "odt", "ott", "ods", "ots", "odp", "otp", "html", "htm", "xhtml", "epub", "md", "markdown", "txt", "srt", "vtt", "ass", "ssa", "lrc", "pdf"];
     /// <summary>Can come back in the format it is in?</summary>
     public static bool Handles(string path) => Known.Contains(Kinds.Ext(path));
 
-    public static Translatable Open(string path, CancellationToken ct) => Kinds.Ext(path) switch
+    public static Translatable Open(string path, CancellationToken ct)
+    {
+        var t = Make(path, ct);
+        try { t.Load(ct); return t; }
+        catch { t.Dispose(); throw; }
+    }
+
+    static Translatable Make(string path, CancellationToken ct) => Kinds.Ext(path) switch
     {
         "docx" or "docm" or "dotx" => new WordText(path),
         "pptx" or "pptm" or "ppsx" or "potx" => new SlidesText(path),
@@ -49,7 +58,26 @@ abstract class ZipText : Translatable
     {
         _path = path;
         Zip = ZipFile.OpenRead(path);
+    }
+
+    // what all parts together may take: each may be small enough and there may be hundreds
+    long _bytes = 256L << 20, _nodes = 6_000_000;
+
+    protected byte[]? Read(string name)
+    {
         if (Zip.Entries.Count > 50_000) throw new IOException(L.En("The document unpacks to more than it should"));
+        var b = Docs.Entry(Zip, name);
+        if ((_bytes -= b?.Length ?? 0) < 0) throw new IOException(L.En("The document unpacks to more than it should"));
+        return b;
+    }
+
+    protected XElement? Xml(string name) => Docs.Xml(Read(name), ref _nodes);
+    /// <summary>The same for a page that isn't read as XML: its tags count.</summary>
+    protected byte[]? Page(string name)
+    {
+        var b = Read(name);
+        if ((_nodes -= 2 * (b?.AsSpan().Count((byte)'<') ?? 0)) < 0) throw new IOException(L.En("The document unpacks to more than it should"));
+        return b;
     }
 
     public override void Dispose() => Zip.Dispose();
@@ -60,7 +88,7 @@ abstract class ZipText : Translatable
     protected XElement? Part(string name)
     {
         if (Parts.TryGetValue(name, out var x)) return x;
-        x = Docs.Xml(Docs.Entry(Zip, name));
+        x = Xml(name);
         return x == null ? null : Parts[name] = x;
     }
 
@@ -159,7 +187,7 @@ abstract class ZipText : Translatable
             }
             if (!TextTranslator.Worth(string.Concat(pieces.Select(x => x.Text)))) continue;
             if (p.Parent is { } body) Bodies[body] = Bodies.GetValueOrDefault(body) + pieces.Sum(x => x.Text.Length);
-            foreach (var x in pieces) (x.Atom as XElement)?.Remove();
+            foreach (var x in pieces) if (x.Atom is XElement { Parent: not null } e) e.Remove(); // a tab was cut out of its text and is nowhere yet
             Segments.Add(new(pieces, r =>
             {
                 foreach (var old in p.Elements(A + "r").ToList()) old.Remove();
@@ -202,7 +230,9 @@ sealed class WordText : ZipText
     static readonly XName Space = XNamespace.Xml + "space";
     readonly List<XElement> _text = [];
 
-    public WordText(string path) : base(path)
+    public WordText(string path) : base(path) { }
+
+    protected override void Load(CancellationToken ct)
     {
         foreach (var n in Names(@"^word/(document\d*|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$").ToList())
         {
@@ -411,9 +441,11 @@ static class XmlExtra
 /// <summary>PowerPoint: slides, notes, charts, SmartArt, and what masters say outside their placeholders.</summary>
 sealed class SlidesText : ZipText
 {
-    public SlidesText(string path) : base(path)
+    public SlidesText(string path) : base(path) { }
+
+    protected override void Load(CancellationToken ct)
     {
-        var slides = Names(@"^ppt/slides/slide\d+\.xml$").OrderBy(n => int.Parse(Regex.Match(n, @"\d+").Value, CultureInfo.InvariantCulture)).ToList();
+        var slides = Names(@"^ppt/slides/slide\d+\.xml$").OrderBy(n => n.Length).ThenBy(n => n, StringComparer.Ordinal).ToList();
         if (slides.Count == 0) throw new InvalidDataException(L.En("This presentation is damaged or has no slides"));
         foreach (var n in slides.Concat(Names(@"^ppt/(notesSlides/[^/]+|diagrams/(data|drawing)[^/]*)\.xml$"))) if (Part(n) is { } x) Drawing(x);
         // "Click to edit Master title style" is a prompt; a slogan beside it is on every slide
@@ -461,20 +493,24 @@ sealed class SlidesText : ZipText
 sealed class SheetsText : ZipText
 {
     readonly HashSet<string> _fixed = new(StringComparer.CurrentCultureIgnoreCase);
-    readonly Dictionary<string, (XElement Cell, XElement Was, string Now)> _strings = new(StringComparer.Ordinal);
+    // several cells may say the same, each with a text of its own or in another look
+    readonly Dictionary<string, List<(XElement Cell, XElement Was, string Now, bool Rich)>> _strings = new(StringComparer.Ordinal);
 
-    public SheetsText(string path) : base(path)
+    public SheetsText(string path) : base(path) { }
+
+    protected override void Load(CancellationToken ct)
     {
-        var book = Docs.Xml(Docs.Entry(Zip, "xl/workbook.xml")) ?? throw new InvalidDataException(L.En("This Excel workbook is damaged"));
+        var book = Xml("xl/workbook.xml") ?? throw new InvalidDataException(L.En("This Excel workbook is damaged"));
         foreach (var d in book.Descendants().Where(e => e.Name.LocalName == "definedName")) Formula(d.Value);
         var inline = new List<string>();
         foreach (var n in Names(@"^xl/worksheets/[^/]+\.xml$").ToList()) if (Scan(n)) inline.Add(n);
         foreach (var n in Names(@"^xl/(pivotCache/pivotCacheDefinition|tables/table)[^/]*\.xml$").ToList())
-            if (Docs.Xml(Docs.Entry(Zip, n)) is { } x)
+            if (Xml(n) is { } x)
                 foreach (var e in x.Descendants())
                     if (Is(e, "cacheField")) _fixed.Add(e.A("name"));
                     else if (Is(e, "s") && e.A("v") is { Length: > 0 } v) _fixed.Add(v);
                     else if (Is(e, "calculatedColumnFormula", "totalsRowFormula")) Formula(e.Value);
+                    else if (Is(e, "filter", "customFilter") && e.A("val") is { Length: > 0 } shown) _fixed.Add(shown.Trim('*'));
 
         if (Names("^xl/sharedStrings\\.xml$").FirstOrDefault() is { } shared && Part(shared) is { } all) foreach (var si in all.K("si").ToList()) Cell(si);
         foreach (var n in inline)
@@ -517,7 +553,7 @@ sealed class SheetsText : ZipText
     /// <summary>Formulas and filters of a sheet, read as a stream: sheets get big. True when it has texts of its own.</summary>
     bool Scan(string name)
     {
-        using var r = XmlReader.Create(new MemoryStream(Docs.Entry(Zip, name)!), new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null });
+        using var r = XmlReader.Create(new MemoryStream(Read(name)!), new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null });
         bool own = false, inside = false, typed = false;
         while (r.Read())
         {
@@ -567,36 +603,45 @@ sealed class SheetsText : ZipText
                 bool rich = all.Any(p => p.Look.Data != null);
                 XElement T(string s) => new(ns + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), s);
                 si.Add(rich ? all.Select(p => new XElement(ns + "r", p.Look.Data is XElement pr ? new XElement(pr) : null, T(p.Text))) : T(string.Concat(all.Select(p => p.Text))));
-                _strings[text] = (si, was, string.Concat(all.Select(p => p.Text)));
+                if (!_strings.TryGetValue(Plain(text), out var same)) _strings[Plain(text)] = same = [];
+                same.Add((si, was, string.Concat(all.Select(p => p.Text)), rich));
             }));
         }
     }
 
+    /// <summary>A line break in a name is written _x000a_.</summary>
+    static string Plain(string s) => Regex.Replace(s, "_x([0-9a-fA-F]{4})_", m => ((char)System.Convert.ToInt32(m.Groups[1].Value, 16)).ToString()).Replace("\r\n", "\n");
+
     public override void Save(string dst, string to, CancellationToken ct)
     {
-        // a table's columns are named by their heading cells: both change, or neither when two would become the same
-        foreach (var n in Names(@"^xl/tables/table[^/]*\.xml$").ToList())
+        // a table's columns are named by their heading cells: both change, or neither when two would become the same.
+        // Tables may share a heading, so what one of them can't have none gets, and the others are looked at again.
+        var tables = Names(@"^xl/tables/table[^/]*\.xml$").Select(n => Part(n)!.Descendants().Where(e => Is(e, "tableColumn")).ToList()).ToList();
+        var back = new HashSet<string>(StringComparer.Ordinal);
+        string Now(string name) => !back.Contains(name) && _strings.TryGetValue(name, out var s) ? s.FirstOrDefault(x => x.Rich, s[0]).Now : name;
+        for (int before = -1; before != back.Count;)
         {
-            var table = Part(n)!;
-            var columns = table.Descendants().Where(e => Is(e, "tableColumn")).ToList();
-            static string Plain(string s) => Regex.Replace(s, "_x000[aA]_", "\n");
-            var now = columns.Select(c => _strings.TryGetValue(Plain(c.A("name")), out var s) ? s.Now : null).ToList();
-            var names = columns.Select((c, i) => now[i] ?? Plain(c.A("name"))).ToList();
-            bool clash = names.Distinct(StringComparer.CurrentCultureIgnoreCase).Count() < names.Count;
-            for (int i = 0; i < columns.Count; i++)
-            {
-                if (now[i] == null) continue;
-                if (!clash) { columns[i].SetAttributeValue("name", now[i]!.Replace("\n", "_x000a_")); continue; }
-                var s = _strings[Plain(columns[i].A("name"))];
-                s.Cell.ReplaceNodes(s.Was.Nodes());
-            }
+            before = back.Count;
+            foreach (var t in tables)
+                foreach (var g in t.Select(c => Plain(c.A("name"))).GroupBy(Now, StringComparer.CurrentCultureIgnoreCase))
+                    if (g.Count() > 1 || g.Key.Length > 255) back.UnionWith(g.Where(_strings.ContainsKey));
+        }
+        foreach (var c in tables.SelectMany(t => t))
+        {
+            var name = Plain(c.A("name"));
+            if (_strings.TryGetValue(name, out var cells))
+                foreach (var (cell, was, now, _) in cells)
+                    if (back.Contains(name)) cell.ReplaceNodes(was.Nodes());
+                    else if (now != Now(name)) cell.ReplaceNodes(new XElement(cell.Name.Namespace + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), Now(name)));
+            if (Now(name) != name) c.SetAttributeValue("name", Now(name).Replace("\n", "_x000a_"));
+            if (c.Attribute("totalsRowLabel") is { } label && _strings.TryGetValue(Plain(label.Value), out var sum) && !back.Contains(Plain(label.Value))) label.Value = sum[0].Now;
         }
         // texts that formulas join together were worked out before
         if (Part("xl/workbook.xml") is { } book)
         {
             var calc = book.One("calcPr");
-            if (calc == null && book.One("definedNames") is { } names) names.AddAfterSelf(calc = new XElement(book.Name.Namespace + "calcPr"));
-            else if (calc == null && book.One("sheets") is { } sheets) sheets.AddAfterSelf(calc = new XElement(book.Name.Namespace + "calcPr"));
+            // the order is part of the format
+            if (calc == null) book.Elements().LastOrDefault(e => Is(e, "sheets", "functionGroups", "externalReferences", "definedNames"))?.AddAfterSelf(calc = new XElement(book.Name.Namespace + "calcPr"));
             calc?.SetAttributeValue("fullCalcOnLoad", "1");
         }
         Write(dst, ct);
@@ -609,10 +654,11 @@ sealed class OdfText : ZipText
     readonly bool _sheet;
     readonly HashSet<string> _fixed = new(StringComparer.CurrentCultureIgnoreCase);
 
-    public OdfText(string path) : base(path)
+    public OdfText(string path) : base(path) => _sheet = Kinds.Ext(path) is "ods" or "ots";
+
+    protected override void Load(CancellationToken ct)
     {
-        _sheet = Kinds.Ext(path) is "ods" or "ots";
-        if (Zip.GetEntry("META-INF/manifest.xml") != null && Docs.Xml(Docs.Entry(Zip, "META-INF/manifest.xml"))?.Descendants().Any(e => e.Name.LocalName == "encryption-data") == true) throw new IOException(L.En("This document has a password"));
+        if (Zip.GetEntry("META-INF/manifest.xml") != null && Xml("META-INF/manifest.xml")?.Descendants().Any(e => e.Name.LocalName == "encryption-data") == true) throw new IOException(L.En("This document has a password"));
         if (Part("content.xml") is not { } content) throw new InvalidDataException(L.En("This OpenDocument file is damaged"));
         if (_sheet)
             foreach (var a in content.Descendants().Attributes().Where(a => a.Name.LocalName is "formula" or "condition"))

@@ -8,7 +8,8 @@ static class TranslateCli
     internal const string Usage = """
         usage: convertino translate <files…> --to <language> [--from <language>] [--engine local|google|deepl|libre|llm] [--as <format>] [--out <place>]
                convertino translate --languages [--engine …]     what an engine speaks
-               convertino translate --key google|deepl|libre|llm  keep a key for it, read from standard input (empty: forget it)
+               convertino translate --key google|deepl            keep a key for it, read from standard input (empty: forget it)
+               convertino translate --key libre|llm --url <address>   the same for one server; no other gets to see it
 
           --to, --from    a code or a name: ru, az, "Turkish"; without --from it is found out
           --engine        local (default): on this computer, with a one-time download per language
@@ -17,14 +18,15 @@ static class TranslateCli
           --url, --model  the server's address, and for llm the model
           --agree         yes, send the text to that company (needed once for each)
 
-        keys can also come from CONVERTINO_GOOGLE_KEY, CONVERTINO_DEEPL_KEY, CONVERTINO_LIBRE_KEY, CONVERTINO_LLM_KEY
+        keys can also come from CONVERTINO_GOOGLE_KEY and CONVERTINO_DEEPL_KEY; CONVERTINO_LIBRE_KEY and CONVERTINO_LLM_KEY
+        go only to the server in CONVERTINO_LIBRE_URL and CONVERTINO_LLM_URL
         """;
 
     public static async Task<int> Run(string[] a, TextWriter o, string? outPlace)
     {
         Settings.Load(); // which companies were agreed to, and the servers' addresses
         L.Reset();
-        string? to = null, from = null, form = null, key = null;
+        string? to = null, from = null, form = null, key = null, url = null, model = null;
         var prefs = Settings.Current.Translate;
         string engine = "local";
         bool list = false, agree = false;
@@ -39,8 +41,8 @@ static class TranslateCli
                 case "--engine": engine = Next()?.ToLowerInvariant() ?? ""; break;
                 case "--as": form = Next()?.TrimStart('.').ToLowerInvariant() ?? ""; break;
                 case "--key": key = Next()?.ToLowerInvariant() ?? ""; break;
-                case "--url": var url = Next() ?? ""; if (engine == "llm") prefs.LlmUrl = url; else prefs.LibreUrl = url; break;
-                case "--model": prefs.LlmModel = Next() ?? ""; break;
+                case "--url": url = Next() ?? ""; break;
+                case "--model": model = Next() ?? ""; break;
                 case "--languages": list = true; break;
                 case "--agree": agree = true; break;
                 case "--help" or "-h": o.WriteLine(Usage); return 0;
@@ -53,16 +55,25 @@ static class TranslateCli
         if (key != null)
         {
             if (!TranslateEngines.All.Any(e => e.Id == key && e.Key)) { o.WriteLine(Usage); return 2; }
+            var server = key is "libre" or "llm" ? (await Wire.To(TranslateEngines.Address(key, prefs, url), default)).Origin : null;
             if (!Console.IsInputRedirected) o.WriteLine($"paste the key for {key} and press Enter:");
             var value = (await Console.In.ReadLineAsync())?.Trim();
-            Secrets.Set(key, value);
-            o.WriteLine(string.IsNullOrEmpty(value) ? $"the key for {key} is forgotten" : $"the key for {key} is kept, encrypted or readable by you only");
+            Secrets.Set(key, value, server);
+            o.WriteLine(string.IsNullOrEmpty(value) ? $"the key for {server ?? key} is forgotten" : $"the key for {server ?? key} is kept, encrypted or readable by you only");
             return 0;
         }
         if (!TranslateEngines.Known(engine)) { o.WriteLine($"no engine called \"{engine}\": local, google, deepl, libre or llm"); return 2; }
+        async Task<ITranslator> Open()
+        {
+            var e = await TranslateEngines.Open(engine, prefs, default, url, model);
+            if (agree && e.Online && !prefs.Agreed.Contains(e.Company)) { prefs.Agreed.Add(e.Company); Settings.Current.Save(); }
+            return e;
+        }
         if (list)
         {
-            var known = await (await TranslateEngines.Open(engine, prefs, default)).Languages(default);
+            var e = await Open();
+            if (e.Online && !prefs.Agreed.Contains(e.Company)) { o.WriteLine($"{e.Company} would be asked over the internet: add --agree if that's all right"); return 1; }
+            var known = await e.Languages(default);
             foreach (var t in known.OrderBy(t => t.Code, StringComparer.Ordinal))
                 o.WriteLine($"{t.Code,-9} {t.Name}{(Languages.English(t.Code) is var en && en != t.Name && en != t.Code ? $" ({en})" : "")}"
                     + (engine != "local" ? !t.Target ? "   (from only)" : !t.Source ? "   (to only)" : "" : LocalTranslator.Installed(t.Code) ? "   ready" : $"   {Paths.HumanSize(LocalTranslator.Needs(null, t.Code).Sum(m => m.Size))} download"));
@@ -79,11 +90,7 @@ static class TranslateCli
             o.WriteLine($"{Path.GetFileName(no)} can't be translated into .{form} here. Try: {string.Join(", ", Translate.Formats([no]))}");
             return 2;
         }
-        if (agree)
-        {
-            var e = await TranslateEngines.Open(engine, prefs, default);
-            if (e.Online && !prefs.Agreed.Contains(e.Company)) { prefs.Agreed.Add(e.Company); Settings.Current.Save(); }
-        }
-        return await Cli.RunJob(Translate.Petal(new(target, source, engine, form is { Length: > 0 } ? form : null)), files, o, outPlace);
+        if (agree) await Open();
+        return await Cli.RunJob(Translate.Petal(new(target, source, engine, form is { Length: > 0 } ? form : null, Url: url, Model: model)), files, o, outPlace);
     }
 }

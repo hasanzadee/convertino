@@ -7,7 +7,7 @@ namespace Convertino.Services;
 /// <param name="From">Null: find out.</param>
 /// <param name="As">Another format for the result ("pdf"), or null for the one the file is in.</param>
 /// <param name="Agreed">The window showed the size of the download, no need to ask again.</param>
-public sealed record TranslateChoice(string To, string? From = null, string Engine = "local", string? As = null, bool Agreed = false);
+public sealed record TranslateChoice(string To, string? From = null, string Engine = "local", string? As = null, bool Agreed = false, string? Url = null, string? Model = null);
 
 /// <summary>
 /// The Translate petal: the same file in another language beside the original ("contract (ru).docx"), or converted on the way.
@@ -69,9 +69,10 @@ public static class Translate
 
     public static async Task Run(Job job, TranslateChoice c)
     {
-        var engine = await TranslateEngines.Open(c.Engine, Settings.Current.Translate, job.Token);
+        var engine = await TranslateEngines.Open(c.Engine, Settings.Current.Translate, job.Token, c.Url, c.Model);
         await Consent(job, engine);
-        int n = job.Inputs.Count, done = 0;
+        await engine.Ready(job.Token);
+        int n = job.Inputs.Count, done = 0, kept = 0;
         var notes = new List<string>();
         string? from = null, skipped = null;
         for (int i = 0; i < n; i++)
@@ -88,6 +89,7 @@ public static class Translate
                 File.Move(made, dst);
                 job.Outputs.Add(dst);
                 done += tr.Done;
+                kept += tr.Kept;
                 from ??= tr.Heard;
             }
             catch (AlreadyThere ex) when (n > 1) { skipped = L.Saved(ex.Message); }
@@ -95,6 +97,7 @@ public static class Translate
         }
         if (job.Outputs.Count == 0) throw new AlreadyThere(Languages.Name(c.To));
         if (skipped != null) notes.Add(skipped);
+        if (kept > 0) notes.Insert(0, L.N(kept, "{0} paragraph came back empty and stayed as it was", "{0} paragraphs came back empty and stayed as they were"));
         List<string> say = [from == null ? "→ " + Languages.Name(c.To) : $"{Languages.Name(from)} → {Languages.Name(c.To)}", L.N(done, "{0} paragraph", "{0} paragraphs"), .. notes.Distinct()];
         job.Summary = string.Join(" · ", say);
     }

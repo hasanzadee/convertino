@@ -27,6 +27,8 @@ public interface ITranslator
     bool Detects => true;
     /// <summary>Part of the cache key: another model or server gives other words.</summary>
     string Key => Id;
+    /// <summary>What has to be asked of the server before the first text. Opening an engine sends nothing yet: the user may still say no.</summary>
+    Task Ready(CancellationToken ct) => Task.CompletedTask;
     /// <param name="from">Null: the engine finds out.</param>
     Task<(IReadOnlyList<string> Texts, string? From)> Translate(IReadOnlyList<string> texts, string? from, string to, CancellationToken ct);
     Task<IReadOnlyList<Tongue>> Languages(CancellationToken ct);
@@ -66,9 +68,13 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
 {
     // kept while the app runs, never on disk: the same file to another format, the same header on every page
     static readonly ConcurrentDictionary<(string Engine, string From, string To, string Text), string> Cache = new();
+    // this file's own, which nothing clears while it is being worked on
+    readonly ConcurrentDictionary<string, string> _answers = new();
 
     public string? From { get; private set; } = from;
     public int Done { get; private set; }
+    /// <summary>Paragraphs the engine had no words for, left as they were.</summary>
+    public int Kept { get; private set; }
 
     /// <summary>One request's worth of a paragraph, and what its tags stand for.</summary>
     sealed class Part
@@ -79,6 +85,10 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
         public readonly Dictionary<int, Piece> Atoms = [];
         public Look Base = Look.None;
         public List<Piece>? Result;
+        /// <summary>The next part goes on in the middle of a word.</summary>
+        public bool Torn;
+        /// <summary>Part of it stayed untranslated.</summary>
+        public bool Kept;
     }
 
     static readonly Regex Address = new(@"^\S*(://|www\.|@)\S*$|^\S+\.(com|net|org|io|az|ru|tr|uk|de|eu|info|biz)(/\S*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -118,22 +128,27 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
             var text = s.Text;
             if (!Worth(text) || _leave(text)) { s.Put(s.Pieces); continue; }
             var (head, core, tail) = Trim(Joined(s.Pieces));
-            var parts = Split(core, 1800).Select(p => new Part { Pieces = p }).ToList();
+            var parts = Split(core, 1800).Select(p => new Part { Pieces = p.Pieces, Torn = p.Torn }).ToList();
             foreach (var p in parts) Mark(p);
             work.Add((s, head, parts, tail));
         }
         var all = work.SelectMany(w => w.Parts).ToList();
         long total = Math.Max(1, all.Sum(p => (long)p.Markup.Length));
-        await Ask([.. all.Where(p => p.Pieces.Any(x => Worth(x.Text)) || Worth(string.Concat(p.Pieces.Select(x => x.Text)))).Select(p => p.Markup)], d => report(d * .97), ct);
+        var asked = all.Where(p => p.Pieces.Any(x => Worth(x.Text)) || Worth(string.Concat(p.Pieces.Select(x => x.Text)))).ToHashSet();
+        await Ask([.. asked.Select(p => p.Markup)], d => report(d * .97), ct);
         // what came back without something that matters is asked for again, piece by piece
         var broken = new List<Part>();
-        foreach (var p in all) if (Cached(p.Markup) is not { } answer) p.Result = p.Pieces; else if ((p.Result = Read(p, answer)) == null) broken.Add(p);
+        foreach (var p in all) if (Cached(p.Markup) is not { } answer) (p.Result, p.Kept) = (p.Pieces, asked.Contains(p)); else if ((p.Result = Read(p, answer)) == null) broken.Add(p);
         if (broken.Count > 0)
         {
             await Ask([.. broken.SelectMany(p => p.Pieces).Where(x => x.Atom == null && Worth(x.Text)).Select(x => Escape(x.Text.Trim()))], _ => { }, ct);
             foreach (var p in broken)
-                p.Result = [.. p.Pieces.Select(x => x.Atom == null && Worth(x.Text) && Cached(Escape(x.Text.Trim())) is { } a
-                    ? x with { Text = x.Text[..(x.Text.Length - x.Text.TrimStart().Length)] + Clean(TagRx().Replace(a, "")).Trim() + x.Text[x.Text.TrimEnd().Length..] } : x)];
+                p.Result = [.. p.Pieces.Select(x =>
+                {
+                    if (x.Atom != null || !Worth(x.Text)) return x;
+                    if (Cached(Escape(x.Text.Trim())) is not { } a) { p.Kept = true; return x; }
+                    return x with { Text = x.Text[..(x.Text.Length - x.Text.TrimStart().Length)] + Clean(TagRx().Replace(a, ""), p).Trim() + x.Text[x.Text.TrimEnd().Length..] };
+                })];
         }
         foreach (var (s, head, parts, tail) in work)
         {
@@ -141,11 +156,12 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
             var r = new List<Piece>(head);
             for (int i = 0; i < parts.Count; i++)
             {
-                if (i > 0 && !Languages.Unspaced(to)) r.Add(new(" ", parts[i].Base));
+                if (i > 0 && !parts[i - 1].Torn && !Languages.Unspaced(to)) r.Add(new(" ", parts[i].Base));
                 r.AddRange(parts[i].Result!);
             }
             r.AddRange(tail);
             s.Put(Joined(r));
+            if (parts.Any(p => p.Kept)) Kept++;
             Done++;
         }
         report(1);
@@ -184,11 +200,19 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
     // ---------- requests ----------
 
     (string, string, string, string) CacheKey(string markup) => (engine.Key, From ?? "", to, markup);
-    string? Cached(string markup) => Cache.GetValueOrDefault(CacheKey(markup));
+    string? Cached(string markup) => _answers.TryGetValue(markup, out var a) ? a : Cache.TryGetValue(CacheKey(markup), out a) ? _answers[markup] = a : null;
+    bool Blank(string answer) => string.IsNullOrWhiteSpace(Clean(TagRx().Replace(answer, "")));
 
     async Task Ask(List<string> texts, Action<double> report, CancellationToken ct)
     {
         if (Cache.Count > 50_000) Cache.Clear();
+        await Once(texts, report, ct);
+        // nothing came back for a text that says something: once more, and then it stays as it was
+        if (texts.Any(t => Cached(t) == null)) await Once(texts, _ => { }, ct);
+    }
+
+    async Task Once(List<string> texts, Action<double> report, CancellationToken ct)
+    {
         long total = Math.Max(1, texts.Sum(t => (long)t.Length)), done = 0;
         var need = texts.Distinct().Where(t => Cached(t) == null).ToList();
         done = total - Math.Min(total, need.Sum(t => (long)t.Length));
@@ -206,8 +230,8 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
         {
             var (answer, found) = await engine.Translate(b, From, to, token);
             if (answer.Count != b.Count) throw new InvalidDataException(L.En("{0} answered with something else than a translation", engine.Company));
-            for (int i = 0; i < b.Count; i++) Cache[CacheKey(b[i])] = answer[i];
-            if (found != null) lock (Cache) Detected[found] = Detected.GetValueOrDefault(found) + b.Sum(x => x.Length);
+            for (int i = 0; i < b.Count; i++) if (!Blank(answer[i])) Cache[CacheKey(b[i])] = _answers[b[i]] = answer[i];
+            if (found != null) lock (Detected) Detected[found] = Detected.GetValueOrDefault(found) + b.Sum(x => x.Length);
             report((double)Interlocked.Add(ref done, b.Sum(x => (long)x.Length)) / total);
         });
     }
@@ -265,16 +289,17 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
     }
 
     /// <summary>A paragraph longer than an engine likes, cut after sentences (or, failing that, words).</summary>
-    static List<List<Piece>> Split(List<Piece> p, int max)
+    static List<(List<Piece> Pieces, bool Torn)> Split(List<Piece> p, int max)
     {
-        var r = new List<List<Piece>>();
+        var r = new List<(List<Piece>, bool)>();
         while (p.Sum(x => x.Text.Length) > max)
         {
             var text = string.Concat(p.Select(x => x.Text));
             int cut = -1;
             for (int i = max - 1; i > max / 3 && cut < 0; i--) if (Sentences.EndsAt(text, i)) cut = i + 1;
             for (int i = max - 1; i > max / 3 && cut < 0; i--) if (text[i] == ' ') cut = i + 1;
-            if (cut < 0) cut = char.IsLowSurrogate(text[max]) ? max - 1 : max;
+            bool torn = cut < 0;
+            if (torn) cut = char.IsLowSurrogate(text[max]) ? max - 1 : max;
             var first = new List<Piece>();
             int left = cut;
             while (left > 0)
@@ -285,18 +310,26 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
                 p[0] = x with { Text = x.Text[left..] };
                 left = 0;
             }
-            if (first[^1].Atom == null) first[^1] = first[^1] with { Text = first[^1].Text.TrimEnd() };
-            if (p.Count > 0 && p[0].Atom == null) p[0] = p[0] with { Text = p[0].Text.TrimStart() };
-            r.Add(first);
+            // a cut beside a space may leave a piece with nothing in it
+            for (; first.Count > 0 && first[^1].Atom == null; first.RemoveAt(first.Count - 1))
+                if ((first[^1] = first[^1] with { Text = first[^1].Text.TrimEnd() }).Text.Length > 0) break;
+            for (; p.Count > 0 && p[0].Atom == null; p.RemoveAt(0))
+                if ((p[0] = p[0] with { Text = p[0].Text.TrimStart() }).Text.Length > 0) break;
+            if (first.Count > 0) r.Add((first, torn));
         }
-        if (p.Count > 0) r.Add(p);
+        if (p.Count > 0) r.Add((p, false));
         return r;
     }
 
     // ---------- tags ----------
 
     string Escape(string s) => engine.Tags == TagStyle.Plain ? PlainTag.Replace(s, m => "‹" + m.Value[1..^1] + "›") : s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
-    string Clean(string s) => Regex.Replace(engine.Tags == TagStyle.Plain ? s : WebUtility.HtmlDecode(s), @"[\r\n\t\v\f]+ *", " ");
+    string Clean(string s, Part? p = null)
+    {
+        s = Regex.Replace(engine.Tags == TagStyle.Plain ? s : WebUtility.HtmlDecode(s), @"[\r\n\t\v\f]+ *", " ");
+        // a "<1>" the author wrote, which Escape kept apart from ours
+        return p != null && engine.Tags == TagStyle.Plain && p.Pieces.Any(x => PlainTag.IsMatch(x.Text)) ? Regex.Replace(s, @"‹(\s*/?\s*\d{1,3}\s*/?\s*)›", "<$1>") : s;
+    }
 
     /// <summary>The look most of the text has goes unmarked; every other one is a numbered pair of tags, an atom a single one.</summary>
     void Mark(Part p)
@@ -335,11 +368,13 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
         var open = new List<int>();
         var used = new HashSet<int>();
         var atoms = p.Atoms;
-        int at = 0;
+        var said = new Dictionary<int, int>();
+        int at = 0, over = 0;
         void Text(string s)
         {
-            s = Clean(s);
-            if (s.Length == 0 || open.Any(atoms.ContainsKey)) return;
+            s = Clean(s, p);
+            if (s.Length == 0) return;
+            if (open.FirstOrDefault(atoms.ContainsKey) is > 0 and var shown) { over = Math.Max(over, (said[shown] = said.GetValueOrDefault(shown) + s.Length) - 2 * atoms[shown].Show!.Length - 20); return; }
             var look = open.Count > 0 ? p.Looks[open[^1] - 1] : p.Base;
             if (open.Count > 0) used.Add(open[^1]);
             r.Add(new(s, look));
@@ -360,6 +395,8 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
             else if (n > 0 && n <= p.Looks.Count && m.Groups["e"].Length == 0) open.Add(n);
         }
         Text(answer[at..]);
+        // the end of a code word got lost: what follows would go with it
+        if (over > 0 || open.Any(atoms.ContainsKey)) return null;
         for (int n = 1; n <= p.Looks.Count; n++) if (!atoms.ContainsKey(n) && !used.Contains(n) && p.Looks[n - 1].Must) return null;
         if (r.All(x => x.Atom != null)) return null;
         Space(p, r);
@@ -379,12 +416,13 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
     void Space(Part p, List<Piece> r)
     {
         if (Languages.Unspaced(to)) return;
+        static bool Touch(Piece a, Piece b) => a.Atom == null && b.Atom == null && a.Text.Length > 0 && b.Text.Length > 0 && char.IsLetterOrDigit(a.Text[^1]) && char.IsLetterOrDigit(b.Text[0]);
         bool glued = false; // a tag inside a word, as in H<1>2</1>O
         for (int i = 1; i < p.Pieces.Count; i++)
-            if (p.Pieces[i].Atom == null && p.Pieces[i - 1].Atom == null && char.IsLetterOrDigit(p.Pieces[i].Text[0]) && char.IsLetterOrDigit(p.Pieces[i - 1].Text[^1])) glued = true;
+            if (Touch(p.Pieces[i - 1], p.Pieces[i])) glued = true;
         if (glued || From != null && Languages.Unspaced(From)) return;
         for (int i = 1; i < r.Count; i++)
-            if (r[i].Atom == null && r[i - 1].Atom == null && char.IsLetterOrDigit(r[i].Text[0]) && char.IsLetterOrDigit(r[i - 1].Text[^1])) r[i - 1] = r[i - 1] with { Text = r[i - 1].Text + " " };
+            if (Touch(r[i - 1], r[i])) r[i - 1] = r[i - 1] with { Text = r[i - 1].Text + " " };
     }
 
     /// <summary>A lost picture or footnote mark goes as far into the text as it was, between two words.</summary>

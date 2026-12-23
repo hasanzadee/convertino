@@ -1204,5 +1204,7 @@
   "{0} says the text is too long for one request": "{0} diz que o texto é longo demais para um pedido",
   "{0} scanned page left as it was": ["{0} página digitalizada ficou como estava", "{0} páginas digitalizadas ficaram como estavam"],
   "{0} sends to another address, which Convertino doesn't follow": "{0} manda para outro endereço, que o Convertino não segue",
-  "{0} text had no room and is very small": ["{0} texto não coube e ficou muito pequeno", "{0} textos não couberam e ficaram muito pequenos"]
+  "{0} text had no room and is very small": ["{0} texto não coube e ficou muito pequeno", "{0} textos não couberam e ficaram muito pequenos"],
+  "{0} paragraph came back empty and stayed as it was": ["{0} parágrafo voltou vazio e ficou como estava", "{0} parágrafos voltaram vazios e ficaram como estavam"],
+  "{0} table drawn with + and - left as it was": ["{0} tabela desenhada com + e - ficou como estava", "{0} tabelas desenhadas com + e - ficaram como estavam"]
 }

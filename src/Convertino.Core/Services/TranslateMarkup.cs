@@ -23,6 +23,9 @@ sealed class Markup
         public int Match = -1;
         public bool Inline;
         public int Id;
+        /// <summary>Several that stay together: an anchor or an icon with nothing inside.</summary>
+        public List<Token>? All;
+        public string Text => All == null ? Raw : string.Concat(All.Select(t => t.Raw));
     }
     /// <summary>Written at the very end: a picture in it may have a description that is translated on its own.</summary>
     sealed class Slot { public IReadOnlyList<Piece> Text = []; }
@@ -144,14 +147,22 @@ sealed class Markup
             {
                 int end = Whole(t) ? t.Match : i;
                 var all = end == i ? t : new Token(string.Concat(_tokens[i..(end + 1)].Select(x => x.Raw)), t.Name, 'x');
-                if (InsideLine(t)) pieces.Add(new("", look, all, t.Name is "svg" or "math" or "object" or "canvas" ? null : WebUtility.HtmlDecode(Regex.Replace(all.Raw, "<[^>]*>", "")).Trim())); else { Close(); _out.Add(all); }
+                if (InsideLine(t)) pieces.Add(new("", look, all, t.Name is "svg" or "math" or "object" or "canvas" ? null : Entities.Decode(Regex.Replace(all.Raw, "<[^>]*>", "")).Trim())); else { Close(); _out.Add(all); }
                 i = end;
+                continue;
+            }
+            if (t.Kind == 'o' && t.Inline && Empty(i))
+            {
+                var all = _tokens[i..(t.Match + 1)];
+                foreach (var x in all) if (x.Kind == 'o') Attributes(x);
+                pieces.Add(new("", look, new Token("", t.Name, 'x') { All = all }));
+                i = t.Match;
                 continue;
             }
             if (t.Kind is 'o' or 'v') Attributes(t);
             if (t.Kind == 't')
             {
-                var s = Regex.Replace(WebUtility.HtmlDecode(t.Raw), @"[ \t\r\n\f]+", " ");
+                var s = Regex.Replace(Entities.Decode(t.Raw), @"[ \t\r\n\f]+", " ");
                 pieces.Add(new(s, look));
             }
             else if (t.Kind == 'v' && t.Name is "br" or "img" or "wbr" or "input") pieces.Add(new("", look, t));
@@ -166,6 +177,21 @@ sealed class Markup
         Close();
     }
 
+    /// <summary>An element with no words, which is there for its name or its looks: a link's target, an icon drawn by the style sheet.</summary>
+    bool Empty(int i)
+    {
+        var t = _tokens[i];
+        bool space = false;
+        for (int k = i + 1; k < t.Match; k++)
+        {
+            var x = _tokens[k];
+            if (x.Kind == 't' && string.IsNullOrWhiteSpace(Entities.Decode(x.Raw))) space = true;
+            else if (x.Kind is not ('o' or 'c') ? !x.Raw.StartsWith("<!--", StringComparison.Ordinal) : !x.Inline || Skips(x)) return false;
+        }
+        // a space some editor put into a span is a space
+        return !space || t.Name != "span" && Regex.IsMatch(t.Raw, @"\s(id|name|class)\s*=", RegexOptions.IgnoreCase);
+    }
+
     static readonly Regex Shown = new(@"(\s(?:title|alt|placeholder|aria-label|label)\s*=\s*)(?:""([^""]*)""|'([^']*)')", RegexOptions.IgnoreCase);
 
     /// <summary>Attributes people read: tooltips, descriptions of pictures, hints in fields.</summary>
@@ -174,7 +200,7 @@ sealed class Markup
         void One(string attribute, string value)
         {
             if (value.Trim().Length == 0) return;
-            Segments.Add(Segment.Plain(WebUtility.HtmlDecode(value), now => t.Raw = Regex.Replace(t.Raw, $@"(\s{attribute}\s*=\s*)(?:""[^""]*""|'[^']*')", m => m.Groups[1].Value + "\"" + Esc(now).Replace("\"", "&quot;") + "\"", RegexOptions.IgnoreCase)));
+            Segments.Add(Segment.Plain(Entities.Decode(value, true), now => t.Raw = Regex.Replace(t.Raw, $@"(\s{attribute}\s*=\s*)(?:""[^""]*""|'[^']*')", m => m.Groups[1].Value + "\"" + Esc(now).Replace("\"", "&quot;") + "\"", RegexOptions.IgnoreCase)));
         }
         foreach (Match m in Shown.Matches(t.Raw)) One(m.Groups[1].Value.Trim().TrimEnd('=').Trim(), m.Groups[2].Value + m.Groups[3].Value);
         if (t.Name == "meta" && Regex.IsMatch(Attr(t.Raw, "name") + Attr(t.Raw, "property"), @"^(description|(og|twitter):(title|description))$", RegexOptions.IgnoreCase)) One("content", Attr(t.Raw, "content"));
@@ -200,7 +226,7 @@ sealed class Markup
                 sb.Append(used.Add(t) ? t.Raw : Regex.Replace(t.Raw, @"\s(id|name)\s*=\s*(""[^""]*""|'[^']*'|[^\s>]+)", "", RegexOptions.IgnoreCase)); // an id only once
                 open.Add(t);
             }
-            if (p.Atom is Token a) sb.Append(a.Raw); else sb.Append(Esc(p.Text));
+            if (p.Atom is Token a) sb.Append(a.Text); else sb.Append(Esc(p.Text));
         }
         Cut(0);
         return sb.ToString();
@@ -244,13 +270,56 @@ sealed class Markup
         if (b is not ([0xEF, 0xBB, 0xBF, ..] or [0xFE, 0xFF, ..] or [0xFF, 0xFE, ..]) && Regex.Match(head, @"(?:charset|encoding)\s*=\s*[""']?([\w-]+)", RegexOptions.IgnoreCase) is { Success: true } m && !m.Groups[1].Value.StartsWith("utf-16", StringComparison.OrdinalIgnoreCase))
             try
             {
-                Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-                var s = Encoding.GetEncoding(m.Groups[1].Value).GetString(b);
+                var s = Entities.Named(m.Groups[1].Value).GetString(b);
                 if (!s.Contains('\uFFFD')) return s;
             }
             catch (ArgumentException) { }
         return TextFiles.Decode(b);
     }
+}
+
+/// <summary>Character references and names of encodings the way browsers read them, which is more than <see cref="WebUtility"/> knows.</summary>
+static class Entities
+{
+    static readonly Encoding Western;
+    static Entities() { Encoding.RegisterProvider(CodePagesEncodingProvider.Instance); Western = Page(1252); }
+    static Encoding Page(int code) => Encoding.GetEncoding(code);
+
+    // these also count without their semicolon
+    static readonly HashSet<string> Old = new("AElig AMP Aacute Acirc Agrave Aring Atilde Auml COPY Ccedil ETH Eacute Ecirc Egrave Euml GT Iacute Icirc Igrave Iuml LT Ntilde Oacute Ocirc Ograve Oslash Otilde Ouml QUOT REG THORN Uacute Ucirc Ugrave Uuml Yacute aacute acirc acute aelig agrave amp aring atilde auml brvbar ccedil cedil cent copy curren deg divide eacute ecirc egrave eth euml frac12 frac14 frac34 gt iacute icirc iexcl igrave iquest iuml laquo lt macr micro middot nbsp not ntilde oacute ocirc ograve ordf ordm oslash otilde ouml para plusmn pound quot raquo reg sect shy sup1 sup2 sup3 szlig thorn times uacute ucirc ugrave uml uuml yacute yen yuml".Split(' '), StringComparer.Ordinal);
+    static readonly Regex Reference = new(@"&(?:#(?:[xX](?<h>[0-9a-fA-F]+)|(?<d>[0-9]+));?|(?<n>[a-zA-Z][a-zA-Z0-9]{0,40})(?<s>;?))", RegexOptions.CultureInvariant);
+
+    /// <summary>What is no reference stays as it was typed.</summary>
+    public static string Decode(string s, bool attribute = false) => !s.Contains('&') ? s : Reference.Replace(s, m =>
+    {
+        if (m.Groups["n"].Success)
+        {
+            var name = m.Groups["n"].Value;
+            if (m.Groups["s"].Length > 0 && Markdig.Helpers.EntityHelper.DecodeEntity(name) is { } known) return known;
+            for (int n = Math.Min(name.Length, 6); n > 1; n--)
+                if (Old.Contains(name[..n]))
+                {
+                    // href-like "?a=1&copy=2"
+                    if (attribute && (n < name.Length || m.Groups["s"].Length == 0 && m.Index + m.Length < s.Length && s[m.Index + m.Length] == '=')) return m.Value;
+                    return Markdig.Helpers.EntityHelper.DecodeEntity(name.AsSpan(0, n)) + m.Value[(n + 1)..];
+                }
+            return m.Value;
+        }
+        bool hex = m.Groups["h"].Success;
+        if (!int.TryParse(hex ? m.Groups["h"].Value : m.Groups["d"].Value, hex ? System.Globalization.NumberStyles.HexNumber : System.Globalization.NumberStyles.None, null, out int c) || c is <= 0 or > 0x10FFFF or >= 0xD800 and < 0xE000) return "\uFFFD";
+        return c is >= 128 and < 160 ? Western.GetString([(byte)c]) : char.ConvertFromUtf32(c);
+    });
+
+    /// <summary>"iso-8859-1" on a page has always meant windows-1252, and a few others their bigger relatives.</summary>
+    public static Encoding Named(string name) => name.ToLowerInvariant() switch
+    {
+        "iso-8859-1" or "iso8859-1" or "iso_8859-1" or "iso88591" or "latin1" or "latin-1" or "l1" or "us-ascii" or "ascii" or "cp819" or "ansi_x3" or "x-cp1252" or "cp1252" => Western,
+        "iso-8859-9" or "iso8859-9" or "iso_8859-9" or "latin5" or "l5" => Page(1254),
+        "iso-8859-11" or "tis-620" => Page(874),
+        "gb2312" or "gbk" or "x-gbk" => Page(54936),
+        "ks_c_5601-1987" or "euc-kr" => Page(949),
+        _ => Encoding.GetEncoding(name),
+    };
 }
 
 sealed class PageText : Translatable
@@ -272,13 +341,15 @@ sealed class BookText : ZipText
 {
     readonly List<(string Name, Markup Page)> _pages = [];
 
-    public BookText(string path) : base(path)
+    public BookText(string path) : base(path) { }
+
+    protected override void Load(CancellationToken ct)
     {
         if (Zip.GetEntry("META-INF/rights.xml") != null) throw new IOException(L.En("This book is copy-protected"));
-        var opfPath = Docs.Xml(Docs.Entry(Zip, "META-INF/container.xml"))?.Descendants().FirstOrDefault(x => x.Name.LocalName == "rootfile").A("full-path") ?? "";
+        var opfPath = Xml("META-INF/container.xml")?.Descendants().FirstOrDefault(x => x.Name.LocalName == "rootfile").A("full-path") ?? "";
         if (Zip.GetEntry(opfPath) == null || Part(opfPath) is not { } opf) throw new IOException(L.En("This book is damaged"));
         // fonts may be scrambled, chapters may not
-        var locked = Docs.Xml(Docs.Entry(Zip, "META-INF/encryption.xml"))?.Descendants().Where(e => e.Name.LocalName == "CipherReference").Select(e => Uri.UnescapeDataString(e.A("URI"))).ToHashSet() ?? [];
+        var locked = Xml("META-INF/encryption.xml")?.Descendants().Where(e => e.Name.LocalName == "CipherReference").Select(e => Uri.UnescapeDataString(e.A("URI"))).ToHashSet() ?? [];
         foreach (var t in opf.One("metadata").K("title").Concat(opf.One("metadata").K("description")).ToList()) Segments.Add(Segment.Plain(t.Value, v => t.Value = v));
         foreach (var i in opf.One("manifest").K("item"))
         {
@@ -291,7 +362,7 @@ sealed class BookText : ZipText
                 foreach (var t in Part(name)?.Descendants().Where(e => e.Name.LocalName == "text").ToList() ?? []) Segments.Add(Segment.Plain(t.Value.Trim(), v => t.Value = v));
                 continue;
             }
-            var page = new Markup(Markup.Decode(Docs.Entry(Zip, name)!), true);
+            var page = new Markup(Markup.Decode(Page(name)!), true);
             _pages.Add((name, page));
             Segments.AddRange(page.Segments);
         }
@@ -299,7 +370,7 @@ sealed class BookText : ZipText
         _opf = opf;
     }
 
-    readonly XElement _opf;
+    XElement _opf = null!;
 
     public override void Save(string dst, string to, CancellationToken ct)
     {
@@ -327,8 +398,12 @@ sealed class MarkdownText : Translatable
         _s = enc.GetString(b, bom, b.Length - bom);
         _enc = new UTF8Encoding(bom > 0);
         var doc = Markdig.Markdown.Parse(_s, new MarkdownPipelineBuilder().UseYamlFrontMatter().UsePipeTables().UseGridTables().UseEmphasisExtras().UseFootnotes().UseTaskLists().UseAutoLinks().UseMathematics().UseDefinitionLists().UsePreciseSourceLocation().Build());
+        // a table drawn with + and | is a picture made of letters: other words don't fit into it
+        var drawn = doc.Descendants<Markdig.Extensions.Tables.Table>().Where(t => t.Span.Start >= 0 && t.Span.Start < _s.Length && Regex.IsMatch(_s.AsSpan(t.Span.Start, Math.Min(200, _s.Length - t.Span.Start)), @"^\W*?\+[-=:]+\+")).ToHashSet<Block>();
+        if (drawn.Count > 0) Notes.Add(L.N(drawn.Count, "{0} table drawn with + and - left as it was", "{0} tables drawn with + and - left as they were"));
         foreach (var block in doc.Descendants<LeafBlock>())
         {
+            if (drawn.Count > 0 && Within(block)) continue;
             if (block is HtmlBlock html && html.Span is { Start: >= 0, Length: > 0 } at && at.End < _s.Length)
             {
                 var m = new Markup(_s[at.Start..(at.End + 1)], false);
@@ -336,6 +411,12 @@ sealed class MarkdownText : Translatable
                 _changes.Add((at.Start, at.End + 1, to => m.Finish(to, false)));
             }
             else if (block.Inline?.FirstChild is { } first) Paragraph(block, first, block.Inline.LastChild!);
+        }
+
+        bool Within(Block b)
+        {
+            for (Block? p = b; p != null; p = p.Parent) if (drawn.Contains(p)) return true;
+            return false;
         }
     }
 
@@ -350,7 +431,9 @@ sealed class MarkdownText : Translatable
         while (end > from && _s[end - 1] == ' ') end--;
         bool table = block.Parent is Markdig.Extensions.Tables.TableCell;
         string now = _s[from..end];
-        Segments.Add(new(pieces, r => now = Render(r, table, block is ParagraphBlock).Trim(' ')));
+        // what the author had to escape has a meaning somewhere: \$5, \~\~
+        var marks = string.Concat(Regex.Matches(now, @"\\([$~^=+])").Select(m => m.Groups[1].Value).Distinct());
+        Segments.Add(new(pieces, r => now = Render(r, table, block is ParagraphBlock, marks).Trim(' ')));
         _changes.Add((from, end, _ => now));
 
         bool Walk(ContainerInline box, List<Wrap> path, int a, int z)
@@ -367,7 +450,10 @@ sealed class MarkdownText : Translatable
                     case LineBreakInline { IsHard: false }: pieces.Add(new(" ", look)); break;
                     case LineBreakInline: pieces.Add(new("", look, _s[s..e].Contains('\\') ? "\\\n" : "  \n")); break;
                     case LinkInline { IsImage: false, IsAutoLink: false } or EmphasisInline when ((ContainerInline)i).FirstChild is { } c && ((ContainerInline)i).LastChild is { } d && c.Span.Start > s && d.Span.End + 1 < e:
-                        path.Add(new(new Pair(_s[s..c.Span.Start], _s[(d.Span.End + 1)..e]), i is LinkInline));
+                        var close = _s[(d.Span.End + 1)..e];
+                        // [words] and [words][] find their address by the words: those stay behind as its name
+                        if (i is LinkInline && close is "]" or "][]") close = "][" + Regex.Replace(_s[c.Span.Start..(d.Span.End + 1)], @"\s*\n[\s>]*", " ") + "]";
+                        path.Add(new(new Pair(_s[s..c.Span.Start], close), i is LinkInline));
                         if (!Walk((ContainerInline)i, path, s, e)) return false;
                         path.RemoveAt(path.Count - 1);
                         break;
@@ -378,7 +464,7 @@ sealed class MarkdownText : Translatable
         }
     }
 
-    static string Render(IReadOnlyList<Piece> pieces, bool table, bool paragraph)
+    static string Render(IReadOnlyList<Piece> pieces, bool table, bool paragraph, string marks)
     {
         var sb = new StringBuilder();
         var open = new List<Pair>();
@@ -394,7 +480,7 @@ sealed class MarkdownText : Translatable
             int same = 0;
             while (same < open.Count && same < p.Look.Path.Count && ReferenceEquals(open[same], p.Look.Path[same].Source)) same++;
             Cut(same);
-            var text = p.Atom as string ?? Esc(p.Text, table);
+            var text = p.Atom as string ?? Esc(p.Text, table, marks);
             if (p.Look.Path.Count > same && text.StartsWith(' ')) { sb.Append(' '); text = text.TrimStart(); }
             foreach (var w in p.Look.Path.Skip(same)) { open.Add((Pair)w.Source); sb.Append(open[^1].Open); }
             sb.Append(text);
@@ -405,9 +491,10 @@ sealed class MarkdownText : Translatable
     }
 
     /// <summary>Only what would turn into markup.</summary>
-    static string Esc(string s, bool table)
+    static string Esc(string s, bool table, string marks)
     {
         s = Regex.Replace(s, @"\\(?=[!-/:-@\[-`{-~])|[*`\[\]]|<(?=[a-zA-Z/!?])|(?<![\p{L}\p{N}])_(?=\S)|(?<=\S)_(?![\p{L}\p{N}])|&(?=#?\w+;)", m => "\\" + m.Value);
+        foreach (char c in marks) s = s.Replace(c.ToString(), "\\" + c);
         return table ? s.Replace("|", "\\|") : s;
     }
 

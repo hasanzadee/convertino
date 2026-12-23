@@ -9,19 +9,27 @@ namespace Convertino.Services;
 /// Keys of online services. Never in settings.json, the log or a command line: Windows encrypts them for this user (DPAPI),
 /// macOS keeps them in the keychain, Linux in the secret service (GNOME Keyring, KWallet) when <c>secret-tool</c> is there, and
 /// else in a file only this user can read. An environment variable (CONVERTINO_DEEPL_KEY …) goes first, for the command line.
+/// The key of a server of one's own belongs to that server (scheme, host and port): another address never gets to see it.
 /// </summary>
 public static class Secrets
 {
     static string Folder => Path.Combine(Paths.AppData, "keys");
+    static string Slot(string id, string? server) => server == null ? id : $"{id}-{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(server)))[..24]}";
     static string FileOf(string id) => Path.Combine(Folder, id + (OperatingSystem.IsWindows() ? ".dpapi" : ".key"));
     public static string Variable(string id) => $"CONVERTINO_{id.ToUpperInvariant()}_KEY";
+
+    /// <summary>The variable with the address of an engine that has one; its key from a variable goes there and nowhere else.</summary>
+    public static string Place(string id) => $"CONVERTINO_{id.ToUpperInvariant()}_URL";
 
     // a settings folder of its own (tests, a portable copy) keeps its keys there too, not in this user's keychain
     static bool Own => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CONVERTINO_APPDATA")) || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CONVERTINO_HOME"));
 
-    public static string? Get(string id)
+    /// <param name="server">For an engine with an address: <see cref="Wire.Origin"/>.</param>
+    public static string? Get(string id, string? server = null)
     {
-        if (Environment.GetEnvironmentVariable(Variable(id))?.Trim() is { Length: > 0 } v) return v;
+        if (Environment.GetEnvironmentVariable(Variable(id))?.Trim() is { Length: > 0 } v
+            && (server == null || Environment.GetEnvironmentVariable(Place(id)) is { Length: > 0 } place && Wire.OriginOf(place) == server)) return v;
+        id = Slot(id, server);
         try
         {
             if (OperatingSystem.IsMacOS() && !Own) return Mac.Get(id);
@@ -34,18 +42,20 @@ public static class Secrets
         catch (Exception ex) { Log.Error($"key {id}: {ex.GetType().Name}"); return null; }
     }
 
-    public static bool Has(string id) => Get(id) != null;
+    public static bool Has(string id, string? server = null) => Get(id, server) != null;
 
     /// <summary>Keep it, or forget it when empty.</summary>
-    public static void Set(string id, string? value)
+    public static void Set(string id, string? value, string? server = null)
     {
+        var label = $"Convertino: {id} {server}".TrimEnd();
+        id = Slot(id, server);
         value = value?.Trim();
         bool drop = string.IsNullOrEmpty(value);
         if (OperatingSystem.IsMacOS() && !Own) { Mac.Set(id, drop ? null : value); return; }
         if (OperatingSystem.IsLinux() && !Own)
         {
             if (drop) Vault(null, "clear", "app", "convertino", "key", id);
-            else if (Vault(value, "store", "--label=Convertino: " + id, "app", "convertino", "key", id) != null && Vault(null, "lookup", "app", "convertino", "key", id) == value) { File.Delete(FileOf(id)); return; }
+            else if (Vault(value, "store", "--label=" + label, "app", "convertino", "key", id) != null && Vault(null, "lookup", "app", "convertino", "key", id) == value) { File.Delete(FileOf(id)); return; }
         }
         var file = FileOf(id);
         if (drop) { if (File.Exists(file)) File.Delete(file); return; }

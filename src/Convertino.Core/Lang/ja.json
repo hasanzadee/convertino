@@ -1204,5 +1204,7 @@
   "{0} says the text is too long for one request": "{0}：1 回のリクエストには長すぎるテキストです",
   "{0} scanned page left as it was": "スキャンされた {0} ページはそのままです",
   "{0} sends to another address, which Convertino doesn't follow": "{0} は別のアドレスに転送しようとしました。Convertino は転送に従いません",
-  "{0} text had no room and is very small": "{0} 件のテキストは場所が足りず、とても小さくなりました"
+  "{0} text had no room and is very small": "{0} 件のテキストは場所が足りず、とても小さくなりました",
+  "{0} paragraph came back empty and stayed as it was": "{0} 段落は訳が空だったため、元のままです",
+  "{0} table drawn with + and - left as it was": "+ と - で描かれた表 {0} 件はそのままです"
 }

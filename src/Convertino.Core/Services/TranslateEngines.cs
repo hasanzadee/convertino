@@ -49,10 +49,24 @@ public static class TranslateEngines
 
     public static bool Known(string id) => All.Any(e => e.Id == id);
 
-    /// <summary>Ready to use, or an exception that says what's missing.</summary>
-    public static async Task<ITranslator> Open(string id, TranslatePrefs prefs, CancellationToken ct)
+    /// <summary>The address in use for an engine that has one: the one given now, from a variable, or from the settings.</summary>
+    public static string Address(string id, TranslatePrefs prefs, string? url = null)
     {
-        var key = id == "local" ? null : Secrets.Get(id);
+        if (string.IsNullOrWhiteSpace(url)) url = Environment.GetEnvironmentVariable(Secrets.Place(id)) is { Length: > 0 } v ? v : id == "llm" ? prefs.LlmUrl : prefs.LibreUrl;
+        if (string.IsNullOrWhiteSpace(url)) throw new InvalidOperationException(id == "llm" ? L.En("Enter the address of the AI model server") : L.En("Enter the address of the LibreTranslate server"));
+        url = url.Trim().TrimEnd('/');
+        if (id == "libre") return Regex.Replace(url, "/translate$", "");
+        url = Regex.Replace(url, "/(chat/completions|models)$", "");
+        return Regex.IsMatch(url, @"/v\d+[a-z]*(/[^/]+)*$") ? url : url + "/v1";
+    }
+
+    /// <summary>Ready to use, or an exception that says what's missing. Nothing is sent to anyone yet.</summary>
+    public static async Task<ITranslator> Open(string id, TranslatePrefs prefs, CancellationToken ct, string? url = null, string? model = null)
+    {
+        bool own = id is "libre" or "llm";
+        var wire = own ? await Wire.To(Address(id, prefs, url), ct) : null;
+        // a system keychain may take its time, or ask for its password
+        var key = id == "local" ? null : await Task.Run(() => Secrets.Get(id, wire?.Origin), ct);
         switch (id)
         {
             case "local": return new LocalTranslator();
@@ -62,16 +76,9 @@ public static class TranslateEngines
                 key = key ?? throw NoKey("DeepL");
                 return new DeepLTranslator(await Wire.To(Test("DEEPL") ?? (key.EndsWith(":fx", StringComparison.Ordinal) ? "https://api-free.deepl.com" : "https://api.deepl.com"), ct), key);
             case "libre":
-                var libre = Environment.GetEnvironmentVariable("CONVERTINO_LIBRE_URL") is { Length: > 0 } l ? l : prefs.LibreUrl;
-                if (string.IsNullOrWhiteSpace(libre)) throw new InvalidOperationException(L.En("Enter the address of the LibreTranslate server"));
-                return new LibreTranslator(await Wire.To(Regex.Replace(libre.Trim(), @"/translate/?$", ""), ct), key);
+                return new LibreTranslator(wire!, key);
             case "llm":
-                var llm = Environment.GetEnvironmentVariable("CONVERTINO_LLM_URL") is { Length: > 0 } u ? u : prefs.LlmUrl;
-                if (string.IsNullOrWhiteSpace(llm)) throw new InvalidOperationException(L.En("Enter the address of the AI model server"));
-                llm = Regex.Replace(llm.Trim().TrimEnd('/'), "/(chat/completions|models)$", "");
-                if (!Regex.IsMatch(llm, @"/v\d+[a-z]*(/[^/]+)*$")) llm += "/v1";
-                var model = Environment.GetEnvironmentVariable("CONVERTINO_LLM_MODEL") is { Length: > 0 } m ? m : prefs.LlmModel;
-                return await LlmTranslator.Open(await Wire.To(llm, ct), key, model, ct);
+                return new LlmTranslator(wire!, key, !string.IsNullOrWhiteSpace(model) ? model : Environment.GetEnvironmentVariable("CONVERTINO_LLM_MODEL") is { Length: > 0 } m ? m : prefs.LlmModel);
         }
         throw new ArgumentException(id);
     }
@@ -93,8 +100,14 @@ public sealed class Wire
     public string Base { get; }
     public string Host { get; }
     public bool Local { get; }
+    /// <summary>Scheme, host and port: whom a key belongs to.</summary>
+    public string Origin { get; }
 
-    Wire(string url, string host, bool local) => (Base, Host, Local) = (url, host, local);
+    Wire(string url, Uri u, bool local) => (Base, Host, Local, Origin) = (url, u.IsDefaultPort ? u.IdnHost : $"{u.IdnHost}:{u.Port}", local, OriginOf(u));
+
+    static string OriginOf(Uri u) => $"{u.Scheme}://{u.IdnHost.ToLowerInvariant()}:{u.Port}";
+    /// <summary>Null for what is no address (yet).</summary>
+    public static string? OriginOf(string address) { try { return OriginOf(Parse(address)); } catch (ArgumentException) { return null; } }
 
     static HttpClient Client(bool local)
     {
@@ -114,15 +127,21 @@ public sealed class Wire
         return http;
     }
 
-    public static async Task<Wire> To(string address, CancellationToken ct)
+    static Uri Parse(string address)
     {
         address = address.Trim().TrimEnd('/');
         if (!address.Contains("://")) address = (Regex.IsMatch(address, @"^(localhost|\d+\.\d+\.\d+\.\d+|\[[0-9a-fA-F:]+\])(:\d+)?(/|$)") ? "http://" : "https://") + address;
         if (!Uri.TryCreate(address, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https") || u.Host.Length == 0 || u.UserInfo.Length > 0 || u.Query.Length > 0 || u.Fragment.Length > 0)
             throw new ArgumentException(L.En("That doesn't look like a server address"));
+        return u;
+    }
+
+    public static async Task<Wire> To(string address, CancellationToken ct)
+    {
+        var u = Parse(address);
         bool local = await Fetch.IsLocalHost(u.Host.Trim('[', ']'), ct);
         if (u.Scheme == "http" && !local) throw new ArgumentException(L.En("Only https addresses, except on this computer or the local network"));
-        return new(u.GetLeftPart(UriPartial.Path).TrimEnd('/'), u.IsDefaultPort ? u.IdnHost : $"{u.IdnHost}:{u.Port}", local);
+        return new(u.GetLeftPart(UriPartial.Path).TrimEnd('/'), u, local);
     }
 
     /// <summary>One JSON request, tried again after a pause when the server is busy.</summary>
@@ -269,13 +288,9 @@ sealed class LibreTranslator(Wire wire, string? key) : ITranslator
 }
 
 /// <summary>A language model behind an OpenAI-compatible address: Ollama, LM Studio, llama.cpp, or a paid one with a key.</summary>
-sealed class LlmTranslator : ITranslator
+sealed class LlmTranslator(Wire _wire, string? _key, string model) : ITranslator
 {
-    readonly Wire _wire;
-    readonly string? _key;
-    readonly string _model;
-
-    LlmTranslator(Wire wire, string? key, string model) => (_wire, _key, _model) = (wire, key, model);
+    string _model = model.Trim();
 
     public string Id => "llm";
     public string Company => _wire.Host;
@@ -285,16 +300,15 @@ sealed class LlmTranslator : ITranslator
     // one paragraph at a time: small models lose count of a list
     public (int, int, int) Limits => (1, 4000, _wire.Local ? 2 : 4);
 
-    static Task<JsonNode> Call(Wire wire, string? key, HttpMethod m, string path, JsonNode? body, CancellationToken ct) =>
-        wire.Json(m, path, body, h => { if (key != null) h.TryAddWithoutValidation("Authorization", "Bearer " + key); }, wire.Host, m == HttpMethod.Get ? 20 : 600, ct, key);
+    Task<JsonNode> Call(HttpMethod m, string path, JsonNode? body, CancellationToken ct) =>
+        _wire.Json(m, path, body, h => { if (_key != null) h.TryAddWithoutValidation("Authorization", "Bearer " + _key); }, Company, m == HttpMethod.Get ? 20 : 600, ct, _key);
 
-    public static async Task<LlmTranslator> Open(Wire wire, string? key, string model, CancellationToken ct)
+    /// <summary>No model named: the first the server has.</summary>
+    public async Task Ready(CancellationToken ct)
     {
-        // none named: the first the server has
-        if (string.IsNullOrWhiteSpace(model))
-            model = Read.Array((await Call(wire, key, HttpMethod.Get, "/models", null, ct)).Get("data")).Select(x => x.Get("id").Str()).FirstOrDefault(x => x.Length > 0 && !x.Contains("embed", StringComparison.OrdinalIgnoreCase))
-                ?? throw new InvalidOperationException(L.En("The server at {0} has no model loaded", wire.Host));
-        return new(wire, key, model.Trim());
+        if (_model.Length == 0)
+            _model = Read.Array((await Call(HttpMethod.Get, "/models", null, ct)).Get("data")).Select(x => x.Get("id").Str()).FirstOrDefault(x => x.Length > 0 && !x.Contains("embed", StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException(L.En("The server at {0} has no model loaded", Company));
     }
 
     public async Task<(IReadOnlyList<string>, string?)> Translate(IReadOnlyList<string> texts, string? from, string to, CancellationToken ct)
@@ -306,7 +320,7 @@ sealed class LlmTranslator : ITranslator
                 + (Regex.IsMatch(t, @"<\d+/?>") ? " Keep every numbered tag, like <1>…</1> or <2/>, around the words it belongs to." : "")
                 + " Note that you should only output the translated result without any additional explanation:\n\n" + t;
             var body = new JsonObject { ["model"] = _model, ["temperature"] = 0, ["stream"] = false, ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = ask }) };
-            var choice = Read.Array((await Call(_wire, _key, HttpMethod.Post, "/chat/completions", body, ct)).Get("choices")).FirstOrDefault();
+            var choice = Read.Array((await Call(HttpMethod.Post, "/chat/completions", body, ct)).Get("choices")).FirstOrDefault();
             var s = Regex.Replace(choice.Get("message").Get("content").Str(), @"^\s*<think>.*?</think>", "", RegexOptions.Singleline).Trim();
             if (s.StartsWith("```", StringComparison.Ordinal) && !t.Contains("```")) s = Regex.Replace(s, @"^```\w*\s*|\s*```$", "");
             if (s.Length > 1 && s[0] is '"' or '“' && s[^1] is '"' or '”' && t[0] is not ('"' or '“' or '«' or '„')) s = s[1..^1];

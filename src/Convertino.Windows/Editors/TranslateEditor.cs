@@ -16,6 +16,7 @@ sealed class TranslateEditor : ChoiceEditor
     readonly TextBox _search;
     readonly RadioButton _from, _to;
     PasswordBox _key = PdfEditors.Secret();
+    TextBlock? _keyLabel;
     readonly WrapPanel _list = new() { Margin = new Thickness(16, 4, 8, 10) };
     readonly StackPanel _account = new();
     readonly TextBlock _note = Text("", 12, sub: true), _none = Text(L.T("No such language here"), sub: true);
@@ -64,18 +65,19 @@ sealed class TranslateEditor : ChoiceEditor
     {
         _account.Children.Clear();
         _key = PdfEditors.Secret();
-        void Line(string label, Control box)
+        TextBlock Line(string label, Control box)
         {
             var l = UiKit.Label(label, 190);
             l.TextWrapping = TextWrapping.Wrap;
             l.MaxWidth = 260;
             box.Width = 330;
             _account.Children.Add(UiKit.Row(l, box));
+            return l;
         }
         if (_form.NeedsUrl)
         {
             var url = PdfEditors.Box(_form.Url);
-            url.TextChanged += (_, _) => _form.Url = url.Text ?? "";
+            url.TextChanged += (_, _) => { if (_form.Url == (url.Text ?? "")) return; _form.Url = url.Text ?? ""; _ = Kept(typing: true); };
             Line(L.T("Address of the server"), url);
         }
         if (_form.Engine == "llm")
@@ -84,8 +86,20 @@ sealed class TranslateEditor : ChoiceEditor
             model.TextChanged += (_, _) => _form.Model = model.Text ?? "";
             Line(L.T("Model (empty: the first one there)"), model);
         }
-        if (_form.NeedsKey) Line(_form.KeyLabel, _key);
+        _keyLabel = _form.NeedsKey ? Line(_form.KeyLabel, _key) : null;
+        _ = Kept();
         Show();
+    }
+
+    /// <summary>Says so when there is a key for this server already.</summary>
+    async Task Kept(bool typing = false)
+    {
+        try
+        {
+            await _form.LookForKey(Stop.Token, typing);
+            if (_keyLabel != null) _keyLabel.Text = _form.KeyLabel;
+        }
+        catch (OperationCanceledException) { }
     }
 
     void Fill()
@@ -122,7 +136,7 @@ sealed class TranslateEditor : ChoiceEditor
     /// <summary>For the snapshots: the engine with the most to fill in.</summary>
     internal void DevServer() { _form.Use("llm"); Account(); }
 
-    protected override PetalAction Choose() => _form.Choose(_key.Password ?? "");
+    protected override Task<PetalAction> Chosen() => _form.Choose(_key.Password ?? "", Stop.Token);
 
     public override void OnKey(KeyEventArgs e)
     {

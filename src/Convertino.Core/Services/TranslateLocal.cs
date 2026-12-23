@@ -109,19 +109,85 @@ public sealed class LocalTranslator : ITranslator
     static IReadOnlyList<string> All(IReadOnlyList<string> texts, string from, string to, CancellationToken ct)
     {
         var all = texts.Select(Parse).ToList();
-        var first = from == "en" ? Load("en", to) : Load(from, "en");
-        foreach (var t in all) Cut(t, first);
-        var r = Run(first, [.. all.SelectMany(t => t.Sentences).Select(s => s.S)], ct);
+        foreach (var t in all) Cut(t);
+        var r = Run(from == "en" ? Load("en", to) : Load(from, "en"), [.. all.SelectMany(t => t.Sentences).Select(s => s.S)], from == "en" ? to : "en", ct);
         if (from != "en" && to != "en")
         {
-            var next = Run(Load("en", to), [.. r.Select(x => x.Text)], ct);
+            var next = Run(Load("en", to), [.. r.Select(x => x.Text)], to, ct);
             for (int i = 0; i < r.Length; i++) r[i] = Chain(r[i], next[i]);
         }
         int k = 0;
         return [.. all.Select(t => Compose(t, r[k..(k += t.Sentences.Count)], Services.Languages.Unspaced(to)))];
     }
 
-    static Marian.Result[] Run(Marian m, List<string> texts, CancellationToken ct)
+    // Firefox goes up to 128 pieces, but from about 100 on the models drop the end of the sentence
+    const int Most = 80;
+
+    /// <summary>Sentences translated whole where that goes well; long ones, and those that came back with something missing, in parts.</summary>
+    static Marian.Result[] Run(Marian m, List<string> texts, string to, CancellationToken ct)
+    {
+        var parts = texts.Select(s => Parts(s, 0)).ToList();
+        List<(int At, string S)> Parts(string s, int at)
+        {
+            if (m.Length(s) <= Most) return [(at, s)];
+            int half = Half(s);
+            return [.. Parts(s[..half], at), .. Parts(s[half..], at + half)];
+        }
+        var done = parts.Select(p => new Marian.Result[p.Count]).ToList();
+        for (int round = 0; ; round++)
+        {
+            var need = Enumerable.Range(0, parts.Count).SelectMany(i => Enumerable.Range(0, parts[i].Count).Where(k => done[i][k] == null).Select(k => (i, k))).ToList();
+            if (need.Count == 0) break;
+            var r = Once(m, [.. need.Select(x => parts[x.i][x.k].S.Trim())], ct);
+            for (int n = need.Count - 1; n >= 0; n--) // from the end: a sentence cut in two moves what is after it
+            {
+                var (i, k) = need[n];
+                var (at, s) = parts[i][k];
+                done[i][k] = r[n];
+                if (!r[n].Lost || round > 3 || Half(s) is var half && (s[..half].Trim().Length == 0 || s[half..].Trim().Length == 0)) continue;
+                parts[i].RemoveAt(k);
+                parts[i].InsertRange(k, [(at, s[..half]), (at + half, s[half..])]);
+                done[i] = [.. done[i][..k], null!, null!, .. done[i][(k + 1)..]];
+            }
+        }
+        return [.. parts.Select((p, i) => p.Count == 1 ? done[i][0] : Joined(p, done[i], to))];
+    }
+
+    /// <summary>Where to cut what is too long: at a semicolon or comma near the middle, else at a space.</summary>
+    static int Half(string x)
+    {
+        int half = x.Length / 2;
+        foreach (var stops in new[] { ";:；", ",、，", " " })
+            for (int d = 0; d < half - 1; d++)
+                foreach (int i in new[] { half - d, half + d })
+                    if (stops.Contains(x[i]) && i > x.Length / 5 && i < x.Length * 4 / 5 && !(char.IsDigit(x[i - 1]) && i + 1 < x.Length && char.IsDigit(x[i + 1]))) return i + 1;
+        return half < x.Length && char.IsLowSurrogate(x[half]) ? half + 1 : half;
+    }
+
+    /// <summary>The parts of one sentence as one: no full stop or capital letter where there was none.</summary>
+    static Marian.Result Joined(List<(int At, string S)> parts, Marian.Result[] r, string to)
+    {
+        var sb = new StringBuilder();
+        var links = new List<Marian.Link>();
+        for (int i = 0; i < r.Length; i++)
+        {
+            var (at, s) = parts[i];
+            var text = r[i].Text.TrimEnd();
+            if (i + 1 < r.Length && s.TrimEnd() is { Length: > 0 } was && text.Length > 1 && text[^1] is '.' or ',' or ';' or ':' && text[^1] != was[^1]) text = text[..^1] + (was[^1] is ',' or ';' or ':' ? was[^1] : "");
+            int lead = s.Length - s.TrimStart().Length, first = r[i].Links.Count > 0 ? lead + r[i].Links[0].From : 0;
+            if (i > 0 && text.Length > 1 && char.IsUpper(text[0]) && char.IsLower(text[1]) && first < s.Length && char.IsLower(s[first]) && to != "de")
+                text = char.ToLower(text[0], Culture(to)) + text[1..];
+            if (sb.Length > 0 && !Services.Languages.Unspaced(to)) sb.Append(' ');
+            int from = sb.Length;
+            sb.Append(text);
+            links.AddRange(r[i].Links.Where(l => l.At < text.Length).Select(l => new Marian.Link(from + l.At, from + Math.Min(l.End, text.Length), at + lead + l.From, at + lead + l.To)));
+        }
+        return new(sb.ToString(), links);
+    }
+
+    static System.Globalization.CultureInfo Culture(string code) { try { return System.Globalization.CultureInfo.GetCultureInfo(code); } catch (System.Globalization.CultureNotFoundException) { return System.Globalization.CultureInfo.InvariantCulture; } }
+
+    static Marian.Result[] Once(Marian m, List<string> texts, CancellationToken ct)
     {
         var r = new Marian.Result[texts.Count];
         // alike in length together, long ones first so none is left running alone at the end
@@ -168,7 +234,7 @@ public sealed class LocalTranslator : ITranslator
 
     static readonly Regex Sign = new(@"(?:[\uD83C-\uD83E][\uDC00-\uDFFF]|[\p{So}\uFE0F\u200D-[°©®™№]])+", RegexOptions.CultureInvariant);
 
-    static void Cut(Text t, Marian m)
+    static void Cut(Text t)
     {
         int at = 0;
         foreach (var s in Services.Sentences.Of(t.Plain))
@@ -185,19 +251,6 @@ public sealed class LocalTranslator : ITranslator
             int lead = s.Length - s.TrimStart().Length;
             var x = s.Trim();
             if (x.Length == 0) return;
-            if (x.Length > 200 && m.Length(x) > 180)
-            {
-                // too long for the model in one go: at a semicolon or comma near the middle, else at a space
-                int half = x.Length / 2, best = -1;
-                foreach (var stops in new[] { ";:", ",、，", " " })
-                    for (int d = 0; d < half - 1 && best < 0; d++)
-                        foreach (int i in new[] { half - d, half + d })
-                            if (best < 0 && stops.Contains(x[i]) && i > x.Length / 5 && i < x.Length * 4 / 5) best = i + 1;
-                if (best < 0) best = char.IsLowSurrogate(x[half]) ? half + 1 : half;
-                Add(from + lead, x[..best]);
-                Add(from + lead + best, x[best..]);
-                return;
-            }
             t.Sentences.Add((from + lead, x));
         }
     }

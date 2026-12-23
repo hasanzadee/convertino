@@ -81,12 +81,20 @@ abstract class ChoiceEditor : Editor
     public override void Closed() => Stop.Cancel();
     internal virtual Task Ready() => Task.CompletedTask;
 
-    protected abstract PetalAction Choose();
+    protected virtual PetalAction Choose() => throw new NotSupportedException();
+    /// <summary>For a window that has something slow to do first.</summary>
+    protected virtual Task<PetalAction> Chosen() => Task.FromResult(Choose());
 
-    public override Task<string?> Save()
+    public override async Task<string?> Save()
     {
-        Choice = Choose();
-        return Task.FromResult<string?>("ok");
+        try
+        {
+            var choice = await Chosen();
+            if (Stop.IsCancellationRequested) return null; // closed meanwhile
+            Choice = choice;
+            return "ok";
+        }
+        catch (Exception) when (Stop.IsCancellationRequested) { return null; }
     }
 
     protected static TextBlock Text(string text, double size = 13, bool sub = false, FontWeight? weight = null)

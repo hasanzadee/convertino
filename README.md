@@ -326,12 +326,12 @@ Plain-text files of any kind (TXT, Markdown, CSV/TSV, JSON, YAML, XML, INI, HTML
 | **LibreTranslate** | the address of a server, sometimes a key | goes to that server |
 | **AI model server** (Ollama, LM Studio, anything with an OpenAI-compatible address) | its address and a model | goes to that server |
 
-Convertino asks before text goes to a company for the first time. Addresses must be https, except on this computer or your local network. Keys are encrypted by Windows, or kept in the macOS keychain or the Linux secret service (without one: in a file only you can read). For the command line they can also come from `CONVERTINO_GOOGLE_KEY`, `CONVERTINO_DEEPL_KEY`, `CONVERTINO_LIBRE_KEY` or `CONVERTINO_LLM_KEY`.
+Convertino asks before text goes to a company for the first time. Addresses must be https, except on this computer or your local network. Keys are encrypted by Windows, or kept in the macOS keychain or the Linux secret service (without one: in a file only you can read). The key of a LibreTranslate or AI model server belongs to that server: enter another address, and it gets no key until you type one. For the command line keys can also come from `CONVERTINO_GOOGLE_KEY` and `CONVERTINO_DEEPL_KEY`, and `CONVERTINO_LIBRE_KEY` or `CONVERTINO_LLM_KEY`, which go only to the server in `CONVERTINO_LIBRE_URL` or `CONVERTINO_LLM_URL`.
 
 What to expect:
 
 - The offline models know 57 languages and English. They are good between English and the big languages, weaker for smaller ones. Between two others (Russian → Azerbaijani) the text goes through English and loses some meaning.
-- Excel: only text cells; formulas, numbers and sheet names stay. Markdown: code and addresses stay. Subtitles keep their timings.
+- Excel: only text cells; formulas, numbers and sheet names stay. Markdown: code, addresses and tables drawn with `+` and `-` stay. Subtitles keep their timings.
 - PDF: the translation is written into the boxes of the original with similar fonts, smaller where it's longer. A scan has no text: run **Searchable** on it first. Languages whose letters join or stack (Arabic, Hebrew, Hindi, Thai and their neighbours) can't be written into PDF pages; choose DOCX.
 - It's a machine's translation. Have someone read anything that matters.
 

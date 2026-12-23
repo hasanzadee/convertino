@@ -10,7 +10,8 @@ W="$(mktemp -d)"
 trap 'rm -rf "$W"' EXIT
 cd "$W"
 native() { if command -v cygpath > /dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
-export CONVERTINO_APPDATA="$(native "$W")/settings"; mkdir -p settings
+export CONVERTINO_APPDATA="$(native "$W")/settings"; mkdir -p settings tmp
+export TMP="$(native "$W")/tmp"; export TEMP="$TMP" TMPDIR="$TMP"
 export BIN HERE="$(native "$W")"
 "$(command -v python3 || command -v python)" - <<'E'
 import glob, http.server, io, json, os, re, signal, subprocess, threading, time, zipfile, zlib, xml.etree.ElementTree as ET
@@ -41,7 +42,8 @@ class Service(http.server.BaseHTTPRequestHandler):
         if how == 'spent': return self.say(456, {'message': 'Quota exceeded'})
         if how == 'moved': return self.say(302, {}, Location='http://127.0.0.1:9/')
         if how == 'nonsense': return self.say(200, {'hello': [1, 2]})
-        tr = (lambda s: re.sub('<[^>]*>', '', speak(s))) if how == 'mangle' else speak
+        tr = {'mangle': lambda s: re.sub('<[^>]*>', '', speak(s)), 'blank': lambda s: '' if 'BLANK' in s else speak(s), 'same': lambda s: 'Same' if s in ('Cost', 'Price') else speak(s),
+              'unclosed': lambda s: re.sub(r'(code one|' + ru('code one') + ')</span>', r'\1', speak(s))}.get(how, speak)
         if path.startswith('/language/translate/v2'):
             if self.headers.get('x-goog-api-key') != KEYS['google']: return self.say(400, {'error': {'code': 400, 'message': 'API key not valid. Please pass a valid API key.'}})
             if q is None: return self.say(200, {'data': {'languages': [{'language': 'en', 'name': 'English'}, {'language': 'zh-CN', 'name': 'Chinese'}, {'language': 'ru', 'name': 'Russian'}]}})
@@ -83,6 +85,7 @@ def tr(f, *more, engine='google', to='ru'):
     out = f'{stem} ({to}){ext}'
     check('  makes ' + out, os.path.getsize(out) > 0)
     return out
+def left(): return glob.glob('tmp/convertino/translate-*')
 def zipped(name, parts):
     with zipfile.ZipFile(name, 'w', zipfile.ZIP_DEFLATED) as z:
         for n, s in parts.items(): z.writestr(n, s if isinstance(s, bytes) else s.strip(), zipfile.ZIP_STORED if n == 'mimetype' else zipfile.ZIP_DEFLATED)
@@ -253,6 +256,53 @@ code, said = run('translate', '--languages', '--engine', 'deepl'); check('langua
 code, said = run('translate', '--languages'); check('languages on this computer', code == 0 and 'Azərbaycanca' in said and len(said.splitlines()) > 40, said)
 code, said = run('translate', 'note.txt', '--to', 'klingonese'); check('a language that is none', code == 2, said)
 
+# ---- what a review found: one check each
+def put(name, src, change): zipped(name, {n: change[n] if n in change else zipfile.ZipFile(src).read(n) for n in [*zipfile.ZipFile(src).namelist(), *(n for n in change if n not in zipfile.ZipFile(src).namelist())]})
+write('cut.html', '<p>' + 'plain ' * 282 + 'end. <b>' + 'This bold sentence goes on for quite a while without an end ' * 6 + 'indeed.</b></p>')
+out = read(tr('cut.html')); check('a cut beside a space', out.count(ru('plain')) == 282 and out.count(ru('This bold')) == 6 and '</b></p>' in out, out[-300:])
+write('empty.html', '<meta charset="utf-8"><p><a name="top"></a>First <i class="fa fa-star"></i> words <a id="note1"></a>here<b></b>.</p><p><a href="/home"><span class="icon" title="Go home"></span></a> Second &check; line &lpar;x&rpar; &copy 2024 &nosuch; &#147;said&#148; &amp;copy;</p>')
+out = read(tr('empty.html')); has('empty elements', out, '<a name="top"></a>', '<i class="fa fa-star"></i>', '<a id="note1"></a>', f'<a href="/home"><span class="icon" title="{ru("Go home")}"></span></a>'); has('references', out, '✓', '(' + ru('x') + ')', '© 2024', '&amp;' + ru('nosuch') + ';', '“' + ru('said') + '”', '&amp;' + ru('copy') + ';')
+open('latin.html', 'wb').write(b'<html><head><meta charset="iso-8859-1"></head><body><p>It costs \x80 5 \x96 \x93cheap\x94</p></body></html>')
+has('latin1 is windows-1252', read(tr('latin.html')), '€ 5 – “' + ru('cheap') + '”')
+write('more.md', 'Look at [Convertino] and [the docs][] or [this one][x]. It costs \\$5 and \\~\\~not struck\\~\\~ here <a name="x"></a>.\n\n+-------+-------+\n| Alpha | Beta  |\n+=======+=======+\n| one   | two   |\n+-------+-------+\n\nLast words\n\n<div><a name="y"></a>Raw words</div>\n\n[convertino]: https://example.com/c\n[the docs]: https://example.com/d\n[x]: https://example.com/x\n')
+code, said = run('translate', 'more.md', '--to', 'ru', '--engine', 'google'); out = read('more (ru).md')
+has('links by their words', out, f'[{ru("Convertino")}][Convertino]', f'[{ru("the docs")}][the docs]', f'[{ru("this one")}][x]', '\n[the docs]: https://example.com/d'); has('escapes', out, '\\$5', '\\~\\~' + ru('not struck') + '\\~\\~', '<a name="x"></a>', '<a name="y"></a>' + ru('Raw words'))
+check('a grid table stays whole and is mentioned', '\n| Alpha | Beta  |\n+=======+=======+\n| one   | two   |\n+-------+-------+\n' in out and ru('Last words') in out and '1 table drawn' in said, out + said)
+write('tag.md', 'Write <kbd>x</kbd> and `code one` before the words that matter most here.\n'); write('one.txt', 'Put the mark <1> before it\n')
+mode['how'] = 'unclosed'; out = read(tr('tag.md')); has('an end tag lost after code', out, '`code one`', ru('before the words that matter most here.')); mode['how'] = 'ok'
+check('a <1> of the author', '<1>' in read(tr('one.txt', engine='llm')), read('one (ru).txt'))
+mode['how'] = 'blank'; heard.clear(); write('blank.txt', 'This one is fine\n\nBLANK for this one\n'); code, said = run('translate', 'blank.txt', '--to', 'ru', '--engine', 'google'); mode['how'] = 'ok'
+check('an empty answer: asked again, then the original', code == 0 and ru('This one is fine') in read('blank (ru).txt') and 'BLANK for this one' in read('blank (ru).txt') and '1 paragraph came back empty' in said and len(heard) == 2, said)
+tr('blank.txt'); check('  and not remembered', ru('BLANK for this one') in read('blank (ru) (2).txt'))
+put('tab.pptx', 'talk.pptx', {'ppt/slides/slide1.xml': slide.replace('Our yearly ', 'Our\tyearly ')}); x = part(tr('tab.pptx', engine='deepl'), 'ppt/slides/slide1.xml'); has('a tab in a slide', x, ru('Our'), '\t', ru('yearly'))
+# two tables with one heading in common, filters, and a workbook without calcPr
+heads = [['Price', 'Cost'], ['Price', 'Name']]
+def tab(i, h, more=''): return f'<table {S} id="{i}" name="T{i}" displayName="T{i}" ref="A1:B2"><autoFilter ref="A1:B2">{more}</autoFilter><tableColumns count="2">' + ''.join(f'<tableColumn id="{k + 1}" name="{n}"/>' for k, n in enumerate(h)) + '</tableColumns></table>'
+def sheet_(rows): return f'<worksheet {S}><sheetData>' + ''.join(f'<row r="{y + 1}">' + ''.join(f'<c r="{"AB"[k]}{y + 1}" t="inlineStr"><is>{v}</is></c>' for k, v in enumerate(r_)) + '</row>' for y, r_ in enumerate(rows)) + '</sheetData></worksheet>'
+def t_(s): return f'<t>{s}</t>'
+put('tables.xlsx', 'stock.xlsx', {'xl/workbook.xml': f'<workbook {S}><sheets><sheet name="A" sheetId="1" r:id="rId1"/></sheets><externalReferences><externalReference r:id="rId9"/></externalReferences></workbook>',
+    'xl/worksheets/sheet1.xml': sheet_([map(t_, heads[0]), map(t_, ['Paid already', 'Open still'])]), 'xl/worksheets/sheet2.xml': sheet_([map(t_, heads[1]), ['<r><t>Pri</t></r><r><rPr><b/></rPr><t>ce</t></r>', t_('Other words')]]),
+    'xl/tables/table1.xml': tab(1, heads[0], '<filterColumn colId="0"><filters><filter val="Paid already"/></filters></filterColumn><filterColumn colId="1"><customFilters><customFilter val="Open*"/></customFilters></filterColumn>'), 'xl/tables/table2.xml': tab(2, heads[1])})
+mode['how'] = 'same'; o = tr('tables.xlsx'); mode['how'] = 'ok'; ns = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
+for i in (1, 2):
+    row = [''.join(c.itertext()) for c in next(ET.fromstring(part(o, f'xl/worksheets/sheet{i}.xml')).iter(ns + 'row'))]; names = [c.get('name') for c in ET.fromstring(part(o, f'xl/tables/table{i}.xml')).iter(ns + 'tableColumn')]
+    check(f'table {i}: columns are called what their cells say', row == names and len(set(names)) == 2, (row, names))
+check('  what can change does', ru('Name') in part(o, 'xl/tables/table2.xml')); has('filtered words stay', part(o, 'xl/worksheets/sheet1.xml'), 'Paid already')
+check('  the workbook keeps its order', [e.tag.split('}')[1] for e in ET.fromstring(part(o, 'xl/workbook.xml'))] == ['sheets', 'externalReferences', 'calcPr'])
+# keys and servers
+second = Server(('127.0.0.1', 0), Service); threading.Thread(target=second.serve_forever, daemon=True).start(); TWO = f'http://127.0.0.1:{second.server_address[1]}'
+none = {k: v for k, v in bare.items() if not k.endswith('_URL')}
+code, said = run('translate', '--url', AT, '--key', 'libre', env=none, feed=KEYS['libre'].encode() + b'\n'); check('a key for one server', code == 0 and AT in said, said)
+code, said = run('translate', 'key.txt', '--to', 'ru', '--url', AT + '/', '--engine', 'libre', env=none); check('  goes there, --url before --engine too', code == 0, said)
+for e, what in ((none, 'a kept key'), (env, 'a key from a variable')):
+    heard.clear(); code, said = run('translate', 'key.txt', '--to', 'ru', '--engine', 'libre', '--url', TWO, env=e)
+    check(f'  {what} goes nowhere else', code != 0 and heard and not any('api_key' in (q or {}) or KEYS['libre'] in str(h) for p, q, h in heard), said)
+second.shutdown()
+heard.clear(); t = time.time()
+code, said = run('translate', 'key.txt', '--to', 'ru', '--engine', 'llm', '--url', 'https://192.0.2.1/v1', env=none); check('no model is asked for before the yes', code != 0 and '--agree' in said, said)
+code, said = run('translate', '--languages', '--engine', 'libre', '--url', 'https://192.0.2.1', env=none); check('  and no languages', code != 0 and '--agree' in said and time.time() - t < 15, said)
+code, said = run('translate', '--languages', '--engine', 'google', env={**env, 'CONVERTINO_APPDATA': os.path.join(HERE, 'fresh')}); check('  nor at a company', code != 0 and '--agree' in said and not heard, said)
+
 # ---- files made to hurt
 def refused(f, *more, says=''):
     t = time.time(); code, said = run('translate', f, '--to', 'ru', '--engine', 'google', *more)
@@ -264,6 +314,7 @@ zipped('xxe.docx', {**good, 'word/document.xml': f'<!DOCTYPE d [<!ENTITY x SYSTE
 zipped('deep.docx', {**good, 'word/document.xml': f'<w:document {W_}><w:body>' + '<w:sdt><w:sdtContent>' * 60000 + '</w:sdtContent></w:sdt>' * 60000 + '</w:body></w:document>'}); refused('deep.docx')
 zipped('bomb.docx', {**good, 'word/document.xml': f'<w:document {W_}><w:body><w:p>{r("Hello there")}</w:p>'.encode() + b' ' * (400 << 20) + b'</w:body></w:document>'}); refused('bomb.docx')
 zipped('zeros.docx', {**good, 'word/media/z.bin': bytes(300 << 20)}); refused('zeros.docx')
+zipped('many.pptx', {**{n: zipfile.ZipFile('talk.pptx').read(n) for n in zipfile.ZipFile('talk.pptx').namelist()}, **{f'ppt/slides/slide{i}.xml': f'<p:sld {A_}>' + '<a:p/>' * 700_000 + '</p:sld>' for i in range(2, 32)}}); refused('many.pptx', says='unpacks')
 open('junk.docx', 'wb').write(os.urandom(5000)); refused('junk.docx'); open('junk.pdf', 'wb').write(b'%PDF-1.4\n' + os.urandom(5000)); refused('junk.pdf'); open('junk.epub', 'wb').write(b'PK\3\4' + os.urandom(999)); refused('junk.epub')
 write('nest.html', '<b><i>' * 40000 + 'word here' + '</i></b>' * 40000); t = time.time(); code, said = run('translate', 'nest.html', '--to', 'ru', '--engine', 'google'); check(f'80000 nested tags ({time.time() - t:.1f} s)', 0 <= code < 1 << 16 and code < 128 and 'Unhandled' not in said and time.time() - t < 60, f'{code} {said[:500]}')
 write('nest.md', '> ' * 5000 + 'word here\n\n' + '[' * 20000 + 'word'); t = time.time(); code, said = run('translate', 'nest.md', '--to', 'ru', '--engine', 'google'); check(f'deep markdown ({time.time() - t:.1f} s)', 0 <= code < 128 and 'Unhandled' not in said and time.time() - t < 60, f'{code} {said[:500]}')
@@ -279,7 +330,7 @@ check('still at it', p.poll() is None)
 p.send_signal(signal.CTRL_BREAK_EVENT if os.name == 'nt' else signal.SIGINT)
 try: p.wait(15)
 except subprocess.TimeoutExpired: p.kill(); raise SystemExit('FAIL: it does not stop')
-check(f'stopped ({p.returncode})', p.returncode != 0); check('  and left no file', glob.glob('long*') == ['long.txt'], glob.glob('long*'))
+check(f'stopped ({p.returncode})', p.returncode != 0); check('  and left no file', glob.glob('long*') == ['long.txt'] and not left(), (glob.glob('long*'), left()))
 mode['how'] = 'ok'
 # text kept in the cells the way some programs write it, next to an array formula whose answers look just the same
 src = zipfile.ZipFile('stock.xlsx'); sheet = '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="str"><v>Typed text</v></c><c r="B1" t="str"><f t="array" ref="B1:B2">A1:A2</f><v>First answer</v></c></row><row r="2"><c r="A2" t="str"><v>Another text</v></c><c r="B2" t="str"><v>Second answer</v></c></row></sheetData></worksheet>'
@@ -298,5 +349,8 @@ check('originals untouched', read('note.txt').startswith('Good morning') and zip
 if os.environ.get('CONVERTINO_TRANSLATE_LOCAL'):
     write('real.txt', 'Turn off the power before you open the cover.\n')
     code, said = run('translate', 'real.txt', '--to', 'az', limit=600); check('on this computer', code == 0, said); print('    ', read('real (az).txt').strip())
+    write('law.txt', 'If either party fails to perform any of its obligations under this contract and such failure continues for a period of thirty days after written notice from the other party specifying the nature of the failure and demanding that it be remedied, the party that is not in default may, without prejudice to any other right or remedy available to it under this contract or under applicable law, terminate this contract with immediate effect by giving a further written notice to the defaulting party, which notice shall state the date of termination and the amount of all sums then due and payable to Rosneft.\n')
+    code, said = run('translate', 'law.txt', '--to', 'ru', limit=600); check('a sentence of a hundred words to its end', code == 0 and all(w in read('law (ru).txt') for w in ('дат', 'сумм', 'Роснефт')), said + read('law (ru).txt'))
+check('nothing left in the temporary folder', not left(), left())
 print('translate: all good')
 E
