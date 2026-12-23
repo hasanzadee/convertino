@@ -108,6 +108,8 @@ sealed class PhotoSurface : ImageSurface
     public double Zoom => ViewScale;
     bool _down;
 
+    public PhotoSurface() => RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.HighQuality);
+
     static readonly Dictionary<StandardCursorType, Cursor> Cursors = [];
     public StandardCursorType Pointer { set => Cursor = Cursors.TryGetValue(value, out var c) ? c : Cursors[value] = new Cursor(value); }
 

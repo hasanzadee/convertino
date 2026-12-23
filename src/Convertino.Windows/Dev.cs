@@ -54,7 +54,7 @@ static class Dev
         view.Appear();
         view.SetMode(HubMode.Info);
         var rings = pages.Rings.ToList();
-        string name = kind switch { "tools" => "Tools", "more" => "More tools", "formats" => "More formats", "recipes" => "Recipes", _ => "Convert" };
+        string name = kind switch { "tools" => "Tools", "tools2" => "Tools 2", "more" => "More tools", "formats" => "More formats", "recipes" => "Recipes", _ => "Convert" };
         int page = Math.Max(0, rings.FindIndex(r => r.Key == name));
         view.SetPages(rings.Count, page);
         view.SetPetals(rings[page].Petals, 1);

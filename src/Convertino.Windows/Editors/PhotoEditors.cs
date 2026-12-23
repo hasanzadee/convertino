@@ -56,6 +56,15 @@ abstract class PhotoEditor : Editor
         return s;
     }
 
+    /// <summary>A row that wraps, with air between the lines.</summary>
+    protected static FrameworkElement Row(params UIElement[] items)
+    {
+        foreach (var c in items.OfType<FrameworkElement>()) c.Margin = new(c.Margin.Left, 0, c.Margin.Right, 6);
+        var w = new WrapPanel();
+        foreach (var c in items) w.Children.Add(c);
+        return w;
+    }
+
     protected static FrameworkElement Gap() => new Border { Width = 14 };
 
     /// <summary>Background work of a window that may be closed meanwhile: errors go to the status line, closing isn't one.</summary>
@@ -131,7 +140,7 @@ sealed class EraseEditor : PhotoEditor
         _erase = UiKit.Btn(L.T("Erase"), () => Guard(_ => Fill()));
         _undo = UiKit.Btn(L.T("Undo"), Undo);
         _before = UiKit.Toggle(L.T("Before"), false, _ => Refresh());
-        _controls = Stack(UiKit.Row(UiKit.Label(L.T("Brush")), _size, Gap(), _erase, _undo, _before), Status);
+        _controls = Stack(Row(UiKit.Label(L.T("Brush")), _size, Gap(), _erase, _undo, _before), Status);
         Refresh();
     }
 
@@ -255,7 +264,7 @@ sealed class PickFacesEditor : PhotoEditor
         Surface.Drag = p => { if (_start is { } s) { _live = new Rect(s, Clamp(p)); Surface.InvalidateVisual(); } };
         Surface.Up = EndDrag;
         Surface.RightClick = p => Remove(At(p));
-        _controls = Stack(UiKit.Row(UiKit.Label(L.T("Style")), _mosaic, _solid, Gap(), UiKit.Btn(L.T("Remove"), () => Remove(_sel)),
+        _controls = Stack(Row(UiKit.Label(L.T("Style")), _mosaic, _solid, Gap(), UiKit.Btn(L.T("Remove"), () => Remove(_sel)),
             UiKit.Btn(L.T("Remove all"), () => { _boxes.Clear(); _sel = -1; Refresh(); })), Status);
         Refresh();
     }
@@ -407,8 +416,8 @@ sealed class IdPhotoEditor : PhotoEditor
                 UiKit.Chip(L.T("Light grey"), "idb", false, () => Background(new MagickColor("#e6e6e6"))), Gap()]);
         more.Add(UiKit.Toggle(L.T("Print sheet 10×15 cm"), true, v => _sheet = v));
         _controls = Stack(
-            UiKit.Row([.. IdPhoto.Formats.Select(f => (UIElement)UiKit.Chip(L.T(f.Name), "idf", f == _format, () => { _format = f; Place(); }))]),
-            UiKit.Row([.. more]), Status);
+            Row([.. IdPhoto.Formats.Select(f => (UIElement)UiKit.Chip(L.T(f.Name), "idf", f == _format, () => { _format = f; Place(); }))]),
+            Row([.. more]), Status);
         Show();
         Place();
     }
@@ -538,7 +547,7 @@ sealed class ScanEditor : PhotoEditor
         Surface.Drag = p => { if (_drag >= 0) Move(p); };
         Surface.Up = () => { _drag = -1; Surface.InvalidateVisual(); };
         Surface.Hover = p => Surface.Cursor = Surface.Image == _photo && Near(p) >= 0 ? Cursors.SizeAll : Cursors.Arrow;
-        _controls = Stack(UiKit.Row(
+        _controls = Stack(Row(
             UiKit.Label(L.T("Look")),
             UiKit.Chip(L.T("Even light"), "sl", true, () => Pick(ScanLook.Clean)),
             UiKit.Chip(L.T("Black and white"), "sl", false, () => Pick(ScanLook.Bw)),
