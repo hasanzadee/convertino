@@ -481,10 +481,12 @@ sealed class IdPhotoEditor : PhotoEditor
             if (_want != null && _cut == null)
             {
                 _busy = true;
-                Say(L.T("Cutting out the background…"));
+                bool loading = true;
                 try
                 {
-                    if (_job != null) { await Models.Require(_job, "cutout"); _job.HideCard?.Invoke(); }
+                    if (_job != null) await IdPhoto.RequireCutout(_job, ct, s => { if (loading) Say(s); });
+                    loading = false;
+                    Say(L.T("Cutting out the background…"));
                     _cut = await Cutout.Remove(Img, ct);
                 }
                 catch

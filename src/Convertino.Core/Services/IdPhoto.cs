@@ -68,6 +68,21 @@ public static class IdPhoto
         catch (Exception ex) when (ex is HttpRequestException or IOException) { Log.Error("face model", ex); }
     }
 
+    /// <summary>
+    /// The cut-out model for a plain background, asked for while the window is open. Not through the window's own job: cancelling
+    /// that one would throw away what the window saves. Progress goes to the window's status line, closing the window stops it.
+    /// </summary>
+    public static async Task RequireCutout(Job window, CancellationToken ct, Action<string> say)
+    {
+        var ui = Platform.Current.Ui;
+        await Models.Require(new Job
+        {
+            Inputs = window.Inputs, Action = window.Action, Where = window.Where, Token = ct,
+            Ask = (title, text, yes, no, tip) => ui.Ask(window.Where, title, text, window.Action.Icon, yes, no, tip),
+            OnProgress = p => { if (p > 0) ui.Post(() => { if (!ct.IsCancellationRequested) say(L.T("Downloading the AI model…") + $" {p:P0}"); }); },
+        }, "cutout");
+    }
+
     /// <summary>The largest face, or null.</summary>
     public static async Task<HeadLine?> FindHead(MagickImage img, CancellationToken ct = default)
     {
