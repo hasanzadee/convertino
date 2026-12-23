@@ -62,6 +62,9 @@ public sealed class Job
     /// <summary>Ask the person something and wait: (title, text, yes, no, tip) → the answer. Null where nobody can answer (command line, watch folders, previews).</summary>
     public Func<string, string, string, string, string?, Task<bool>>? Ask { get; init; }
 
+    /// <summary>An editor's window is up: the progress card its model download may have shown goes away.</summary>
+    public Action? HideCard { get; init; }
+
     public void Report(double p) => OnProgress?.Invoke(p);
 
     /// <summary>Progress for item i of n, with fraction f inside that item.</summary>

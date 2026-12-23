@@ -25,8 +25,36 @@ public static class EditorHost
         "adjust" => j => Open(j, (s, i) => new AdjustEditor(s, i)),
         "annotate" => j => Open(j, (s, i) => new AnnotateEditor(s, i)),
         "addbg" => j => Open(j, (s, i) => new BackgroundEditor(s, i)),
+        "erase" => j => Open(j, (s, i) => new EraseEditor(s, i)),
+        "pickfaces" => j => Open(j, (s, i) => new PickFacesEditor(s, i)),
+        "idphoto" => j => Open(j, (s, i) => new IdPhotoEditor(s, i, j)),
+        "scan" => j => Open(j, (s, i) => new ScanEditor(s, i)),
         _ => PdfEditors.ById(id) ?? MediaWindows.ById(id) ?? HandyHost.ById(id),
     };
+
+    static readonly Func<string, MagickImage, Editor>[] Photo =
+        [(s, i) => new EraseEditor(s, i), (s, i) => new PickFacesEditor(s, i), (s, i) => new IdPhotoEditor(s, i, null), (s, i) => new ScanEditor(s, i)];
+
+    /// <summary>
+    /// Dev: a photo window as a PNG (CONVERTINO_PHOTO_SNAPSHOT="image|out.png|0 erase, 1 faces, 2 ID photo, 3 scan|theme|width|height|v|seconds",
+    /// v = its other state, seconds = how long it stays open first, to try it with xdotool), on a private display (tools/x11-sandbox.sh).
+    /// </summary>
+    public static async Task Snapshot(string spec)
+    {
+        var a = spec.Split('|');
+        int which = int.Parse(a[2]);
+        using var img = Images.Load(a[0]);
+        var ed = Photo[which](a[0], img);
+        await ed.DevPrepareAsync();
+        var win = new EditorWindow(ed, Path.GetFileName(a[0]), new Size(double.Parse(a[4]), double.Parse(a[5])));
+        win.Show();
+        if (a.Length > 6 && a[6] == "v") { ed.DevVariant(); await Task.Delay(which == 2 ? 40000 : 2000); }
+        await Task.Delay(a.Length > 7 ? int.Parse(a[7]) * 1000 : 1500);
+        var bmp = new RenderTargetBitmap(new PixelSize((int)win.Width, (int)win.Height), new Vector(96, 96));
+        bmp.Render(win);
+        using (var f = File.Create(a[1])) bmp.Save(f, PngBitmapEncoderOptions.Default);
+        win.Close();
+    }
 
     public static async Task<List<string>> DevSaveAll(string src)
     {
@@ -35,12 +63,12 @@ public static class EditorHost
         {
             (s, i) => new CropEditor(s, i), (s, i) => new RedactEditor(s, i), (s, i) => new AnnotateEditor(s, i),
             (s, i) => new AdjustEditor(s, i), (s, i) => new BackgroundEditor(s, i),
-        })
+        }.Concat(Photo))
         {
             using var img = Images.Load(src);
             var ed = make(src, img);
-            ed.DevPrepare();
-            try { made.Add(await ed.Save() ?? "(null)"); }
+            await ed.DevPrepareAsync();
+            try { made.Add(await ed.Save() ?? "(null)"); made.AddRange(ed.Extra); }
             catch (Exception ex) { made.Add($"{ed.Title} FAILED: {ex.Message}"); Log.Error("dev save " + ed.Title, ex); }
         }
         return made;
@@ -60,13 +88,21 @@ public static class EditorHost
             double h = Math.Clamp(Math.Min(img.Height, 820) + chrome, 520, 900);
             double w = Math.Clamp((h - chrome) * aspect + 32, 640, 1300);
             var win = new EditorWindow(editor, $"{Path.GetFileName(src)} · {img.Width}×{img.Height}", new Size(w, h));
+            // 1366×768 with a panel is less than the 900 px a tall picture asks for
+            if ((win.Screens.ScreenFromWindow(win) ?? win.Screens.Primary) is { } screen)
+            {
+                win.Height = Math.Min(h, screen.WorkingArea.Height / screen.Scaling - 48);
+                win.Width = Math.Min(w, screen.WorkingArea.Width / screen.Scaling - 16);
+            }
+            job.HideCard?.Invoke();
             win.Show();
             win.Activate();
             var result = await win.Result;
             if (result != null)
             {
                 job.Outputs.Add(result);
-                job.Summary = $"{editor.Title} · {Paths.HumanSize(Paths.SizeOf(result))}";
+                job.Outputs.AddRange(editor.Extra);
+                job.Summary = $"{editor.Summary ?? editor.Title} · {Paths.HumanSize(Paths.SizeOf(result))}";
             }
             else job.Silent = true;
         }

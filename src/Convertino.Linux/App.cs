@@ -73,10 +73,11 @@ public sealed class App : Application
         _overlay = new OverlayController(_input);
         LinuxPlatform.ClipboardHost = _overlay.Host;
         Toasts.ScreensHost = _overlay.Host;
+        var photo = Environment.GetEnvironmentVariable("CONVERTINO_PHOTO_SNAPSHOT");
         ShelfWindow.Flower = files => _overlay.Menu(files);
         var handy = Environment.GetEnvironmentVariable("CONVERTINO_HANDY_SELFTEST");
         bool selftest = (Environment.GetEnvironmentVariable("CONVERTINO_EDIT_SELFTEST") ?? Environment.GetEnvironmentVariable("CONVERTINO_PDF_SELFTEST")) is { Length: > 0 }
-            || Environment.GetEnvironmentVariable("CONVERTINO_MEDIA_SNAPSHOT") is { Length: > 0 } || handy is { Length: > 0 };
+            || Environment.GetEnvironmentVariable("CONVERTINO_MEDIA_SNAPSHOT") is { Length: > 0 } || handy is { Length: > 0 } || photo is { Length: > 0 };
         if (!selftest)
         {
             // no drag needed: the clipboard's flower and an area capture, on global shortcuts (XGrabKey; under
@@ -117,6 +118,19 @@ public sealed class App : Application
             Dispatcher.UIThread.Post(async () =>
             {
                 Log.Info("DEV pdf windows: " + string.Join(" | ", await PdfEditors.DevShots(pdfs)));
+                (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+            });
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
+
+        if (photo is { Length: > 0 })
+        {
+            Dispatcher.UIThread.Post(async () =>
+            {
+                Skin.Apply(photo.Split('|')[3]);
+                try { await EditorHost.Snapshot(photo); }
+                catch (Exception ex) { Log.Error("photo snapshot", ex); }
                 (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
             });
             base.OnFrameworkInitializationCompleted();

@@ -24,7 +24,7 @@ public interface IPlatform
     /// <summary>Document converter (Microsoft Office on Windows, LibreOffice anywhere) or null.</summary>
     IOffice? Office { get; }
 
-    /// <summary>Interactive image editor by id (crop, adjust, annotate, addbg, redact; sign, watermark, lock, unlock, fillform) or null if this UI has none.</summary>
+    /// <summary>Interactive image window by id (crop, adjust, annotate, addbg, redact; erase, pickfaces, idphoto, scan; sign, watermark, lock, unlock, fillform) or null if this UI has none.</summary>
     Func<Job, Task>? Editor(string id);
 
     void Reveal(string path);

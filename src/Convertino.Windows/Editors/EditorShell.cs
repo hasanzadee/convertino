@@ -19,11 +19,21 @@ public abstract class Editor
     public abstract FrameworkElement Controls { get; }
     public virtual string SaveLabel => L.T("Save");
     public virtual void Reset() { }
+    /// <summary>More files Save made besides the one it returned.</summary>
+    public List<string> Extra { get; } = [];
+    /// <summary>What the card says afterwards; null = the title.</summary>
+    public virtual string? Summary => null;
+    /// <summary>The window is on screen / gone: where work in the background starts and stops.</summary>
+    public virtual void Opened() { }
+    public virtual void Closed() { }
     /// <summary>Write the result; return the output path (null = nothing saved).</summary>
     public abstract Task<string?> Save();
     public virtual void OnKey(KeyEventArgs e) { }
     /// <summary>Dev self-test: simulate a typical edit.</summary>
     internal virtual void DevPrepare() { }
+    internal virtual Task DevPrepareAsync() { DevPrepare(); return Task.CompletedTask; }
+    /// <summary>Dev snapshot: the editor's other state (its result, a filled background).</summary>
+    internal virtual void DevVariant() { }
     public EditorShell? Shell { get; set; }
 }
 
@@ -125,7 +135,8 @@ public sealed class EditorShell : Window
 
         SourceInitialized += (_, _) => ApplyBackdrop(this, _root);
         StateChanged += (_, _) => _root.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
-        Closed += (_, _) => _done.TrySetResult(null);
+        Loaded += (_, _) => editor.Opened();
+        Closed += (_, _) => { editor.Closed(); _done.TrySetResult(null); };
         PreviewKeyDown += async (_, e) =>
         {
             if (e.Key == Key.Escape && Keyboard.FocusedElement is not TextBox) { Close(); e.Handled = true; return; }
@@ -193,6 +204,23 @@ public sealed class EditorShell : Window
         _save.Content = old;
         _save.IsEnabled = true;
         _saving = false;
+    }
+
+    /// <summary>Dev: the window's content as a PNG, without ever showing a window.</summary>
+    internal void Render(string outPath, Size size)
+    {
+        Content = null;
+        _root.Background = new SolidColorBrush(Theme.Current.Window);
+        System.Windows.Documents.TextElement.SetFontFamily(_root, FontFamily);
+        _root.Measure(size);
+        _root.Arrange(new Rect(size));
+        _root.UpdateLayout();
+        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
+        bmp.Render(_root);
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+        using var fs = System.IO.File.Create(outPath);
+        enc.Save(fs);
     }
 
     /// <summary>Show near a screen point, sized to the preview, with a soft entrance.</summary>

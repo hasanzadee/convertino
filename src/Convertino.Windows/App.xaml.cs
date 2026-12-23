@@ -190,6 +190,20 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 4 && e.Args[0] == "--photo-snapshot")
+        {
+            string A(int i, string or) => e.Args.Length > i ? e.Args[i] : or;
+            Settings.Load();
+            Theme.Apply(A(4, Settings.Current.Theme));
+            Convertino.Editors.EditorHost.Snapshot(System.IO.Path.GetFullPath(e.Args[1]), System.IO.Path.GetFullPath(e.Args[2]), int.Parse(e.Args[3]),
+                double.Parse(A(5, "900")), double.Parse(A(6, "630")), A(7, "") == "v").ContinueWith(t =>
+            {
+                if (t.Exception != null) Log.Error("photo snapshot", t.Exception);
+                Dispatcher.BeginInvoke(() => Shutdown(t.Exception == null ? 0 : 1));
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+            return;
+        }
+
         if (e.Args.Length >= 3 && e.Args[0] == "--edit")
         {
             Settings.Load();

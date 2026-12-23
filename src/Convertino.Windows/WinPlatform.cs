@@ -72,6 +72,10 @@ public sealed class WinPlatform : IPlatform
         "annotate" => EditorHost.Annotate,
         "addbg" => EditorHost.Background,
         "redact" => EditorHost.Redact,
+        "erase" => EditorHost.Erase,
+        "pickfaces" => EditorHost.PickFaces,
+        "idphoto" => EditorHost.IdPhoto,
+        "scan" => EditorHost.Scan,
         "sign" or "watermark" or "lock" or "unlock" or "fillform" => PdfEditors.ById(id),
         _ => MediaWindows.ById(id) ?? HandyHost.ById(id),
     };

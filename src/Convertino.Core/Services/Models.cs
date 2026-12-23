@@ -51,6 +51,15 @@ public static class Models
         {
             More = [new("spleeter-music.onnx", Spleeter + "accompaniment.fp16.onnx", "D14CEA55793CC531A5875F5F4DA08207D1C5AB9292E8E0099A104EECB014FCC0", 19_681_024)],
         },
+        // the weights are the authors' own (all 101 tensors of their realesr-general-x4v3.pth, unchanged)
+        new("upscale", "realesr-general-x4v3.onnx", "https://huggingface.co/CoderViking/realesr-general-x4v3-onnx/resolve/c6a971706797c7502945a2b4c4274fce4900d4ab/realesr-general-x4v3.onnx",
+            "1940A93EE08283A0A7286183186357B1688FE9FA8EDE74604B424586AADDF112", 4_866_417, "Real-ESRGAN general x4v3 (BSD-3-Clause)", L.En("Upscale")),
+        new("erase", "lama-2025jan.onnx", "https://huggingface.co/opencv/inpainting_lama/resolve/aee6d22f0a13e5e35af1c9a1c3afd62841fc6f3f/inpainting_lama_2025jan.onnx",
+            "7DF918AC3921D3DAF0AAE1D219776CF0DC4E4935F035AF81841B40ADCF74FDF2", 92_591_623, "LaMa, OpenCV Zoo (Apache-2.0)", L.En("Erase an object")),
+        new("faces", "yunet-2023mar.onnx", "https://huggingface.co/opencv/face_detection_yunet/resolve/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310/face_detection_yunet_2023mar.onnx",
+            "8F2383E4DD3CFBB4553EA8718107FC0423210DC964F9F4280604804ED2552FA4", 232_589, "YuNet, OpenCV Zoo (MIT)", L.En("Find faces")),
+        new("plates", "lpd-yunet-2023mar.onnx", "https://huggingface.co/opencv/license_plate_detection_yunet/resolve/962e8d8849878106cb84039dab61cf97bb683b31/license_plate_detection_lpd_yunet_2023mar.onnx",
+            "6D4978A7B6D25514D5E24811B82BFB511D166BDD8CA3B03AA63C1623D4D039C7", 4_146_213, "LPD-YuNet, OpenCV Zoo (Apache-2.0)", L.En("Find number plates")),
     ];
 
     public static Model Get(string id) => All.First(m => m.Id == id);
@@ -85,6 +94,27 @@ public static class Models
             return m.Path;
         }
         finally { gate.Release(); }
+    }
+
+    /// <summary>Several small models for one thing: asked about once, together. <paramref name="purpose"/> is English.</summary>
+    public static async Task Require(Job job, string purpose, params string[] ids)
+    {
+        var missing = ids.Select(Get).Where(m => !m.Installed).ToList();
+        if (missing.Count == 0) return;
+        if (missing.Count == 1 || job.Ask == null || missing.Any(m => !m.Supported)) { foreach (var m in missing) await Require(job, m.Id); return; }
+        long total = missing.Sum(m => m.Bytes), before = 0;
+        bool yes = await job.Ask(L.T("Download the AI model for {0}?", L.T(purpose)),
+            L.T("{0} once. After that it works offline, on your computer.", Paths.HumanSize(total)), L.T("Download"), L.T("No"), string.Join(", ", missing.Select(m => m.Name)));
+        if (!yes) throw new OperationCanceledException();
+        foreach (var m in missing)
+        {
+            var gate = Gates.GetOrAdd(m.Id, _ => new(1, 1));
+            await gate.WaitAsync(job.Token);
+            try { if (!m.Installed) await Download(m, (done, _) => job.Report((before + done) / (double)total), job.Token); }
+            finally { gate.Release(); }
+            before += m.Bytes;
+        }
+        job.Report(0);
     }
 
     public static async Task Download(Model m, Action<long, long>? progress = null, CancellationToken ct = default)

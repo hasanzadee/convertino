@@ -368,6 +368,7 @@ public static class Recipes
         {
             "compress" when type == "pdf" => "pdf",
             "compress" => Canon(type) switch { "jpg" => "jpg", "png" or "webp" or "avif" or "gif" or "heic" => Canon(type), _ => "jpg" },
+            "upscale2" or "upscale4" or "blurfaces" or "scanauto" => Services.EditOps.OutputExt("x." + type) is var e && e == "gif" ? "png" : e,
             "square" => type == "png" ? "png" : "jpg",
             _ => null,
         };

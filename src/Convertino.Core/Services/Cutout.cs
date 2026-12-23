@@ -48,11 +48,30 @@ public static class Cutout
         job.Summary = L.T("Transparent PNG") + $" · {_device} · " + L.T("{0:0.0} s", sw.Elapsed.TotalSeconds);
     }
 
+    /// <summary>A copy with its background made transparent, for other tools (ID photo).</summary>
+    public static async Task<MagickImage> Remove(MagickImage img, CancellationToken ct)
+    {
+        await Gate.WaitAsync(ct);
+        try { return await Task.Run(() => { using var c = (MagickImage)img.Clone(); return Cut(c, ct, _ => { }); }, ct); }
+        finally
+        {
+            Idle.Change(TimeSpan.FromMinutes(3), Timeout.InfiniteTimeSpan);
+            Gate.Release();
+        }
+    }
+
     static void CutOne(string src, string dst, CancellationToken ct, Action<double> report)
     {
         report(0.02);
-        var sw = Stopwatch.StartNew();
         using var img = Images.Load(src);
+        using var cut = Cut(img, ct, report);
+        cut.Quality = 50; // zlib level 5: half the save time of the default for ~4% more bytes
+        cut.Write(dst, MagickFormat.Png32);
+    }
+
+    static MagickImage Cut(MagickImage img, CancellationToken ct, Action<double> report)
+    {
+        var sw = Stopwatch.StartNew();
         var icc = img.ColorSpace == ColorSpace.CMYK ? null : img.GetColorProfile();
         if (img.ColorSpace != ColorSpace.sRGB) img.ColorSpace = ColorSpace.sRGB;
         img.Depth = 8;
@@ -107,12 +126,11 @@ public static class Cutout
         report(0.92);
         long tEdges = sw.ElapsedMilliseconds;
 
-        using var outImg = new MagickImage(rgba, new MagickReadSettings { Width = (uint)w, Height = (uint)h, Format = MagickFormat.Rgba });
+        var outImg = new MagickImage(rgba, new MagickReadSettings { Width = (uint)w, Height = (uint)h, Format = MagickFormat.Rgba });
         outImg.Density = img.Density;
         if (icc != null) outImg.SetProfile(icc);
-        outImg.Quality = 50; // zlib level 5: half the save time of the default for ~4% more bytes
-        outImg.Write(dst, MagickFormat.Png32);
-        Log.Info($"cutout: {w}×{h} load {tLoad} · mask {tMask - tLoad} · edges {tEdges - tMask} · save {sw.ElapsedMilliseconds - tEdges} ms");
+        Log.Info($"cutout: {w}×{h} mask {tMask - tLoad} · edges {tEdges - tMask} ms");
+        return outImg;
     }
 
     // Edge softness in mask pixels after upscaling, and the alpha clean-up curve: faint haze → 0, near-solid → 1.
