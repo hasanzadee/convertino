@@ -97,7 +97,7 @@ public sealed class EditorWindow : Window
         };
     }
 
-    async Task DoSave()
+    internal async Task DoSave()
     {
         if (_saving) return;
         _saving = true;

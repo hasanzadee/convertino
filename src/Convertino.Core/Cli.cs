@@ -118,6 +118,7 @@ public static class Cli
         var action = Catalog.All(files).FirstOrDefault(a => a.Id == id);
         if (action == null)
         {
+            if (PdfCli.Instead(id) is { } instead) { o.WriteLine(instead); return 2; }
             o.WriteLine($"'{id}' isn't available for these files. Try: convertino actions {string.Join(' ', files.Select(Quote))}");
             return 2;
         }

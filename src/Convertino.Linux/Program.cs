@@ -34,7 +34,7 @@ static class Program
             if (Ipc.Send("menu", files)) return 0;
             App.StartupMenu = files;
         }
-        else if (Environment.GetEnvironmentVariable("CONVERTINO_EDIT_SELFTEST") == null && Ipc.Send("ping", []))
+        else if ((Environment.GetEnvironmentVariable("CONVERTINO_EDIT_SELFTEST") ?? Environment.GetEnvironmentVariable("CONVERTINO_PDF_SELFTEST")) == null && Ipc.Send("ping", []))
         {
             Console.WriteLine("Convertino is already running (look for the flower in your tray).");
             return 0;

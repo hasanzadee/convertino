@@ -62,7 +62,7 @@ public sealed class App : Application
         MacPlatform.ClipboardHost = _overlay.Host;
         Toasts.ScreensHost = _overlay.Host;
         Toasts.Prepare = w => w.Opened += (_, _) => MacWindow.Float(w, MacWindow.StatusLevel);
-        bool selftest = Environment.GetEnvironmentVariable("CONVERTINO_EDIT_SELFTEST") is { Length: > 0 };
+        bool selftest = (Environment.GetEnvironmentVariable("CONVERTINO_EDIT_SELFTEST") ?? Environment.GetEnvironmentVariable("CONVERTINO_PDF_SELFTEST")) is { Length: > 0 };
         if (!selftest)
         {
             // no drag needed: the clipboard's flower (Control+Option+X) and an area capture (Control+Option+A)
@@ -104,6 +104,16 @@ public sealed class App : Application
         bool listen = ListenAccess();
         Log.Info($"Convertino {Cli.Version} (macOS {Environment.OSVersion.Version}, {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}) started; input-monitoring={listen}");
 
+        if (Environment.GetEnvironmentVariable("CONVERTINO_PDF_SELFTEST") is { Length: > 0 } pdfs)
+        {
+            Dispatcher.UIThread.Post(async () =>
+            {
+                Log.Info("DEV pdf windows: " + string.Join(" | ", await PdfEditors.DevShots(pdfs)));
+                (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+            });
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
         if (Environment.GetEnvironmentVariable("CONVERTINO_EDIT_SELFTEST") is { Length: > 0 } st)
         {
             Dispatcher.UIThread.Post(async () =>
