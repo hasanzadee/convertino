@@ -104,6 +104,25 @@ raise SystemExit(not (b < a * 0.5 and rms('noisy (denoised).wav', 3.2, 3.8) > 30
 P
 run denoise rgb.mp4; is "$(probe 'rgb (denoised).mp4' v:0 stream=codec_name)" h264 "a video keeps its picture"
 
+
+echo "== sound stays in step with the picture"
+# a white flash and a beep every second
+ff -f lavfi -i "color=black:s=320x240:r=30:d=12,drawbox=c=white:t=fill:enable='lt(mod(t,1),0.1)'" -f lavfi -i "aevalsrc='if(lt(mod(t,1),0.1),0.9*sin(2*PI*1000*t),0)':s=44100:d=12" -c:v libx264 -g 30 -pix_fmt yuv420p -c:a aac clap.mp4
+step() { "$PY" - "$1" "$2" <<'P' || fail "$3"
+import subprocess, sys
+def out(*a): return subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', sys.argv[1], *a, '-'], capture_output=True).stdout
+v = out('-map', '0:v:0', '-vf', 'fps=100,scale=1:1,format=gray', '-f', 'rawvideo'); flash = [i / 100 for i in range(1, len(v)) if v[i] > 120 >= v[i - 1]]
+a = out('-map', '0:a:0', '-af', 'aresample=async=1:first_pts=0', '-ac', '1', '-ar', '8000', '-f', 'u8'); w = [max(abs(x - 128) for x in a[i:i + 80]) for i in range(0, len(a) - 80, 80)]
+beep = [i / 100 for i in range(1, len(w)) if w[i] > 40 >= w[i - 1]]
+last = flash[-1]; off = min(abs(b - last) for b in beep)
+print('ok   last flash at %.2f s, its beep %.0f ms away' % (last, off * 1000)); raise SystemExit(len(flash) < int(sys.argv[2]) or off > 0.045)
+P
+}
+"$BIN" media trim clap.mp4 --from 3.3 --to 6.2 --remove --fast > /dev/null || fail "fast cut"; step "clap (trimmed).mp4" 6 "a fast cut pulls the sound away"
+ff -i clap.mp4 -itsoffset 1.5 -i clap.mp4 -map 0:v -map 1:a -c copy -t 10 late.mp4
+ff -i late.mp4 -vn -af "aresample=async=1:first_pts=0" late.wav; run denoise late.mp4; ff -i "late (denoised).mp4" -vn -af "aresample=async=1:first_pts=0" done.wav
+near "$(ffmpeg -nostdin -i done.wav -af silencedetect=n=-20dB:d=0.3 -f null - 2>&1 | sed -n 's/.*silence_end: \([0-9.]*\).*/\1/p' | head -1)" "$(ffmpeg -nostdin -i late.wav -af silencedetect=n=-20dB:d=0.3 -f null - 2>&1 | sed -n 's/.*silence_end: \([0-9.]*\).*/\1/p' | head -1)" 0.05 "a track that starts late still does after denoising"
+
 have() { "$BIN" model list 2>/dev/null | grep -E "^ *$1 " | grep -qi "installed"; }
 if have voice; then echo "== clean voice"; run cleanvoice noisy.wav; near "$(dur 'noisy (clean voice).wav')" 6 0.03 "same length"; fi
 if have vocals; then echo "== vocals"; run vocals rgb.mp4; near "$(dur 'rgb (vocals).flac')" 6 0.05 "vocals"; near "$(dur 'rgb (music).flac')" 6 0.05 "music"; fi
