@@ -157,4 +157,15 @@ E
 for f in slip drive device link bomb id bidi out path; do no "$BIN" plugin install $f.zip --yes; ok "refused $f.zip: $(tr -d '\r' < no.txt | tail -n 1)"; done
 [ -z "$(ls -A settings/plugins | grep -v '^word-count$' || true)" ] || fail "leftovers: $(ls -A settings/plugins)"; ok "no leftovers"
 "$BIN" plugin remove word-count > /dev/null
+
+echo "== windows"
+mkdir win
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    "$BIN" --handy-selftest "$(native "$W")/win" Latte | tr -d '\r' || fail "windows"
+    "$BIN" --explorer-menu selftest | tr -d '\r' || fail "Explorer menu" ;; # under a test key of its own
+  *)
+    if [ -n "${DISPLAY:-}" ] || [ "$(uname -s)" = Darwin ]; then CONVERTINO_HANDY_SELFTEST="$W/win" "$BIN" || fail "windows"
+    else echo "skip the windows: no display"; fi ;;
+esac
 echo "ALL OK"

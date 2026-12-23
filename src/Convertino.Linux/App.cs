@@ -19,6 +19,8 @@ namespace Convertino;
 public sealed class App : Application
 {
     public static string[] StartupMenu = [];
+    /// <summary>"convertino menu --shelf": open the shelf, with StartupMenu on it.</summary>
+    public static bool StartupShelf;
     /// <summary>"clip" or "capture" from "convertino menu --clipboard / --capture" when it started the app.</summary>
     public static string? StartupVerb;
     X11Input? _input;
@@ -55,6 +57,7 @@ public sealed class App : Application
         platform.Ui = new LinuxJobUi();
         LinuxPlatform.Editors = EditorHost.ById;
         Images.WarmUp();
+        Task.Run(Renames.Recover); // a rename the power cut in half
 
         _input = new X11Input(a => Dispatcher.UIThread.Post(a));
         bool x11 = _input.Start();
@@ -70,7 +73,9 @@ public sealed class App : Application
         _overlay = new OverlayController(_input);
         LinuxPlatform.ClipboardHost = _overlay.Host;
         Toasts.ScreensHost = _overlay.Host;
-        bool selftest = Environment.GetEnvironmentVariable("CONVERTINO_EDIT_SELFTEST") is { Length: > 0 };
+        ShelfWindow.Flower = files => _overlay.Menu(files);
+        var handy = Environment.GetEnvironmentVariable("CONVERTINO_HANDY_SELFTEST");
+        bool selftest = Environment.GetEnvironmentVariable("CONVERTINO_EDIT_SELFTEST") is { Length: > 0 } || handy is { Length: > 0 };
         if (!selftest)
         {
             // no drag needed: the clipboard's flower and an area capture, on global shortcuts (XGrabKey; under
@@ -106,6 +111,18 @@ public sealed class App : Application
         }
         Log.Info($"Convertino {Cli.Version} (Linux) started; session={Environment.GetEnvironmentVariable("XDG_SESSION_TYPE")} x11={x11}");
 
+        if (handy is { Length: > 0 })
+        {
+            Dispatcher.UIThread.Post(async () =>
+            {
+                int code = 1;
+                try { code = await DevHandy.SelfTest(Path.GetFullPath(handy)); }
+                catch (Exception ex) { Console.WriteLine("FAIL " + ex); }
+                (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown(code);
+            });
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
         if (Environment.GetEnvironmentVariable("CONVERTINO_EDIT_SELFTEST") is { Length: > 0 } st)
         {
             Dispatcher.UIThread.Post(async () =>
@@ -122,7 +139,8 @@ public sealed class App : Application
         // CONVERTINO_PANEL=1 opens the tray panel at start, =demo with two weeks of made-up activity (screenshots), =langs also unfolds the languages
         if (Environment.GetEnvironmentVariable("CONVERTINO_PANEL") is { Length: > 0 } panel)
             Dispatcher.UIThread.Post(() => _panel?.Open(panel is "demo" or "langs" ? Stats.Demo() : null, langs: panel == "langs"), DispatcherPriority.Background);
-        if (StartupMenu.Length > 0) Dispatcher.UIThread.Post(() => _overlay.Menu(StartupMenu), DispatcherPriority.Background);
+        if (StartupShelf) Dispatcher.UIThread.Post(() => ToShelf(StartupMenu), DispatcherPriority.Background);
+        else if (StartupMenu.Length > 0) Dispatcher.UIThread.Post(() => _overlay.Menu(StartupMenu), DispatcherPriority.Background);
         else if (StartupVerb != null) Dispatcher.UIThread.Post(() => Verb(StartupVerb), DispatcherPriority.Background);
         else if (!Settings.Current.FirstRunDone)
         {
@@ -164,6 +182,12 @@ public sealed class App : Application
         var area = new NativeMenuItem(L.T("Capture an area") + (s.CaptureHotkeyOn ? $"  ({s.CaptureKey.Label})" : ""));
         area.Click += (_, _) => _shortcuts?.Capture(delayMs: 250);
         menu.Items.Add(area);
+        var shelf = new NativeMenuItem(L.T("Open the shelf"));
+        shelf.Click += (_, _) => ShelfWindow.Open();
+        menu.Items.Add(shelf);
+        var receive = new NativeMenuItem(L.T("Receive from a phone…"));
+        receive.Click += (_, _) => HandyHost.Receive();
+        menu.Items.Add(receive);
         menu.Items.Add(new NativeMenuItem(L.T("Convertino — drag a file, {0}", s.TriggerKey.Tap())) { IsEnabled = false });
         menu.Items.Add(new NativeMenuItemSeparator());
         menu.Items.Add(Check(L.T("Enabled"), s.Enabled, v => { s.Enabled = v; Hotkey.Changed(); }));
@@ -238,6 +262,12 @@ public sealed class App : Application
         _tray.ToolTipText = tip;
     }
 
+    static void ToShelf(IReadOnlyList<string> files)
+    {
+        Shelf.Add(files);
+        ShelfWindow.Open();
+    }
+
     void Verb(string cmd)
     {
         if (cmd == "clip") _shortcuts?.Clipboard();
@@ -270,6 +300,7 @@ public sealed class App : Application
                         string? line;
                         while (!string.IsNullOrEmpty(line = r.ReadLine())) files.Add(line);
                         if (cmd == "menu") Dispatcher.UIThread.Post(() => _overlay?.Menu(files));
+                        else if (cmd == "shelf") Dispatcher.UIThread.Post(() => ToShelf(files));
                         else if (cmd is "clip" or "capture") Dispatcher.UIThread.Post(() => Verb(cmd));
                     }
                     catch (ObjectDisposedException) { return; }
