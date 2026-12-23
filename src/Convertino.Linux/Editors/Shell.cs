@@ -25,10 +25,20 @@ public abstract class Editor
     public abstract Control Preview { get; }
     public abstract Control Controls { get; }
     public virtual void Reset() { }
+    /// <summary>More files Save made besides the one it returned.</summary>
+    public List<string> Extra { get; } = [];
+    /// <summary>What the card says afterwards; null = the title.</summary>
+    public virtual string? Summary => null;
+    /// <summary>The window is on screen / gone: where work in the background starts and stops.</summary>
+    public virtual void Opened() { }
+    public virtual void Closed() { }
     public abstract Task<string?> Save();
     public virtual void OnKey(KeyEventArgs e) { }
     /// <summary>Dev self-test: simulate a typical edit.</summary>
     internal virtual void DevPrepare() { }
+    internal virtual Task DevPrepareAsync() { DevPrepare(); return Task.CompletedTask; }
+    /// <summary>Dev snapshot: the editor's other state (its result, a filled background).</summary>
+    internal virtual void DevVariant() { }
     public EditorWindow? Shell { get; set; }
 
     /// <summary>The platform's shortcut modifier: ⌘ on macOS, Ctrl elsewhere.</summary>
@@ -88,7 +98,8 @@ public sealed class EditorWindow : Window
         grid.Children.Add(footer);
         Content = grid;
 
-        Closed += (_, _) => _done.TrySetResult(null);
+        Opened += (_, _) => editor.Opened();
+        Closed += (_, _) => { editor.Closed(); _done.TrySetResult(null); };
         KeyDown += async (_, e) =>
         {
             if (e.Key == Key.Escape && FocusManager?.GetFocusedElement() is not TextBox) { Close(); e.Handled = true; return; }

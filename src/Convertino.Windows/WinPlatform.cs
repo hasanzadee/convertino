@@ -62,6 +62,10 @@ public sealed class WinPlatform : IPlatform
         "annotate" => EditorHost.Annotate,
         "addbg" => EditorHost.Background,
         "redact" => EditorHost.Redact,
+        "erase" => EditorHost.Erase,
+        "pickfaces" => EditorHost.PickFaces,
+        "idphoto" => EditorHost.IdPhoto,
+        "scan" => EditorHost.Scan,
         _ => null,
     };
 
