@@ -288,6 +288,8 @@ write('exact.txt', '\n\n'.join(f'Please look at {x} before Monday' for x in exac
 for e in KEYS:
     mode['how'] = 'digits'; out = read(tr('exact.txt', engine=e)); mode['how'] = 'ok'
     has(f'numbers and addresses, {e}', out, *(f'{ru("Please look at")} {x} {ru("before Monday")}' for x in exact), f'{ru("The hall has")} 250 {ru("seats and")} 1,500 {ru("lamps")}')
+write('native.txt', 'The hall has ۳۲۰ seats and ٤٥٠٠٠ lamps since १९७५')
+mode['how'] = 'digits'; out = read(tr('native.txt')); mode['how'] = 'ok'; has('Persian, Arabic and Hindi digits', out, '320', '45000', '1975', ru('seats and'))
 # big and honest, and small and not: known before anything is sent
 words = ['Red apple', 'Green tea', 'Black coffee', 'White bread', 'Paid in full', 'Not paid', 'Next week']; import random; random.seed(1)
 put('big.xlsx', 'stock.xlsx', {'xl/worksheets/sheet1.xml': f'<worksheet {S}><sheetData>' + ''.join(f'<row r="{y}">' + ''.join(f'<c r="{c}{y}" t="inlineStr"><is><t>{random.choice(words)}</t></is></c>' for c in 'ABCDEFGHIJKL') + '</row>' for y in range(1, 60001)) + '</sheetData></worksheet>'})

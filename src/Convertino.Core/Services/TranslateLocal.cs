@@ -120,7 +120,7 @@ public sealed class LocalTranslator : ITranslator
         {
             var mine = r[k..(k += all[i].Sentences.Count)];
             if (mine.Any(x => x.Lost)) _doubts[texts[i]] = true;
-            said[i] = Compose(all[i], mine, Services.Languages.Unspaced(to));
+            said[i] = Exact.Western(Compose(all[i], mine, Services.Languages.Unspaced(to)), to);
         }
         return said;
     }

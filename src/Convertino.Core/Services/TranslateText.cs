@@ -199,7 +199,7 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
                 r.AddRange(parts[i].Result!);
             }
             r.AddRange(tail);
-            s.Put(Joined([.. r.Select(x => x.Atom is Verbatim v ? new Piece(v.Text, x.Look) : x)]));
+            s.Put(Joined([.. r.Select(x => x.Atom is Verbatim v ? new Piece(Exact.Western(v.Text, to), x.Look) : x)]));
             if (parts.Any(p => p.Kept)) Kept++;
             else if (parts.Any(p => engine.Doubts(p.Markup))) Doubtful++;
             Done++;

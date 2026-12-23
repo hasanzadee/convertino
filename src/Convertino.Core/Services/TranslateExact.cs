@@ -20,7 +20,7 @@ public static class Exact
         @"(?<!\d)\d{4}(?:[ -]\d{4}){2,4}(?!\d)", // a card
         @"\+\d[\d ().-]{6,20}\d(?!\d)", @"(?<![\d.,])(?:\(0\d{1,4}\)|0\d{1,4})(?:[ .-]?\d{2,4}){2,4}(?!\d)", @"(?<![\d-])\d{3}-\d{3,4}-\d{4}(?![\d-])", // phones
         @"(?<![A-Za-z0-9])[A-Za-z0-9]+(?:[-_./:][A-Za-z0-9]+)*(?![A-Za-z0-9])"), RegexOptions.CultureInvariant);
-    static readonly Regex Number = new(@"(?<!\d)\d{1,3}(?:[.,'’\s]\d{3})+(?!\d)|\d+", RegexOptions.CultureInvariant);
+    static readonly Regex Number = new(@"(?<!\d)\d{1,3}(?:[.,'’٬\s]\d{3})+(?!\d)|\d+", RegexOptions.CultureInvariant);
     static readonly Regex Big = new(@"\G[\s-]*(?:thousand|million|billion|trillion|тыс|млн|млрд|трлн|миллион|миллиард|мільйон|мільярд|min\b|mln|mlrd|milyon|milyar|tausend|mio|mrd|million|milliard|mil\b|mill|bilh|[十百千万萬亿億兆만억천])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>The places in a text that stay as they are.</summary>
@@ -28,7 +28,7 @@ public static class Exact
     public static List<(int At, int Length)> Find(string s, bool numbers = false)
     {
         var r = new List<(int At, int Length)>();
-        if (!s.Any(c => char.IsAsciiLetterOrDigit(c))) return r;
+        if (!s.Any(c => char.IsAsciiLetter(c) || char.IsDigit(c))) return r;
         foreach (Match m in Known.Matches(s))
         {
             var t = m.Value;
@@ -82,6 +82,17 @@ public static class Exact
             var d = Digits(m.Value);
             if (d.Length >= 3 && !Big.IsMatch(s, m.Index + m.Length)) yield return (m.Index, m.Length, d);
         }
+    }
+
+    /// <summary>۲۰۲۴ is 2024 in a language that doesn't write such digits. As long as before.</summary>
+    public static string Western(string s, string to)
+    {
+        if (Languages.Unspaced(to) || Languages.Base(to) is "ar" or "fa" or "ur" or "ps" or "ckb" or "sd" or "ug" or "hi" or "mr" or "ne" or "bn" or "as" or "gu" or "pa" or "ta" or "te" or "kn" or "ml" or "or" or "si" || !s.Any(c => c > 127 && char.IsDigit(c))) return s;
+        var r = s.ToCharArray();
+        for (int i = 0; i < r.Length; i++)
+            if (char.IsDigit(s[i])) r[i] = (char)('0' + (int)char.GetNumericValue(s[i]));
+            else if (s[i] is '٬' or '٫' && i > 0 && char.IsDigit(s[i - 1])) r[i] = s[i] == '٬' ? ',' : '.';
+        return new(r);
     }
 
     static string Digits(string s)
