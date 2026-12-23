@@ -15,8 +15,8 @@ namespace Convertino.Services;
 /// </summary>
 sealed class PdfText : Translatable
 {
-    /// <summary>How letters look. Link: the number of the link annotation they are under, or −1.</summary>
-    readonly record struct Ink(PdfInk.Face Face, int Color, int Link, double Scale, double Rise);
+    /// <summary>How letters look. Link: the number of the link annotation they are under, or −1. Rule: 1 underlined, 2 struck out.</summary>
+    readonly record struct Ink(PdfInk.Face Face, int Color, int Link, double Scale, double Rise, int Rule = 0);
     /// <summary>A letter in the frame of its direction: u along the line, v up.</summary>
     sealed record Glyph(string S, double U, double End, double V, double Size, int Seq, Ink Ink, bool Hidden, bool Bad) { public bool Space; public List<int>? Also; }
 
@@ -42,6 +42,8 @@ sealed class PdfText : Translatable
         public Align Align;
         public IReadOnlyList<Piece>? New;
         public Rect Limit;
+        /// <summary>The lines under its words, which go when the words do.</summary>
+        public List<Rect> Rules = [];
         public double Size => Lines[0].Size;
         public double Left => Lines.Min(l => l.U0);
         public double Right => Lines.Max(l => l.U1);
@@ -64,6 +66,8 @@ sealed class PdfText : Translatable
         public double W, H;
         public List<Para> Paras = [];
         public List<Rect> Links = [];
+        /// <summary>A link over two lines is two annotations: the number of the first, for each.</summary>
+        public List<int> SameLink = [];
         public Dictionary<int, int> Letters = [];
         public Dictionary<int, double> Advance = [];
     }
@@ -113,7 +117,14 @@ sealed class PdfText : Translatable
             double[] x = [b.BottomLeft.X, b.BottomRight.X, b.TopLeft.X, b.TopRight.X], y = [b.BottomLeft.Y, b.BottomRight.Y, b.TopLeft.Y, b.TopRight.Y];
             return new(x.Min() * k, y.Min() * k, x.Max() * k, y.Max() * k);
         }
-        try { foreach (var a in page.GetAnnotations()) if (a.Type == Pig.Annotations.AnnotationType.Link) r.Links.Add(Of(a.Rectangle, unit)); }
+        string last = "";
+        try { foreach (var a in page.GetAnnotations()) if (a.Type == Pig.Annotations.AnnotationType.Link)
+            {
+                var goes = a.Action switch { Pig.Actions.UriAction u => u.Uri, Pig.Actions.AbstractGoToAction g => $"{g.Destination?.PageNumber} {g.Destination?.Coordinates}", _ => "" };
+                r.SameLink.Add(goes.Length > 0 && goes == last ? r.SameLink[^1] : r.Links.Count);
+                r.Links.Add(Of(a.Rectangle, unit));
+                last = goes;
+            } }
         catch (Exception ex) when (ex is not OutOfMemoryException) { Log.Info("translate: links: " + ex.Message); }
 
         var by = new Dictionary<int, List<Glyph>>();
@@ -140,6 +151,7 @@ sealed class PdfText : Translatable
             if (s.Trim().Length > 0 && seen.TryGetValue(spot, out var twin)) { (twin.Also ??= []).Add(l.TextSequence); continue; }
             var (cx, cy) = ((a.X + b.X) / 2 * unit, (a.Y + b.Y) / 2 * unit + size * .3);
             int link = r.Links.FindIndex(k => cx >= k.L - 1 && cx <= k.R + 1 && cy >= k.B - 1 && cy <= k.T + 1);
+            if (link >= 0) link = r.SameLink[link];
             var g = new Glyph(s, u, u + len * unit, v, size, l.TextSequence, new(FaceOf(l), ColorOf(l), link, 1, 0), l.RenderingMode is Pig.Core.TextRenderingMode.Neither, bad);
             seen[spot] = g;
             if (!by.TryGetValue(angle, out var list)) by[angle] = list = [];
@@ -156,7 +168,9 @@ sealed class PdfText : Translatable
                 foreach (var i in page.GetImages().Take(2000)) things.Add(Of(i.BoundingBox, unit));
             }
             var lines = Lines(glyphs, things);
+            var rules = angle == 0 ? Rules(lines, things) : [];
             var paras = Group(lines, things);
+            foreach (var p in paras) foreach (var l in p.Lines) if (rules.TryGetValue(l, out var under)) p.Rules.AddRange(under);
             var frame = angle == 0 ? new Rect(0, 0, r.W, r.H) : new Rect(lines.Min(l => l.U0), lines.Min(l => l.V - l.Size), lines.Max(l => l.U1), lines.Max(l => l.V + l.Size));
             Surroundings(paras, things, frame);
             foreach (var p in paras)
@@ -164,7 +178,7 @@ sealed class PdfText : Translatable
                 p.Angle = angle;
                 if (p.Glyphs.Count(g => g.Bad && g.S != "•") * 4 > p.Glyphs.Count()) { garbled++; r.Paras.Add(p); continue; }
                 r.Paras.Add(p);
-                Segments.Add(new(Pieces(p), now => { if (string.Concat(now.Select(x => x.Text)).Trim() != Text(p)) p.New = now; }));
+                Segments.Add(new(Pieces(p), now => { if (Said(now) != Text(p)) p.New = now; }));
             }
         }
         return r;
@@ -173,7 +187,7 @@ sealed class PdfText : Translatable
     static PdfInk.Face FaceOf(Pig.Content.Letter l)
     {
         var name = l.FontName ?? "";
-        int family = Regex.IsMatch(name, "courier|mono|consol|menlo|typewriter|cmtt", RegexOptions.IgnoreCase) ? 2
+        int family = Regex.IsMatch(name, "courier|mono|consol|cascadia|[a-z] ?code|lucida ?con|menlo|typewriter|cmtt", RegexOptions.IgnoreCase) ? 2
             : Regex.IsMatch(name, @"times|(?<!sans[-_ ]?)serif|georgia|garamond|roman|cambria|minion|palatino|bookman|book ?antiqua|century|charter|baskerville|didot|caslon|cmr\d|cmbx|cmti|sfrm|nimbusrom|tinos", RegexOptions.IgnoreCase) ? 1 : 0;
         return new(family, l.FontDetails.IsBold || l.FontDetails.Weight is >= 600 and <= 1000 || l.RenderingMode == Pig.Core.TextRenderingMode.FillThenStroke || Regex.IsMatch(name, "bold|black|heavy|demi|cmbx", RegexOptions.IgnoreCase), l.FontDetails.IsItalic || Regex.IsMatch(name, "italic|oblique|cmti", RegexOptions.IgnoreCase));
     }
@@ -204,7 +218,7 @@ sealed class PdfText : Translatable
                 bool back = !level && !raised && last.V != now.V && Math.Abs(dv) < .12 * big;
                 if ((level || raised || back) && gap > -.5 * big && gap < 1.3 * big && !Between(things, now.U1, g.U, g.V, g.Size))
                 {
-                    now.All.Add(g with { Space = space || gap > .17 * Math.Min(g.Size, last.Size), Also = g.Also, Ink = raised ? g.Ink with { Scale = Math.Round(g.Size / now.Size, 1), Rise = Math.Round(dv / now.Size, 1) } : g.Ink });
+                    now.All.Add(g with { Space = space || gap > .17 * Math.Min(g.Size, last.Size), Ink = raised ? g.Ink with { Scale = Math.Round(g.Size / now.Size, 1), Rise = Math.Round(dv / now.Size, 1) } : g.Ink });
                     now.U1 = Math.Max(now.U1, g.End);
                     space = false;
                     continue;
@@ -243,11 +257,38 @@ sealed class PdfText : Translatable
         return r;
     }
 
+    /// <summary>Lines drawn under or through words belong to the words: they aren't in the way of anything.</summary>
+    static Dictionary<Line, List<Rect>> Rules(List<Line> lines, List<Rect> things)
+    {
+        var r = new Dictionary<Line, List<Rect>>();
+        foreach (var t in things.Where(t => t.H < 3 && t.W > 2).ToList())
+            foreach (var l in lines)
+            {
+                double at = (t.T + t.B) / 2 - l.V;
+                if (t.H > .14 * l.Size || at < -.3 * l.Size || at > .45 * l.Size || t.L < l.U0 - 1.5 || t.R > l.U1 + .3 * l.Size) continue;
+                int rule = at > .15 * l.Size ? 2 : 1;
+                bool any = false;
+                for (int i = 0; i < l.All.Count; i++)
+                    if ((l.All[i].U + l.All[i].End) / 2 is var mid && mid > t.L - .5 && mid < t.R + .5) { l.All[i] = l.All[i] with { Ink = l.All[i].Ink with { Rule = rule } }; any = true; }
+                if (!any) continue;
+                // the gaps a browser leaves for the tails of p and y
+                for (int i = 1; i + 1 < l.All.Count; i++) if (l.All[i - 1].Ink.Rule == 1 && l.All[i + 1].Ink.Rule == 1) l.All[i] = l.All[i] with { Ink = l.All[i].Ink with { Rule = 1 } };
+                if (!r.TryGetValue(l, out var list)) r[l] = list = [];
+                list.Add(t);
+                things.Remove(t);
+                break;
+            }
+        return r;
+    }
+
     /// <summary>Is there an upright line between two places on one line of text?</summary>
     static bool Between(List<Rect> things, double a, double b, double v, double size) => b > a && things.Any(t => t.W < 2 && t.L >= a - .5 && t.R <= b + .5 && t.B < v + size * .3 && t.T > v + size * .3);
 
     static List<Para> Group(List<Line> lines, List<Rect> things)
     {
+        // a bullet that is drawn and not written
+        var dots = things.Where(t => t.W is > 1 and < 9 && t.H is > 1 and < 9).ToList();
+        if (dots.Count < 5000) foreach (var l in lines) if (dots.Any(t => t.R < l.U0 && t.R > l.U0 - 2.5 * l.Size && t.B > l.V - .1 * l.Size && t.T < l.V + .8 * l.Size && t.W < .7 * l.Size)) l.Item = true;
         var r = new List<Para>();
         foreach (var l in lines)
         {
@@ -273,6 +314,8 @@ sealed class PdfText : Translatable
         if (Bullet.IsMatch(last.Text + " ") && last.Text.Length < 5 || l.Size / s is < .9 or > 1.11 || step < .8 * s || step > 1.75 * s) return false;
         if (p.Lines.Count > 1 && Math.Abs(step - p.Step) > .14 * p.Step) return false;
         if (last.Bold != l.Bold || last.Color != l.Color || l.U1 < last.U0 || l.U0 > last.U1) return false;
+        // "Fast. Most of them …": every item begins in bold
+        if (l.All[0].Ink.Face.Bold && p.Lines[0].All[0].Ink.Face.Bold && !last.All[^1].Ink.Face.Bold && last.Text[^1] is '.' or '!' or '?' or ':' or ';') return false;
         if (things.Any(t => t.H < 2 && t.B > l.V + s * .1 && t.B < last.V + s * .1 && t.L < last.U1 && t.R > last.U0 && t.W > (last.U1 - last.U0) * .9 && t.B < last.V - s * .3)) return false;
         bool two = p.Lines.Count == 1, left = two && !last.Item ? l.U0 - last.U0 is var d && d > -4 * s && d < 1.5 * s : Math.Abs(l.U0 - last.U0) < .6 * s;
         bool center = Math.Abs(l.U0 + l.U1 - last.U0 - last.U1) < s, rights = Math.Abs(l.U1 - last.U1) < .6 * s;
@@ -302,7 +345,7 @@ sealed class PdfText : Translatable
             }
             var home = page;
             foreach (var t in things)
-                if (t.Contains(b, .1 * s)) { if (t.W * t.H < home.W * home.H) home = t; } else Stop(t);
+                if (t.Contains(b, .1 * s)) { if (t.W * t.H < home.W * home.H) home = t; } else Stop(t with { T = t.T + .2 * s });
             for (int k = 0; k < boxes.Count; k++) if (k != i) Stop(boxes[k]);
             if (home != page) { right = Math.Min(right, home.R - Math.Min(.4 * s, 5)); down = Math.Max(down, home.B + .15 * s); start = Math.Max(start, home.L + 2); }
             // below may also be free only as far as it isn't beside something once it is wider
@@ -311,19 +354,28 @@ sealed class PdfText : Translatable
             {
                 var (h0, h1) = home != page ? (home.L, home.R) : (page.L, page.R);
                 double a = b.L - h0, z = h1 - b.R;
-                p.Align = a > 1.5 * s && Math.Abs(a - z) < Math.Max(3, .02 * (h1 - h0)) ? Align.Center : home == page && b.R > boxes.Max(x => x.R) - 1 && b.L > page.L + page.W * .55 ? Align.Right : Align.Left;
+                p.Align = !p.Lines[0].Item && (home != page || start <= h0) && a > 1.5 * s && Math.Abs(a - z) < Math.Max(3, .02 * (h1 - h0)) ? Align.Center : home == page && b.R > boxes.Max(x => x.R) - 1 && b.L > page.L + page.W * .55 ? Align.Right : Align.Left;
             }
         }
     }
 
-    static string Text(Para p) => string.Concat(Pieces(p).Select(x => x.Text)).Trim();
+    static string Text(Para p) => Said(Pieces(p));
+    static string Said(IEnumerable<Piece> pieces) => string.Concat(pieces.Select(x => x.Atom as string ?? x.Text)).Trim();
 
     static List<Piece> Pieces(Para p)
     {
         var r = new List<Piece>();
         Ink? ink = null;
         var sb = new StringBuilder();
-        void Close() { if (ink is { } k && sb.Length > 0) r.Add(new(sb.ToString(), Dress(k))); sb.Clear(); }
+        // typewriter letters in other text are code: file names, commands, keys
+        bool code = p.Glyphs.Count(g => g.Ink.Face.Family == 2) * 2 < p.Glyphs.Count();
+        void Close()
+        {
+            if (ink is { } k && sb.Length > 0)
+                if (code && k.Face.Family == 2) { var s = sb.ToString(); r.Add(new("", Dress(k), s.Trim(), s.Trim())); if (s.EndsWith(' ')) r.Add(new(" ", Dress(k with { Face = default }))); }
+                else r.Add(new(sb.ToString(), Dress(k)));
+            sb.Clear();
+        }
         for (int i = 0; i < p.Lines.Count; i++)
         {
             bool first = i > 0;
@@ -366,7 +418,7 @@ sealed class PdfText : Translatable
             var all = page.Paras.Where(p => p.New != null).ToList();
             if (all.Count == 0) continue;
             bool out_ = false;
-            try { out_ = new Eraser(doc, kill, page.Letters, page.Advance).Clean(sheet); }
+            try { out_ = new Eraser(doc, kill, page.Letters, page.Advance, [.. all.SelectMany(p => p.Rules)]).Clean(sheet); }
             catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException)) { Log.Error("translate: page content", ex); }
             var hide = out_ ? all.Where(p => p.Hidden).ToList() : all;
             Picture? pic = null;
@@ -459,7 +511,7 @@ sealed class PdfText : Translatable
         foreach (var p in pieces)
         {
             var ink = p.Look.Data is Ink k ? k : default;
-            foreach (Match m in Regex.Matches(p.Text, @"\s+|[\u2E80-\uABFF\uF900-\uFAFF\uFF00-\uFFEF][、。，．）」』！？：；ー]*|[^\s\u2E80-\uABFF\uF900-\uFAFF\uFF00-\uFFEF]+"))
+            foreach (Match m in Regex.Matches(p.Atom as string ?? p.Text, @"\s+|[\u2E80-\uABFF\uF900-\uFAFF\uFF00-\uFFEF][、。，．）」』！？：；ー]*|[^\s\u2E80-\uABFF\uF900-\uFAFF\uFF00-\uFFEF]+"))
             {
                 if (char.IsWhiteSpace(m.Value[0])) { space = true; word = null; continue; }
                 var family = Families.GetOrAdd((m.Value, ink.Face), x => PdfInk.Family(x.Item1, x.Item2));
@@ -552,6 +604,7 @@ sealed class PdfText : Translatable
             {
                 double z = size * run.Ink.Scale, y = v + run.Ink.Rise * size;
                 Turned(g, page, p.Angle, from, y, () => g.DrawString(s.ToString(), PdfInk.Styles(run.Family, z), Brush(ink ?? run.Ink.Color), 0, 0));
+                if (run.Ink.Rule > 0) Turned(g, page, p.Angle, from, y + (run.Ink.Rule == 1 ? -.13 : .25) * z, () => g.DrawRectangle(Brush(ink ?? run.Ink.Color), 0, 0, end - from + (extra > 0 && s[^1] == ' ' ? extra : 0), Math.Max(.4, z * .05)));
                 if (run.Ink.Link >= 0 && p.Angle == 0) places.Add((run.Ink.Link, new(from, y - z * .25, end, y + z * .85)));
             }
         }
@@ -574,15 +627,21 @@ sealed class PdfText : Translatable
         var free = Enumerable.Range(0, all.Elements.Count).Select(all.Elements.GetDictionary).Where(x => x != null && x.Elements.GetName("/Subtype") == "/Link").ToList();
         foreach (var group in places.GroupBy(p => p.Link))
         {
-            var was = page.Links[group.Key];
-            var annot = free.FirstOrDefault(x =>
+            PdfDictionary? Of(Rect was) => free.FirstOrDefault(x =>
             {
                 if (x!.Elements.GetArray("/Rect") is not { Elements.Count: 4 } q) return false;
                 var v = frame.ToView(q.Elements.GetReal(0), q.Elements.GetReal(1), q.Elements.GetReal(2), q.Elements.GetReal(3));
                 return Math.Abs(v.X * page.W - was.L) < 1.5 && Math.Abs(page.H - (v.Y + v.Height) * page.H - was.B) < 1.5 && Math.Abs(v.Width * page.W - was.W) < 1.5;
             });
+            var annot = Of(page.Links[group.Key]);
             if (annot == null) continue;
             free.Remove(annot);
+            for (int i = 0; i < page.Links.Count; i++)
+                if (i != group.Key && page.SameLink[i] == group.Key && Of(page.Links[i]) is { } second)
+                {
+                    free.Remove(second);
+                    for (int k = all.Elements.Count - 1; k >= 0; k--) if (ReferenceEquals(all.Elements.GetDictionary(k), second)) all.Elements.RemoveAt(k);
+                }
             var rows = group.GroupBy(x => Math.Round(x.Box.B)).Select(r => new Rect(r.Min(x => x.Box.L), r.Min(x => x.Box.B), r.Max(x => x.Box.R), r.Max(x => x.Box.T))).ToList();
             for (int i = 0; i < rows.Count; i++)
             {
@@ -608,8 +667,9 @@ sealed class PdfText : Translatable
     /// Goes through a page's operators the way the reader did, counting those that show text (also inside forms, which are copied
     /// when something in them goes), and takes out the ones asked for. What comes after on the same line stays in its place.
     /// </summary>
-    sealed class Eraser(PdfDocument doc, HashSet<int> kill, Dictionary<int, int> letters, Dictionary<int, double> advance)
+    sealed class Eraser(PdfDocument doc, HashSet<int> kill, Dictionary<int, int> letters, Dictionary<int, double> advance, List<Rect> rules)
     {
+        List<Rect> _rules = [];
         int _seq, _like, _unlike;
         readonly HashSet<PdfDictionary> _open = [];
 
@@ -622,7 +682,10 @@ sealed class PdfText : Translatable
                 ms.WriteByte((byte)'\n');
                 if (ms.Length > 256 << 20) return false;
             }
-            var now = Go(ms.ToArray(), page.Resources, 0);
+            // the rules in the page's own space
+            var (a, b, c, d, e, f) = PdfInk.FrameOf(page).Matrix;
+            _rules = [.. rules.Select(r => Box((a, b, c, d, e, f), [(r.L, r.B), (r.R, r.T)]))];
+            var now = Go(ms.ToArray(), page.Resources, 0, (1, 0, 0, 1, 0, 0));
             // the reader and this didn't see the same operators: nothing is changed, the text is covered instead
             if (_unlike * 10 > _like || letters.Count > 0 && letters.Keys.Max() > _seq) { Log.Info($"translate: {_like} operators agree, {_unlike} don't"); return false; }
             page.Contents.Elements.Clear();
@@ -634,8 +697,21 @@ sealed class PdfText : Translatable
 
         static int _name;
 
-        byte[] Go(byte[] b, PdfDictionary? res, int depth)
+        static Rect Box((double A, double B, double C, double D, double E, double F) m, IEnumerable<(double X, double Y)> points)
         {
+            var p = points.Select(q => (X: m.A * q.X + m.C * q.Y + m.E, Y: m.B * q.X + m.D * q.Y + m.F)).ToList();
+            return new(p.Min(q => q.X), p.Min(q => q.Y), p.Max(q => q.X), p.Max(q => q.Y));
+        }
+        bool IsRule(Rect r) => _rules.Any(k => Math.Abs(k.L - r.L) < .6 && Math.Abs(k.R - r.R) < .6 && Math.Abs(k.B - r.B) < .6 && Math.Abs(k.T - r.T) < .6);
+
+        byte[] Go(byte[] b, PdfDictionary? res, int depth, (double A, double B, double C, double D, double E, double F) ctm)
+        {
+            var kept = new Stack<(double, double, double, double, double, double)>();
+            var path = new List<List<(double X, double Y)>>();
+            int start = -1;
+            bool plain = true;
+            static (double A, double B, double C, double D, double E, double F) Times((double A, double B, double C, double D, double E, double F) m, (double A, double B, double C, double D, double E, double F) n) =>
+                (m.A * n.A + m.B * n.C, m.A * n.B + m.B * n.D, m.C * n.A + m.D * n.C, m.C * n.B + m.D * n.D, m.E * n.A + m.F * n.C + n.E, m.E * n.B + m.F * n.D + n.F);
             var o = new MemoryStream(b.Length);
             var args = new List<(int From, int To)>();
             int done = 0, at = 0;
@@ -652,8 +728,22 @@ sealed class PdfText : Translatable
                 while (at < b.Length && b[at] > 32 && b[at] is not ((byte)'(' or (byte)'<' or (byte)'[' or (byte)'/' or (byte)'%' or (byte)')' or (byte)'>' or (byte)']')) at++;
                 var op = Str(from, at);
                 int first = args.Count > 0 ? args[0].From : from;
+                double Num(int i) => args.Count >= i && double.TryParse(Str(args[^i].From, args[^i].To), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
                 switch (op)
                 {
+                    case "q": if (kept.Count < 10_000) kept.Push(ctm); break;
+                    case "Q": if (kept.Count > 0) ctm = kept.Pop(); break;
+                    case "cm": ctm = Times((Num(6), Num(5), Num(4), Num(3), Num(2), Num(1)), ctm); break;
+                    case "re": if (start < 0) start = first; path.Add([(Num(4), Num(3)), (Num(4) + Num(2), Num(3) + Num(1))]); break;
+                    case "m": if (start < 0) start = first; path.Add([(Num(2), Num(1))]); break;
+                    case "l": if (path.Count > 0) path[^1].Add((Num(2), Num(1))); break;
+                    case "c" or "v" or "y" or "W" or "W*": plain = false; break;
+                    case "n" or "f" or "F" or "f*" or "S" or "s" or "B" or "B*" or "b" or "b*":
+                        if (op != "n" && plain && _rules.Count > 0 && path.Count is > 0 and < 500 && path.All(p => IsRule(Box(ctm, p)))) { o.Write(b, done, start - done); Put("n"); done = at; }
+                        path.Clear();
+                        start = -1;
+                        plain = true;
+                        break;
                     case "true" or "false" or "null": args.Add((from, at)); continue;
                     case "BI": Inline(b, ref at); break;
                     case "Tj" or "TJ" or "'" or "\"":
@@ -671,7 +761,8 @@ sealed class PdfText : Translatable
                         var name = Str(args[^1].From, args[^1].To);
                         if (res?.Elements.GetDictionary("/XObject") is not { } known || known.Elements.GetDictionary(name) is not { } x || x.Elements.GetName("/Subtype") != "/Form" || !_open.Add(x)) break;
                         int before = _seq;
-                        var now = Go(x.Stream?.UnfilteredValue ?? [], x.Elements.GetDictionary("/Resources") ?? res, depth + 1);
+                        var now = Go(x.Stream?.UnfilteredValue ?? [], x.Elements.GetDictionary("/Resources") ?? res, depth + 1, x.Elements.GetArray("/Matrix") is { Elements.Count: 6 } t
+                            ? Times((t.Elements.GetReal(0), t.Elements.GetReal(1), t.Elements.GetReal(2), t.Elements.GetReal(3), t.Elements.GetReal(4), t.Elements.GetReal(5)), ctm) : ctm);
                         _open.Remove(x);
                         if (!Enumerable.Range(before + 1, _seq - before).Any(kill.Contains)) break;
                         var copy = new PdfDictionary(doc);

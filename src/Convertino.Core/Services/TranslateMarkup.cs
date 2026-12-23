@@ -144,7 +144,7 @@ sealed class Markup
             {
                 int end = Whole(t) ? t.Match : i;
                 var all = end == i ? t : new Token(string.Concat(_tokens[i..(end + 1)].Select(x => x.Raw)), t.Name, 'x');
-                if (InsideLine(t)) pieces.Add(new("", look, all)); else { Close(); _out.Add(all); }
+                if (InsideLine(t)) pieces.Add(new("", look, all, t.Name is "svg" or "math" or "object" or "canvas" ? null : WebUtility.HtmlDecode(Regex.Replace(all.Raw, "<[^>]*>", "")).Trim())); else { Close(); _out.Add(all); }
                 i = end;
                 continue;
             }
@@ -371,7 +371,7 @@ sealed class MarkdownText : Translatable
                         if (!Walk((ContainerInline)i, path, s, e)) return false;
                         path.RemoveAt(path.Count - 1);
                         break;
-                    default: pieces.Add(new("", look, _s[s..e])); break;
+                    default: pieces.Add(new("", look, _s[s..e], (i as CodeInline)?.Content)); break;
                 }
             }
             return true;

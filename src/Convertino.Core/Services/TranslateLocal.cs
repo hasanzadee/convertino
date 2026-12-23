@@ -125,7 +125,8 @@ public sealed class LocalTranslator : ITranslator
     {
         var r = new Marian.Result[texts.Count];
         // alike in length together, long ones first so none is left running alone at the end
-        var groups = Enumerable.Range(0, texts.Count).OrderByDescending(i => texts[i].Length).Chunk(8);
+        for (int i = 0; i < r.Length; i++) if (!texts[i].Any(char.IsLetter)) r[i] = new(texts[i], [new(0, texts[i].Length, 0, texts[i].Length)]);
+        var groups = Enumerable.Range(0, texts.Count).Where(i => r[i] == null).OrderByDescending(i => texts[i].Length).Chunk(8);
         try
         {
             Parallel.ForEach(groups, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount * 3 / 4, 1, 16), CancellationToken = ct }, g =>
@@ -165,10 +166,19 @@ public sealed class LocalTranslator : ITranslator
         return t;
     }
 
+    static readonly Regex Sign = new(@"(?:[\uD83C-\uD83E][\uDC00-\uDFFF]|[\p{So}\uFE0F\u200D-[°©®™№]])+", RegexOptions.CultureInvariant);
+
     static void Cut(Text t, Marian m)
     {
         int at = 0;
-        foreach (var s in Services.Sentences.Of(t.Plain)) { Add(at, s); at += s.Length; }
+        foreach (var s in Services.Sentences.Of(t.Plain))
+        {
+            // "JSON ⇄ YAML": the models don't know such signs and make up words for them
+            int from = 0;
+            foreach (Match x in Sign.Matches(s)) { Add(at + from, s[from..x.Index]); Add(at + x.Index, x.Value); from = x.Index + x.Length; }
+            Add(at + from, s[from..]);
+            at += s.Length;
+        }
 
         void Add(int from, string s)
         {
@@ -246,6 +256,16 @@ public sealed class LocalTranslator : ITranslator
                     if (u[i].Id == 0 && u[i].Word && (near < 0 || Math.Abs(u[i].Source - (from + to) / 2.0) < Math.Abs(u[near].Source - (from + to) / 2.0))) near = i;
                 if (near >= 0) u[near].Id = id;
             }
+        // what was one place stays one: "See" and "for more" may both seem to come from the link between them
+        foreach (var (id, _, _) in t.Spans)
+        {
+            var runs = new List<(int From, int To, int Size)>();
+            for (int i = 0; i < u.Length; i++)
+                if (u[i].Id == id) { int k = i; while (k + 1 < u.Length && u[k + 1].Id == id) k++; runs.Add((i, k, u[k].End - u[i].At)); i = k; }
+            if (runs.Count < 2) continue;
+            int most = runs.Max(x => x.Size);
+            foreach (var x in runs.Where(x => x.Size * 5 < most * 2)) for (int i = x.From; i <= x.To; i++) u[i].Id = 0;
+        }
         var tags = new List<(int At, int Order, string Tag)>();
         for (int i = 0; i < u.Length;)
         {

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -44,7 +45,8 @@ public sealed record Look(string Key, IReadOnlyList<Wrap> Path, object? Data = n
 }
 
 /// <summary>Text in one look, or something that isn't text and only has a place in it (a picture, a footnote mark, a line break).</summary>
-public readonly record struct Piece(string Text, Look Look, object? Atom = null);
+/// <param name="Show">What an atom says, for code and names that aren't translated: the engine sees the words, and what it makes of them is dropped.</param>
+public readonly record struct Piece(string Text, Look Look, object? Atom = null, string? Show = null);
 
 /// <summary>A paragraph, cell or subtitle: what is translated as one. <paramref name="put"/> always gets it back, translated or as it was.</summary>
 public sealed class Segment(List<Piece> pieces, Action<IReadOnlyList<Piece>> put)
@@ -239,16 +241,25 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
 
     static bool SamePath(Look a, Look b) => a.Path.Count == b.Path.Count && a.Path.Zip(b.Path).All(p => ReferenceEquals(p.First.Source, p.Second.Source));
 
+    /// <summary>How much of a text's start (or end) is spaces and emoji.</summary>
+    static int Edge(string s, bool end)
+    {
+        bool Bare(int i) => char.IsWhiteSpace(s[i]) || s[i] is '\uFE0F' or '\u200D' || char.IsSurrogate(s[i]) && CharUnicodeInfo.GetUnicodeCategory(s, char.IsLowSurrogate(s[i]) && i > 0 ? i - 1 : i) is UnicodeCategory.OtherSymbol or UnicodeCategory.ModifierSymbol;
+        int n = 0;
+        while (n < s.Length && Bare(end ? s.Length - 1 - n : n)) n++;
+        return n;
+    }
+
     /// <summary>Spaces and pictures at either end are none of the engine's business.</summary>
     static (List<Piece> Head, List<Piece> Core, List<Piece> Tail) Trim(List<Piece> p)
     {
         List<Piece> head = [], tail = [];
-        while (p.Count > 0 && (p[0].Atom != null || string.IsNullOrWhiteSpace(p[0].Text))) { head.Add(p[0]); p.RemoveAt(0); }
-        while (p.Count > 0 && (p[^1].Atom != null || string.IsNullOrWhiteSpace(p[^1].Text))) { tail.Insert(0, p[^1]); p.RemoveAt(p.Count - 1); }
+        while (p.Count > 0 && (p[0].Atom != null || Edge(p[0].Text, false) == p[0].Text.Length)) { head.Add(p[0]); p.RemoveAt(0); }
+        while (p.Count > 0 && (p[^1].Atom != null || Edge(p[^1].Text, true) == p[^1].Text.Length)) { tail.Insert(0, p[^1]); p.RemoveAt(p.Count - 1); }
         if (p.Count == 0) return (head, p, tail);
-        var a = p[0].Text.TrimStart();
+        var a = p[0].Text[Edge(p[0].Text, false)..];
         if (a.Length < p[0].Text.Length) { head.Add(p[0] with { Text = p[0].Text[..^a.Length] }); p[0] = p[0] with { Text = a }; }
-        var z = p[^1].Text.TrimEnd();
+        var z = p[^1].Text[..^Edge(p[^1].Text, true)];
         if (z.Length < p[^1].Text.Length) { tail.Insert(0, p[^1] with { Text = p[^1].Text[z.Length..] }); p[^1] = p[^1] with { Text = z }; }
         return (head, p, tail);
     }
@@ -300,15 +311,16 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
         var sb = new StringBuilder();
         foreach (var x in p.Pieces)
         {
-            if (x.Atom != null) { int n = p.Looks.Count; p.Looks.Add(Look.None); p.Atoms[n + 1] = x; sb.Append(engine.Tags switch { TagStyle.Html => $"<img id=\"g{n + 1}\">", TagStyle.Xml => $"<x{n + 1}/>", _ => $"<{n + 1}/>" }); continue; }
+            if (x.Atom != null) { int n = p.Looks.Count; p.Looks.Add(Look.None); p.Atoms[n + 1] = x; sb.Append(x.Show is { Length: > 0 and < 100 } show ? Tagged(n + 1, Escape(show)) : engine.Tags switch { TagStyle.Html => $"<img id=\"g{n + 1}\">", TagStyle.Xml => $"<x{n + 1}/>", _ => $"<{n + 1}/>" }); continue; }
             // several bits in the same other look each get a number of their own, so they can change places
             if (x.Look.Key == p.Base.Key && SamePath(x.Look, p.Base)) { sb.Append(Escape(x.Text)); continue; }
             var (a, body, z) = (x.Text[..(x.Text.Length - x.Text.TrimStart().Length)], x.Text.Trim(), x.Text[x.Text.TrimEnd().Length..]);
             p.Looks.Add(x.Look);
             int id = p.Looks.Count;
-            sb.Append(a).Append(engine.Tags switch { TagStyle.Html => $"<span id=\"g{id}\">{Escape(body)}</span>", TagStyle.Xml => $"<g{id}>{Escape(body)}</g{id}>", _ => $"<{id}>{body}</{id}>" }).Append(z);
+            sb.Append(a).Append(Tagged(id, Escape(body))).Append(z);
         }
         p.Markup = sb.ToString();
+        string Tagged(int id, string body) => engine.Tags switch { TagStyle.Html => $"<span id=\"g{id}\">{body}</span>", TagStyle.Xml => $"<g{id}>{body}</g{id}>", _ => $"<{id}>{body}</{id}>" };
     }
 
     Regex TagRx() => engine.Tags switch { TagStyle.Html => HtmlTag, TagStyle.Xml => XmlTag, _ => PlainTag };
@@ -327,7 +339,7 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
         void Text(string s)
         {
             s = Clean(s);
-            if (s.Length == 0) return;
+            if (s.Length == 0 || open.Any(atoms.ContainsKey)) return;
             var look = open.Count > 0 ? p.Looks[open[^1] - 1] : p.Base;
             if (open.Count > 0) used.Add(open[^1]);
             r.Add(new(s, look));
@@ -338,7 +350,7 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
             at = m.Index + m.Length;
             int n = m.Groups["n"].Success ? int.Parse(m.Groups["n"].Value) : 0;
             bool close = m.Groups["c"].Length > 0;
-            if (atoms.TryGetValue(n, out var atom)) { if (!close && used.Add(n)) r.Add(atom); continue; }
+            if (!close && atoms.TryGetValue(n, out var atom)) { if (used.Add(n)) r.Add(atom); if (atom.Show is { Length: > 0 and < 100 } && m.Groups["e"].Length == 0) open.Add(n); continue; }
             if (close)
             {
                 // HTML's closing tags have no number: the innermost one
