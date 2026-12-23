@@ -281,6 +281,13 @@ try: p.wait(15)
 except subprocess.TimeoutExpired: p.kill(); raise SystemExit('FAIL: it does not stop')
 check(f'stopped ({p.returncode})', p.returncode != 0); check('  and left no file', glob.glob('long*') == ['long.txt'], glob.glob('long*'))
 mode['how'] = 'ok'
+# kinds it can't write back itself: the ring still opens, and they translate into another format
+open('sales.csv', 'w', encoding='utf-8').write('name,sum\nGood morning,1\nBlue house,2\n')
+for f in ('sales.csv', 'note.txt', 'book.epub'):
+    p = subprocess.run([BIN, 'actions', f], capture_output=True, timeout=60)
+    check(f'actions for {f}', p.returncode == 0 and b'to-' in p.stdout, (p.stdout + p.stderr)[:300])
+code, said = tr('sales.csv', '--as', 'xlsx', '--agree')
+check('csv into a translated xlsx', any(ru('Good morning') in zipfile.ZipFile(f).read(n).decode('utf-8', 'replace') for f in glob.glob('sales*.xlsx') for n in zipfile.ZipFile(f).namelist()), said)
 check('originals untouched', read('note.txt').startswith('Good morning') and zipfile.ZipFile('book.epub').read('O/a b.xhtml').decode() == X)
 
 if os.environ.get('CONVERTINO_TRANSLATE_LOCAL'):

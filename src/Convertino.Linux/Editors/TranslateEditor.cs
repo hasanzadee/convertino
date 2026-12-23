@@ -102,7 +102,7 @@ sealed class TranslateEditor : ChoiceEditor
     Control One(string? code, string name, string tip, bool on)
     {
         var c = Kit.Chip(name, "language", on, () => { _form.Pick(code); Show(); });
-        c.MinWidth = 150;
+        c.MinWidth = 176;
         if (tip.Length > 0) ToolTip.SetTip(c, tip);
         return Spaced(c);
     }

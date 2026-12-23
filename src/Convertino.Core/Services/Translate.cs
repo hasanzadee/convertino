@@ -21,19 +21,23 @@ public static class Translate
     public static IReadOnlyList<string> Formats(IReadOnlyList<string> files)
     {
         IEnumerable<string> r = Wanted;
-        foreach (var f in files.Take(20))
-        {
-            var ext = Kinds.Ext(f);
-            var can = Catalog.Builtin([f]).Where(a => a.Id.StartsWith("to-", StringComparison.Ordinal) && !a.Interactive).Select(a => a.Id[3..]).ToHashSet();
-            if (ext is "xlsx" or "csv" or "tsv" or "ods") can.IntersectWith(["pdf", "html", "xlsx"]);
-            // of a PDF only the text and the tables come out; the rest is made from a document
-            r = r.Where(x => x != ext && can.Contains(x) && (ext != "pdf" || x is "docx" or "txt" or "xlsx"));
-        }
+        foreach (var f in files.Take(20)) r = [.. Of(Kinds.Ext(f), Catalog.Builtin([f]).Where(a => !a.Interactive), r)];
         return [.. r];
     }
 
-    public static bool Fits(IReadOnlyList<string> files) => files.Count > 0 && files.All(f => File.Exists(f) && Kinds.Of(f) is Kind.Word or Kind.Excel or Kind.Slides or Kind.Text or Kind.Markdown or Kind.Web or Kind.Book or Kind.Pdf or Kind.Subtitles && Kinds.Ext(f) is not ("log" or "mht" or "mhtml"))
-        && (files.All(Translatable.Handles) || Formats(files).Count > 0);
+    static IEnumerable<string> Of(string ext, IEnumerable<PetalAction> petals, IEnumerable<string> wanted)
+    {
+        var can = petals.Where(a => a.Id.StartsWith("to-", StringComparison.Ordinal)).Select(a => a.Id[3..]).ToHashSet();
+        if (ext is "xlsx" or "csv" or "tsv" or "ods") can.IntersectWith(["pdf", "html", "xlsx"]);
+        // of a PDF only the text and the tables come out; the rest is made from a document
+        return wanted.Where(x => x != ext && can.Contains(x) && (ext != "pdf" || x is "docx" or "txt" or "xlsx"));
+    }
+
+    /// <summary>Whether these files get the petal. The catalog asks while it is being put together, so it hands over the conversions it has.</summary>
+    public static bool Fits(IReadOnlyList<string> files, IReadOnlyList<PetalAction> petals) => files.Count > 0 && files.All(f => File.Exists(f) && Kinds.Of(f) is Kind.Word or Kind.Excel or Kind.Slides or Kind.Text or Kind.Markdown or Kind.Web or Kind.Book or Kind.Pdf or Kind.Subtitles && Kinds.Ext(f) is not ("log" or "mht" or "mhtml"))
+        && (files.All(Translatable.Handles) || files.Select(Kinds.Ext).Distinct().All(e => Of(e, petals, Wanted).Any()));
+
+    public static bool Fits(string file) => Fits([file], [.. Catalog.Builtin([file])]);
 
     /// <summary>The language this computer speaks, or English for someone who reads English files in English.</summary>
     public static string DefaultTo => Settings.Current.Translate.To is { Length: > 0 } t ? t : Languages.Norm(L.Code) is { } c && c != "en" ? c : Languages.Norm(System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName) is { } s && s != "en" && s != "iv" ? s : "en";

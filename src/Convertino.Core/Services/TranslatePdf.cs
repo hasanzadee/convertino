@@ -110,7 +110,7 @@ sealed class PdfText : Translatable
 
     PageOf Read(Pig.Content.Page page, ref int garbled)
     {
-        double unit = page.Dictionary.TryGet(Pig.Tokens.NameToken.Create("UserUnit"), out Pig.Tokens.NumericToken? n) && n.Double > 0 ? 1 / n.Double : 1;
+        double unit = page.Dictionary.TryGet(Pig.Tokens.NameToken.Create("UserUnit"), out Pig.Tokens.NumericToken n) && n.Double > 0 ? 1 / n.Double : 1;
         var r = new PageOf { W = page.Width * unit, H = page.Height * unit };
         static Rect Of(Pig.Core.PdfRectangle b, double k)
         {
@@ -139,7 +139,7 @@ sealed class PdfText : Translatable
             if (angle == -180) angle = 180;
             double t = angle * Math.PI / 180, cos = Math.Cos(t), sin = Math.Sin(t);
             double u = (a.X * cos + a.Y * sin) * unit, v = (a.Y * cos - a.X * sin) * unit, size = Math.Abs(l.PointSize) * unit;
-            if (size < .5) size = l.GlyphRectangle.Height * unit * 1.3;
+            if (size < .5) size = l.BoundingBox.Height * unit * 1.3;
             if (size < 1 || size > 2000) continue;
             if (l.FontSize != 0) r.Advance[l.TextSequence] = Math.Max(r.Advance.GetValueOrDefault(l.TextSequence), 0) + len / size * unit * 1000;
             var s = l.Value ?? "";

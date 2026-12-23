@@ -101,7 +101,7 @@ sealed class TranslateEditor : ChoiceEditor
     UIElement One(string? code, string name, string tip, bool on)
     {
         var c = UiKit.Chip(name, "language", on, () => { _form.Pick(code); Show(); });
-        c.MinWidth = 150;
+        c.MinWidth = 176;
         if (tip.Length > 0) c.ToolTip = tip;
         return Spaced(c);
     }

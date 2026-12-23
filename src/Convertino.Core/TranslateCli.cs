@@ -73,7 +73,7 @@ static class TranslateCli
         string? source = null;
         if (from != null && from != "auto" && (source = Languages.Find(from)) == null) { o.WriteLine($"not a language: {from} - see: convertino translate --languages"); return 2; }
         if (Cli.Files(paths, o) is not { } files) return 2;
-        if (files.FirstOrDefault(f => !Translate.Fits([f])) is { } odd) { o.WriteLine($"{Path.GetFileName(odd)} can't be translated: documents, pages, books, PDFs, text and subtitles can"); return 2; }
+        if (files.FirstOrDefault(f => !Translate.Fits(f)) is { } odd) { o.WriteLine($"{Path.GetFileName(odd)} can't be translated: documents, pages, books, PDFs, text and subtitles can"); return 2; }
         if (form is { Length: > 0 } && files.FirstOrDefault(f => Kinds.Ext(f) != form && !Translate.Formats([f]).Contains(form)) is { } no)
         {
             o.WriteLine($"{Path.GetFileName(no)} can't be translated into .{form} here. Try: {string.Join(", ", Translate.Formats([no]))}");

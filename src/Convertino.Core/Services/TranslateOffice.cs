@@ -477,7 +477,18 @@ sealed class SheetsText : ZipText
                     else if (Is(e, "calculatedColumnFormula", "totalsRowFormula")) Formula(e.Value);
 
         if (Names("^xl/sharedStrings\\.xml$").FirstOrDefault() is { } shared && Part(shared) is { } all) foreach (var si in all.K("si").ToList()) Cell(si);
-        foreach (var n in inline) foreach (var s in Part(n)!.Descendants().Where(e => e.Name.LocalName == "is").ToList()) Cell(s);
+        foreach (var n in inline)
+        {
+            // t="str" without a formula is typed text too, the way some programs write it: made an inline string, which it is
+            foreach (var c in Part(n)!.Descendants().Where(e => Is(e, "c") && e.A("t") == "str" && e.One("f") == null).ToList())
+                if (c.One("v") is { } v)
+                {
+                    var ns = c.Name.Namespace;
+                    c.SetAttributeValue("t", "inlineStr");
+                    v.ReplaceWith(new XElement(ns + "is", new XElement(ns + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), v.Value)));
+                }
+            foreach (var s in Part(n)!.Descendants().Where(e => e.Name.LocalName == "is").ToList()) Cell(s);
+        }
         foreach (var n in Names(@"^xl/comments[^/]*\.xml$|^xl/comments/[^/]+\.xml$").ToList()) if (Part(n) is { } x) foreach (var t in x.Descendants().Where(e => Is(e, "text")).ToList()) Cell(t);
         foreach (var n in Names(@"^xl/threadedComments/[^/]+\.xml$").ToList()) if (Part(n) is { } x) foreach (var t in x.Descendants().Where(e => Is(e, "text")).ToList()) Segments.Add(Segment.Plain(t.Value, v => t.Value = v));
         foreach (var n in Names(@"^xl/drawings/[^/]+\.xml$").ToList()) if (Part(n) is { } x) Drawing(x);
@@ -495,14 +506,16 @@ sealed class SheetsText : ZipText
     bool Scan(string name)
     {
         using var r = XmlReader.Create(new MemoryStream(Docs.Entry(Zip, name)!), new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null });
-        bool own = false, inside = false;
+        bool own = false, inside = false, typed = false;
         while (r.Read())
         {
             if (r.Depth > 220) throw new IOException(L.En("The document is nested too deeply"));
             if (r.NodeType == XmlNodeType.Element)
             {
                 inside = r.LocalName is "f" or "formula" or "formula1" or "formula2" && !r.IsEmptyElement;
-                if (r.LocalName == "is") own = true;
+                if (r.LocalName == "c") typed = r.GetAttribute("t") == "str";
+                else if (r.LocalName == "f") typed = false;
+                if (r.LocalName == "is" || typed && r.LocalName == "v") own = true;
                 else if (r.LocalName is "filter" or "customFilter" && r.GetAttribute("val") is { } v) _fixed.Add(v.Trim('*'));
             }
             else if (r.NodeType == XmlNodeType.EndElement) inside = false;
