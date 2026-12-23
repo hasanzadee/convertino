@@ -480,8 +480,10 @@ sealed class SheetsText : ZipText
         foreach (var n in inline)
         {
             // t="str" without a formula is typed text too, the way some programs write it: made an inline string, which it is
+            // (not where an array formula puts its answers: only its first cell carries the formula)
+            var spills = Part(n)!.Descendants().Where(e => Is(e, "f") && e.A("ref").Length > 0 && e.A("t") is "array" or "dataTable").Select(e => Area(e.A("ref"))).Distinct().ToList();
             foreach (var c in Part(n)!.Descendants().Where(e => Is(e, "c") && e.A("t") == "str" && e.One("f") == null).ToList())
-                if (c.One("v") is { } v)
+                if (spills.Count <= 2000 && c.One("v") is { } v && Area(c.A("r")) is var at && !spills.Any(s => at.Left >= s.Left && at.Left <= s.Right && at.Top >= s.Top && at.Top <= s.Bottom))
                 {
                     var ns = c.Name.Namespace;
                     c.SetAttributeValue("t", "inlineStr");
@@ -500,6 +502,16 @@ sealed class SheetsText : ZipText
     {
         foreach (Match m in Regex.Matches(f, "\"((?:[^\"]|\"\")*)\"")) foreach (var s in m.Groups[1].Value.Replace("\"\"", "\"").Split(',').Append(m.Groups[1].Value)) _fixed.Add(s.Trim().TrimStart('=', '<', '>').Trim('*'));
         foreach (Match m in Regex.Matches(f, @"\[@?([^\[\]#]+)\]")) _fixed.Add(m.Groups[1].Value.TrimStart('@').Replace("'", ""));
+    }
+
+    /// <summary>"B2:C10" in numbers; a reference that can't be read covers everything, so nothing in it is touched.</summary>
+    static (int Left, int Top, int Right, int Bottom) Area(string r)
+    {
+        var m = Regex.Match(r, @"^\$?([A-Z]{1,3})\$?(\d{1,7})(?::\$?([A-Z]{1,3})\$?(\d{1,7}))?$");
+        if (!m.Success) return (0, 0, int.MaxValue, int.MaxValue);
+        static int Column(string s) => s.Aggregate(0, (a, c) => a * 26 + c - 'A' + 1);
+        int x = Column(m.Groups[1].Value), y = int.Parse(m.Groups[2].Value);
+        return m.Groups[3].Success ? (x, y, Column(m.Groups[3].Value), int.Parse(m.Groups[4].Value)) : (x, y, x, y);
     }
 
     /// <summary>Formulas and filters of a sheet, read as a stream: sheets get big. True when it has texts of its own.</summary>
