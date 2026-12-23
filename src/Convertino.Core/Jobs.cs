@@ -16,7 +16,7 @@ public static class Jobs
 
         void EnsureView()
         {
-            if (view != null || action.Interactive && !fetching) return;
+            if (view != null || action.Interactive && !fetching && !finished) return; // an editor is its own window; what came out of it gets a card
             view = ui.Show(action, files, where);
             view.OnCancel = () => cts.Cancel();
             view.Progress(lastProgress);
@@ -72,7 +72,7 @@ public static class Jobs
             view?.Dismiss();
             return;
         }
-        if (job.Silent && error == null && job.Outputs.Count == 0) { view?.Dismiss(); return; }
+        if (error == null && job.Outputs.Count == 0 && (job.Silent || action.Interactive && !job.Failed && job.Summary == null && job.Title == null)) { view?.Dismiss(); return; }
 
         if (job.Outputs.Count > 0) Settings.Current.AddRecent(job.Outputs[0], action.EnglishVerb);
         if (error == null) _ = Task.Run(() => Stats.Record(job));
