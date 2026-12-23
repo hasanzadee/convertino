@@ -113,11 +113,13 @@ missing=()
 for t in ffmpeg:ffmpeg pdftoppm:poppler-utils tesseract:tesseract-ocr soffice:libreoffice; do
   command -v "${t%%:*}" >/dev/null || missing+=("${t##*:}")
 done
+# speech to text runs on OpenMP
+{ ldconfig -p 2>/dev/null || /sbin/ldconfig -p 2>/dev/null || echo libgomp.so.1; } | grep -q "libgomp\.so\.1" || missing+=(libgomp1)
 if [ ${#missing[@]} -gt 0 ]; then
   say "Optional extras not found: ${missing[*]}"
   echo "   Debian/Ubuntu: sudo apt install ${missing[*]}"
-  fedora="${missing[*]}"; fedora="${fedora/tesseract-ocr/tesseract}"
-  arch="${missing[*]}"; arch="${arch/poppler-utils/poppler}"; arch="${arch/tesseract-ocr/tesseract tesseract-data-eng}"; arch="${arch/libreoffice/libreoffice-fresh}"
+  fedora="${missing[*]}"; fedora="${fedora/tesseract-ocr/tesseract}"; fedora="${fedora/libgomp1/libgomp}"
+  arch="${missing[*]}"; arch="${arch/poppler-utils/poppler}"; arch="${arch/tesseract-ocr/tesseract tesseract-data-eng}"; arch="${arch/libreoffice/libreoffice-fresh}"; arch="${arch/libgomp1/gcc-libs}"
   echo "   Fedora:        sudo dnf install $fedora"
   echo "   Arch:          sudo pacman -S $arch"
 fi

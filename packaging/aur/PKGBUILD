@@ -22,7 +22,7 @@ package() {
   cd "$srcdir/convertino"
   install -d "$pkgdir/opt" "$pkgdir/usr/bin"
   cp -r app "$pkgdir/opt/convertino"
-  chmod 755 "$pkgdir/opt/convertino/convertino"
+  chmod -R a+rX "$pkgdir/opt/convertino"
   ln -s /opt/convertino/convertino "$pkgdir/usr/bin/convertino"
   install -Dm644 convertino.desktop "$pkgdir/usr/share/applications/convertino.desktop"
   for i in icons/convertino-*.png; do
