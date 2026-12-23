@@ -12,6 +12,7 @@ static class DevHandy
         int failed = 0;
         void Check(string what, bool ok) { Console.WriteLine($"{(ok ? "ok  " : "FAIL")} {what}"); if (!ok) failed++; }
         string Shot(string name) => Path.Combine(dir, name + ".png");
+        if (Directory.Exists(Path.Combine(dir, "files"))) Directory.Delete(Path.Combine(dir, "files"), true); // our own, from the last run
         var src = Directory.CreateDirectory(Path.Combine(dir, "files")).FullName;
         List<string> files = [];
         foreach (var n in new[] { "IMG_2041.JPG", "IMG_2042.JPG", "IMG_2043.JPG", "Отпуск – лист дел.txt", "invoice (final) final.pdf" })

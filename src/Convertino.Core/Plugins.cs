@@ -272,8 +272,9 @@ public static partial class Plugins
             else if (File.Exists(source) && Kinds.Ext(source) == "zip") Unpack(source, dir);
             else throw new ArgumentException(L.En("A plugin is a .zip file or a folder with a plugin.json"));
 
+            var hash = HashOf(dir); // before reading it, so what's shown can't be older than what's agreed to
             var m = Read(dir);
-            var staged = new Staged { Manifest = m, Dir = dir, Hash = HashOf(dir) };
+            var staged = new Staged { Manifest = m, Dir = dir, Hash = hash };
             MarkRunnable(m, dir);
             try { if (Directory.Exists(Path.Combine(Folder, m.Id))) staged.Replaces = Read(Path.Combine(Folder, m.Id)).Version; } catch (ArgumentException) { staged.Replaces = "?"; }
             return staged;
@@ -394,7 +395,8 @@ public static partial class Plugins
     {
         if (All().All(p => p.Id != id)) throw new ArgumentException(L.En("There's no plugin called {0}", id));
         var dir = Path.Combine(Folder, id);
-        return new Staged { Manifest = Read(dir), Dir = dir, Hash = HashOf(dir), InPlace = true, Replaces = null };
+        var hash = HashOf(dir); // before reading it, see Stage
+        return new Staged { Manifest = Read(dir), Dir = dir, Hash = hash, InPlace = true, Replaces = null };
     }
 
     public static bool Remove(string id)

@@ -11,7 +11,7 @@ public sealed class PetalLayout
     /// <summary>These open first: they lead the first ring, whichever ring they come from.</summary>
     public List<string> Favourites { get; set; } = [];
 
-    public bool IsEmpty => Order.Count == 0 && Hidden.Count == 0 && Favourites.Count == 0;
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsEmpty => Order.Count == 0 && Hidden.Count == 0 && Favourites.Count == 0;
 }
 
 /// <summary>"Own petals": order, hide and favour petals per kind of file. Kept in the settings, applied when the flower opens.</summary>

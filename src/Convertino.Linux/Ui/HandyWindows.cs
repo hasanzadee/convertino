@@ -81,7 +81,8 @@ public abstract class HandyWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         using (var ms = new MemoryStream()) { AppIcon.Render(64).Save(ms, PngBitmapEncoderOptions.Default); ms.Position = 0; Icon = new WindowIcon(ms); }
         Closed += (_, _) => _done.TrySetResult();
-        KeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
+        // not the shelf: it stays until it's closed, and on X11 the Escape that closes the flower gets here too
+        KeyDown += (_, e) => { if (e.Key == Key.Escape && this is not ShelfWindow) { e.Handled = true; Close(); } };
     }
 
     protected static TextBlock Text(string text, double size, bool dim = false) => new() { Text = text, FontSize = size, Foreground = B(dim ? T.SubText : T.Text) };
@@ -459,7 +460,7 @@ public sealed class ShelfWindow : HandyWindow
         if (_open != null) { if (_open.WindowState == WindowState.Minimized) _open.WindowState = WindowState.Normal; _open.Topmost = false; _open.Topmost = true; return; }
         var w = new ShelfWindow();
         var screens = (Toasts.ScreensHost ?? w).Screens;
-        if ((near is { } n ? screens?.ScreenFromPoint(n) : null) is { } s || (s = screens?.Primary) != null)
+        if ((near is { } n ? screens?.ScreenFromPoint(n) : null) is { } s || (s = screens?.Primary ?? screens?.All.FirstOrDefault()) != null)
         {
             var a = s!.WorkingArea;
             int wpx = (int)(w.Width * s.Scaling), hpx = (int)((w.Height + 40) * s.Scaling), gap = (int)(16 * s.Scaling);

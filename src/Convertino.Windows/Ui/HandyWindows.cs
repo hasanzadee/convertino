@@ -81,7 +81,7 @@ public abstract class HandyWindow : Window
         SourceInitialized += (_, _) => EditorShell.ApplyBackdrop(this, Root);
         StateChanged += (_, _) => Root.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
         Closed += (_, _) => _done.TrySetResult();
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { Close(); e.Handled = true; } };
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && this is not ShelfWindow) { Close(); e.Handled = true; } };
     }
 
     protected DockPanel TitleBar(string title, string subtitle = "")

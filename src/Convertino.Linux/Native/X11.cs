@@ -357,13 +357,13 @@ public sealed unsafe class X11Input : IDisposable
         if (!any) return;
         var mod = Settings.Current.TriggerKey.Modifier();
         if ((Key(keys, _ctrlL) || Key(keys, _ctrlR)) && mod != ModifierKey.Ctrl || (Key(keys, _altL) || Key(keys, _altR)) && mod != ModifierKey.Alt || Key(keys, _superL) || Key(keys, _superR)) return;
+        var state = stackalloc byte[32]; // XkbStateRec: the group in effect comes first
         for (int code = 8; code < 256; code++)
         {
             if (!Key(keys, (byte)code) || Key(was, (byte)code)) continue;
             char latin = '\0', local = '\0';
             lock (this)
             {
-                var state = stackalloc byte[32]; // XkbStateRec: the group in effect comes first
                 X11.XkbGetState(Display, X11.XkbUseCoreKbd, state);
                 for (uint g = 0; g < 4 && latin == '\0'; g++)
                     if (X11.XkbKeycodeToKeysym(Display, (byte)code, g, 0) is var s && s is >= 'a' and <= 'z' or >= '0' and <= '9') latin = (char)s;
