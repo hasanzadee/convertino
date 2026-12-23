@@ -95,9 +95,9 @@ public static class Jobs
     }
 
     /// <summary>Headless run for the command line. Returns the job (outputs / summary) or throws.</summary>
-    public static async Task<Job> RunHeadless(PetalAction action, IReadOnlyList<string> files, Action<double>? progress = null, string? place = null)
+    public static async Task<Job> RunHeadless(PetalAction action, IReadOnlyList<string> files, Action<double>? progress = null, string? place = null, CancellationToken ct = default)
     {
-        var job = new Job { Inputs = files.Select(Path.GetFullPath).ToList(), Action = action, OnProgress = progress, Place = place };
+        var job = new Job { Inputs = files.Select(Path.GetFullPath).ToList(), Action = action, Token = ct, OnProgress = progress, Place = place };
         await Task.Run(() => action.Run(job));
         if (job.Summary == null && job.Outputs.Count > 0) job.Summary = Services.Images.SizeSummary(job);
         return job;

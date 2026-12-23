@@ -65,5 +65,5 @@ static class MediaPetals
 
     /// <summary>A video with its subtitles, dropped together or lying side by side.</summary>
     public static PetalAction? Burn(IReadOnlyList<string> files) => Reframe.BurnPair(files) is not { } pair ? null
-        : Catalog.Tool("burnsubs", "Burn in", "subtitles", "Put the subtitles into the picture", j => Reframe.Burn(j, Kinds.Of(j.Inputs[0]) == Kind.Video ? j.Inputs[0] : j.Inputs[^1], j.Inputs.Count == 2 ? j.Inputs.First(f => Kinds.Of(f) == Kind.Subtitles) : pair.Subs));
+        : Catalog.Tool("burnsubs", "Burn in", "burn", "Put the subtitles into the picture", j => Reframe.Burn(j, Kinds.Of(j.Inputs[0]) == Kind.Video ? j.Inputs[0] : j.Inputs[^1], j.Inputs.Count == 2 ? j.Inputs.First(f => Kinds.Of(f) == Kind.Subtitles) : pair.Subs));
 }

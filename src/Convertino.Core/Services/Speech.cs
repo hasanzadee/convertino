@@ -30,9 +30,10 @@ public static class Speech
 
     public static bool Offered => Sizes.Any(s => Models.Offered(s.Id));
 
+    /// <summary>In the language itself. Georgian has no capitals in running text, and fonts lack them.</summary>
     public static string LanguageName(string code)
     {
-        try { var n = CultureInfo.GetCultureInfo(code).NativeName; return n.Length > 0 ? char.ToUpper(n[0], CultureInfo.GetCultureInfo(code)) + n[1..] : code; }
+        try { var n = CultureInfo.GetCultureInfo(code).NativeName; return n.Length > 0 && code != "ka" ? char.ToUpper(n[0], CultureInfo.GetCultureInfo(code)) + n[1..] : n.Length > 0 ? n : code; }
         catch (CultureNotFoundException) { return code; }
     }
 
@@ -68,7 +69,7 @@ public static class Speech
         try { await Task.Run(() => All(job, Models.Get(model).Path, formats, language), job.Token); }
         catch (Exception ex) when (ex is DllNotFoundException or FileNotFoundException or BadImageFormatException || ex.Message.Contains("Native Library", StringComparison.OrdinalIgnoreCase))
         {
-            throw new NotSupportedException(L.En("Speech recognition can't run on this computer (it needs a processor with AVX2)"), ex);
+            throw new NotSupportedException(L.En("Speech recognition couldn't start on this computer. It needs a processor with AVX2 and, on Linux, the library libgomp"), ex);
         }
         finally { Gate.Release(); }
     }

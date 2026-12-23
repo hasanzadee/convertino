@@ -128,7 +128,14 @@ public static class Cli
     /// <summary>Results stay next to the original unless --out (or the recipe itself) says otherwise: the panel's "Save results" is for drops.</summary>
     internal static async Task<int> RunJob(PetalAction action, List<string> files, TextWriter o, string? outPlace)
     {
-        var job = await Jobs.RunHeadless(action, files, place: Output.For(action, Output.Beside, outPlace));
+        // Ctrl+C cancels like the card's button does, so nothing half-made stays behind; a second one ends it at once
+        using var stop = new CancellationTokenSource();
+        ConsoleCancelEventHandler h = (_, e) => { e.Cancel = !stop.IsCancellationRequested; stop.Cancel(); };
+        Console.CancelKeyPress += h;
+        Job job;
+        try { job = await Jobs.RunHeadless(action, files, place: Output.For(action, Output.Beside, outPlace), ct: stop.Token); }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { return 130; }
+        finally { Console.CancelKeyPress -= h; }
         Output.Place(job); // what a run that failed half-way did make goes there too
         foreach (var f in job.Outputs) o.WriteLine(f);
         if (!string.IsNullOrEmpty(job.Title)) o.WriteLine(job.Title);

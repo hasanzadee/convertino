@@ -21,7 +21,7 @@ public static class Icons
         // drops out of a browser
         ["download"] = "\uE896",
         // size targets, speech and sound
-        ["fit"] = "\uE9A6", ["speech"] = "\uE720", ["denoise"] = "\uE9E9", ["voice"] = "\uE77B", ["vocals"] = "\uEC4F", ["reels"] = "\uE8EA", ["reelsblur"] = "\uE7EA",
+        ["fit"] = "\uE9A6", ["speech"] = "\uE720", ["denoise"] = "\uE9E9", ["voice"] = "\uE77B", ["vocals"] = "\uEC4F", ["reels"] = "\uE8EA", ["reelsblur"] = "\uE8EA", ["burn"] = "\uECAD",
         // clipboard + screen capture
         ["clipboard"] = "", ["capture"] = "", ["keyboard"] = "",
     };
