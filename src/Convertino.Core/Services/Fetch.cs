@@ -94,7 +94,7 @@ public static class Fetch
     }
 
     /// <summary>Whether <paramref name="host"/> is (or resolves to) the local network; unresolvable names count as not.</summary>
-    static async Task<bool> IsLocalHost(string host, CancellationToken ct)
+    internal static async Task<bool> IsLocalHost(string host, CancellationToken ct)
     {
         if (IPAddress.TryParse(host, out var ip)) return IsLocal(ip);
         if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)) return true;

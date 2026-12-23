@@ -203,7 +203,8 @@ static class PdfInk
 
     sealed class Resolver : IFontResolver
     {
-        public FontResolverInfo? ResolveTypeface(string family, bool bold, bool italic) => new(family);
+        public FontResolverInfo? ResolveTypeface(string family, bool bold, bool italic) =>
+            family.LastIndexOf('?') is > 0 and var q ? new(family[..q], family.IndexOf('b', q) > 0, family.IndexOf('i', q) > 0) : new(family);
         public byte[]? GetFont(string face) => Load(face);
     }
 
@@ -214,8 +215,46 @@ static class PdfInk
     {
         _ = Ready.Value;
         var file = FontFile(text, out complete) ?? throw new IOException(L.En("No usable font found on this computer"));
-        return new XFont(file, Math.Max(.5, size), XFontStyleEx.Regular, new XPdfFontOptions(PdfFontEncoding.Unicode));
+        return Font(file, size);
     }
+
+    static XFont Font(string family, double size) => new(family, Math.Max(.5, size), XFontStyleEx.Regular, new XPdfFontOptions(PdfFontEncoding.Unicode));
+
+    /// <summary>The look of a letter: 0 without serifs, 1 with, 2 all as wide.</summary>
+    public readonly record struct Face(int Family, bool Bold, bool Italic);
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<Face, string?> Styled = new();
+
+    static string? StyledFile(Face f) => Styled.GetOrAdd(f, f =>
+    {
+        IEnumerable<string> Names()
+        {
+            if (OperatingSystem.IsWindows())
+                yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), new[] { "arial", "times", "cour" }[f.Family] + (f.Bold ? f.Italic ? "bi" : "bd" : f.Italic ? "i" : "") + ".ttf");
+            else if (OperatingSystem.IsMacOS())
+                yield return "/System/Library/Fonts/Supplemental/" + new[] { "Arial", "Times New Roman", "Courier New" }[f.Family] + (f.Bold ? " Bold" : "") + (f.Italic ? " Italic" : "") + ".ttf";
+            else
+            {
+                string style = f.Bold ? f.Italic ? "BoldItalic" : "Bold" : f.Italic ? "Italic" : "Regular", kind = new[] { "Sans", "Serif", "Mono" }[f.Family];
+                foreach (var dir in new[] { "/usr/share/fonts/truetype/liberation", "/usr/share/fonts/truetype/liberation2", $"/usr/share/fonts/liberation-{kind.ToLowerInvariant()}", "/usr/share/fonts/liberation" }) yield return $"{dir}/Liberation{kind}-{style}.ttf";
+                var slant = f.Family == 1 ? "Italic" : "Oblique";
+                foreach (var dir in new[] { "/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/TTF", "/usr/share/fonts/dejavu-sans-fonts", "/usr/share/fonts/dejavu" })
+                    yield return $"{dir}/DejaVu{new[] { "Sans", "Serif", "SansMono" }[f.Family]}{(f.Bold ? f.Italic ? "-Bold" + slant : "-Bold" : f.Italic ? "-" + slant : "")}.ttf";
+            }
+        }
+        return Names().FirstOrDefault(File.Exists);
+    });
+
+    /// <summary>A bold, slanted, serif … font with every letter of this text; bold or slant is imitated when only a plain font has them.</summary>
+    public static string Family(string text, Face face)
+    {
+        try { if (StyledFile(face) is { } own && Load(own) is { } data && Fonts.Covers(data, text)) return own; } catch (IOException) { }
+        var file = FontFile(text, out _) ?? throw new IOException(L.En("No usable font found on this computer"));
+        return face.Bold || face.Italic ? file + "?" + (face.Bold ? "b" : "") + (face.Italic ? "i" : "") : file;
+    }
+
+    /// <param name="family">From <see cref="Family"/>.</param>
+    public static XFont Styles(string family, double size) { _ = Ready.Value; return Font(family, size); }
 }
 
 /// <summary>What the flower has to know about a PDF before it opens: is it locked, does it have a form to fill in. Remembered per file.</summary>

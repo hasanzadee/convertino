@@ -458,7 +458,7 @@ public static partial class Plugins
 
     // ---------- command line ----------
 
-    const string Usage = """
+    internal const string Usage = """
         usage: convertino plugin list
                convertino plugin install <plugin.zip | folder> [--yes]
                convertino plugin review <id> [--yes]              after its files changed

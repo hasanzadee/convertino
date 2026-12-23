@@ -60,6 +60,8 @@ public static class Models
             "8F2383E4DD3CFBB4553EA8718107FC0423210DC964F9F4280604804ED2552FA4", 232_589, "YuNet, OpenCV Zoo (MIT)", L.En("Find faces")),
         new("plates", "lpd-yunet-2023mar.onnx", "https://huggingface.co/opencv/license_plate_detection_yunet/resolve/962e8d8849878106cb84039dab61cf97bb683b31/license_plate_detection_lpd_yunet_2023mar.onnx",
             "6D4978A7B6D25514D5E24811B82BFB511D166BDD8CA3B03AA63C1623D4D039C7", 4_146_213, "LPD-YuNet, OpenCV Zoo (Apache-2.0)", L.En("Find number plates")),
+        // one per language, for Translate
+        .. LocalTranslator.Packs,
     ];
 
     public static Model Get(string id) => All.First(m => m.Id == id);
@@ -102,7 +104,7 @@ public static class Models
         var missing = ids.Select(Get).Where(m => !m.Installed).ToList();
         if (missing.Count == 0) return;
         if (missing.Count == 1 || job.Ask == null || missing.Any(m => !m.Supported)) { foreach (var m in missing) await Require(job, m.Id); return; }
-        long total = missing.Sum(m => m.Bytes), before = 0;
+        long total = missing.Sum(m => m.Size), before = 0;
         bool yes = await job.Ask(L.T("Download the AI model for {0}?", L.T(purpose)),
             L.T("{0} once. After that it works offline, on your computer.", Paths.HumanSize(total)), L.T("Download"), L.T("No"), string.Join(", ", missing.Select(m => m.Name)));
         if (!yes) throw new OperationCanceledException();
@@ -112,7 +114,7 @@ public static class Models
             await gate.WaitAsync(job.Token);
             try { if (!m.Installed) await Download(m, (done, _) => job.Report((before + done) / (double)total), job.Token); }
             finally { gate.Release(); }
-            before += m.Bytes;
+            before += m.Size;
         }
         job.Report(0);
     }

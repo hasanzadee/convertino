@@ -24,6 +24,7 @@ static class MediaWindows
         "joinvideos" => j => Open(j, new JoinEditor(j.Inputs), 720, 520),
         "fit" => j => Open(j, new FitEditor(j.Inputs), 600, 420),
         "speech" => j => Open(j, new SpeechEditor(), 760, 620),
+        "translate" => j => Open(j, new TranslateEditor(j.Inputs), 780, 680),
         _ => null,
     };
 
@@ -44,7 +45,9 @@ static class MediaWindows
     public static async Task Snapshot(string dir, string[] videos)
     {
         Directory.CreateDirectory(dir);
-        foreach (var (name, make, w, h) in new (string, Func<ChoiceEditor>, double, double)[]
+        // a document instead of a video: the Translate window
+        (string, Func<ChoiceEditor>, double, double)[] documents = [("translate", () => new TranslateEditor(videos), 780, 680), ("translate-server", () => { var t = new TranslateEditor(videos); t.DevServer(); return t; }, 660, 640)];
+        foreach (var (name, make, w, h) in Kinds.Of(videos[0]) != Kind.Video ? documents : new (string, Func<ChoiceEditor>, double, double)[]
         {
             ("trim", () => new TrimEditor(videos[0]), 900, 660), ("trim-small", () => new TrimEditor(videos[0]), 640, 560), ("join", () => new JoinEditor(videos), 720, 520),
             ("fit", () => new FitEditor([videos[0]]), 600, 420), ("speech", () => new SpeechEditor(), 760, 620),
@@ -75,15 +78,23 @@ abstract class ChoiceEditor : Editor
     /// <summary>The files in another order, if the window changed it.</summary>
     public virtual IReadOnlyList<string>? Files => null;
     protected readonly CancellationTokenSource Stop = new();
-    public void Closed() => Stop.Cancel();
+    public override void Closed() => Stop.Cancel();
     internal virtual Task Ready() => Task.CompletedTask;
 
-    protected abstract PetalAction Choose();
+    protected virtual PetalAction Choose() => throw new NotSupportedException();
+    /// <summary>For a window that has something slow to do first.</summary>
+    protected virtual Task<PetalAction> Chosen() => Task.FromResult(Choose());
 
-    public override Task<string?> Save()
+    public override async Task<string?> Save()
     {
-        Choice = Choose();
-        return Task.FromResult<string?>("ok");
+        try
+        {
+            var choice = await Chosen();
+            if (Stop.IsCancellationRequested) return null; // closed meanwhile
+            Choice = choice;
+            return "ok";
+        }
+        catch (Exception) when (Stop.IsCancellationRequested) { return null; }
     }
 
     protected static TextBlock Text(string text, double size = 13, bool sub = false, FontWeight weight = FontWeight.Normal) => new()

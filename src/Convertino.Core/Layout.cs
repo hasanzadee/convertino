@@ -151,7 +151,7 @@ public static class Layouts
 
     // ---------- command line ----------
 
-    const string Usage = """
+    internal const string Usage = """
         usage: convertino petals <kind>                         the petals of a kind (image, pdf, video …) in your order
                convertino petals <kind> hide|show <petal>
                convertino petals <kind> favourite|unfavourite <petal>
