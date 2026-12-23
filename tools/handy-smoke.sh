@@ -98,7 +98,7 @@ kill $PID; wait $PID 2>/dev/null || true; PID=
 "$BIN" receive --to got --address 127.0.0.1 --minutes 0.1 > url.txt 2>&1 & PID=$!
 for _ in $(seq 100); do grep -q '^http' url.txt 2>/dev/null && break; sleep 0.1; done
 "$PY" - "$(grep -m1 "^http" url.txt | tr -d '\r')" <<'E'
-import sys, urllib.request as u, urllib.error, urllib.parse as p, os, http.client
+import sys, urllib.request as u, urllib.error, urllib.parse as p, os, http.client, time, unicodedata
 url = sys.argv[1]
 def check(what, good): print(('ok   ' if good else 'FAIL ') + what); good or sys.exit(1)
 def up(data, name):
@@ -111,7 +111,12 @@ check('a program can\'t run by a click', up(b'x', 'run.bat')[1] == 'run.bat.down
 check('a program named like a photo', up(b'MZ' + bytes(100), 'photo.jpg')[0] == 415)
 c = http.client.HTTPConnection(p.urlparse(url).netloc, timeout=10); c.putrequest('POST', p.urlparse(url).path + 'up'); c.putheader('Content-Length', str(3 << 30)); c.putheader('X-Name', 'big'); c.endheaders()
 check('3 GB is too big', c.getresponse().status == 413)
-check('nothing half-done left', sorted(os.listdir('got')) == sorted(['Şəkil 1.txt', 'Şəkil 1 (2).txt', 'evil.txt', 'run.bat.download']))
+# the answer goes out a moment before the work folder is deleted
+for _ in range(50):
+    if not any(n.startswith('.receiving') for n in os.listdir('got')): break
+    time.sleep(0.1)
+left = sorted(unicodedata.normalize('NFC', n) for n in os.listdir('got')); print(left)
+check('nothing half-done left', left == sorted(['Şəkil 1.txt', 'Şəkil 1 (2).txt', 'evil.txt', 'run.bat.download']))
 E
 wait $PID || fail "receive ended badly"; PID=
 ok "it stops by itself when nobody uses it"
