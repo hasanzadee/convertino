@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Convertino.Services;
 using Convertino.Ui;
@@ -28,6 +29,12 @@ sealed class TranslateEditor : ChoiceEditor
         _search = PdfEditors.Box("");
         _search.Width = 220;
         _search.TextChanged += (_, _) => Fill();
+        // one language left in the list: that is the one
+        OnEnter(_search, () =>
+        {
+            if (string.IsNullOrEmpty(_search.Text)) Shell?.Confirm();
+            else if (_list.Children.Count == (_form.PickFrom ? 2 : 1) && _list.Children[^1] is RadioButton only) only.IsChecked = true;
+        });
         (_from, _to) = (Kit.Chip("", "way", false, () => Way(true)), Kit.Chip("", "way", true, () => Way(false)));
         _none.Margin = new Thickness(20, 8, 0, 0);
         var top = Row(_from, _to, new Border { Width = 10 }, Kit.Label(L.T("Search")), _search);
@@ -52,6 +59,8 @@ sealed class TranslateEditor : ChoiceEditor
     static TextBlock Beside(string text) { var l = Kit.Label(text); l.Margin = new Thickness(0, 0, 10, 6); return l; }
     static Control Spaced(Control e) { e.Margin = new Thickness(0, 0, 8, 6); return e; }
 
+    static void OnEnter(Control box, Action then) => box.AddHandler(InputElement.KeyDownEvent, (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; then(); } }, RoutingStrategies.Tunnel);
+
     async Task Load()
     {
         try { await _form.Load(Stop.Token); Fill(); }
@@ -71,6 +80,7 @@ sealed class TranslateEditor : ChoiceEditor
             l.TextWrapping = TextWrapping.Wrap;
             l.MaxWidth = 260;
             box.Width = 330;
+            OnEnter(box, () => Shell?.Confirm());
             _account.Children.Add(Row(l, box));
         }
         if (_form.NeedsUrl)
