@@ -28,6 +28,7 @@ public sealed class GlobalInput : IDisposable
     bool _triggerHeld;
     bool _shiftHeld;
     bool _tabDown, _tabOurs;
+    readonly HashSet<uint> _down = [], _ours = []; // letters and Backspace, as with Tab
     bool _otherKeyDuringShift;
     uint _shiftDownTime;
     uint _lastTapUpTime;
@@ -38,6 +39,10 @@ public sealed class GlobalInput : IDisposable
     public event Action? TriggerUp;
     /// <summary>Tab went down while <see cref="Paging"/> is set (arg: Shift held → previous). The key is kept from other apps.</summary>
     public event Action<bool>? Tab;
+    /// <summary>A letter or digit went down while <see cref="Paging"/> is set: as on a US keyboard, and as the user's layout types it. Kept from other apps.</summary>
+    public event Action<char, char>? Letter;
+    /// <summary>Backspace, the same way (repeats too).</summary>
+    public event Action? Erase;
     /// <summary>Wheel turned over the <see cref="Paging"/> area (arg: WHEEL_DELTA units, &gt; 0 = up/away). Kept from other apps.</summary>
     public event Action<int>? Wheel;
     /// <summary>Shift was tapped twice quickly with no other key in between (and no mouse drag). Always Shift, whatever the trigger key.</summary>
@@ -175,18 +180,63 @@ public sealed class GlobalInput : IDisposable
                 if (down && !_tabDown)
                 {
                     _tabDown = true;
-                    var mod = Settings.Current.TriggerKey.Modifier();
-                    bool chord = ((k.flags & LLKHF_ALTDOWN) != 0 && mod != ModifierKey.Alt)
-                        || (IsKeyDown(VK_CONTROL) && mod != ModifierKey.Ctrl)
-                        || IsKeyDown(VK_LWIN) || IsKeyDown(VK_RWIN);
-                    _tabOurs = Paging != null && !chord;
+                    _tabOurs = Paging != null && !Chord(k);
                     if (_tabOurs) { bool back = _shiftHeld; Post(() => Tab?.Invoke(back)); }
                 }
                 if (up) { bool ours = _tabOurs; _tabDown = _tabOurs = false; if (ours) return 1; }
                 else if (down && _tabOurs) return 1;
             }
+            else if (down)
+            {
+                // typing searches the petals; a press belongs to the flower by the same rules as Tab's
+                if (_down.Add(k.vkCode))
+                {
+                    if (Paging != null && !Chord(k) && Typed(k) is { } key)
+                    {
+                        _ours.Add(k.vkCode);
+                        Post(() => { if (key.Latin == '\b') Erase?.Invoke(); else Letter?.Invoke(key.Latin, key.Local); });
+                    }
+                }
+                else if (k.vkCode == VK_BACK && _ours.Contains(k.vkCode) && Paging != null) Post(() => Erase?.Invoke());
+                if (_ours.Contains(k.vkCode)) return 1;
+            }
+            else if (up)
+            {
+                _down.Remove(k.vkCode);
+                if (_ours.Remove(k.vkCode)) return 1;
+            }
         }
         return CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+    }
+
+    /// <summary>Alt, Ctrl or Win is held: a shortcut of the system or an app, unless that modifier is the trigger key.</summary>
+    bool Chord(KBDLLHOOKSTRUCT k)
+    {
+        var mod = Settings.Current.TriggerKey.Modifier();
+        return ((k.flags & LLKHF_ALTDOWN) != 0 && mod != ModifierKey.Alt)
+            || (IsKeyDown(VK_CONTROL) && mod != ModifierKey.Ctrl)
+            || IsKeyDown(VK_LWIN) || IsKeyDown(VK_RWIN);
+    }
+
+    /// <summary>What a key types (the dev self-test swaps in a layout of its own).</summary>
+    internal Func<uint, uint, char> CharOf = Win32.CharOf;
+
+    /// <summary>A key that types something a petal's name can have; '\b' for Backspace; null for all others.</summary>
+    (char Latin, char Local)? Typed(KBDLLHOOKSTRUCT k)
+    {
+        if (k.vkCode == VK_BACK) return ('\b', '\b');
+        char latin = k.vkCode switch
+        {
+            >= 'A' and <= 'Z' => (char)(k.vkCode + 32),
+            >= '0' and <= '9' => (char)k.vkCode,
+            >= 0x60 and <= 0x69 => (char)('0' + k.vkCode - 0x60), // number pad
+            0xBA => ';', 0xBC => ',', 0xBE => '.', 0xC0 => '`', 0xDB => '[', 0xDD => ']', 0xDE => '\'',
+            _ => '\0',
+        };
+        if (latin == '\0') return null;
+        char local = latin is >= '0' and <= '9' ? latin : CharOf(k.vkCode, k.scanCode);
+        if (!char.IsLetterOrDigit(local)) local = latin;
+        return char.IsLetterOrDigit(local) ? (latin, local) : null; // punctuation that is no letter in this layout: not ours
     }
 
     IntPtr MouseProc(int nCode, IntPtr wParam, IntPtr lParam)

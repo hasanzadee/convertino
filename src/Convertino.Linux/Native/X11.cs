@@ -21,6 +21,23 @@ public static unsafe class X11
 
     [DllImport(Lib)] public static extern int XQueryKeymap(IntPtr dpy, byte* keys32);
     [DllImport(Lib)] public static extern byte XKeysymToKeycode(IntPtr dpy, IntPtr keysym);
+    [DllImport(Lib)] public static extern nuint XkbKeycodeToKeysym(IntPtr dpy, byte keycode, uint group, uint level);
+    [DllImport(Lib)] public static extern int XkbGetState(IntPtr dpy, uint device, byte* state);
+    public const uint XkbUseCoreKbd = 0x100;
+
+    // keysyms 0x6c0–0x6df are the small Cyrillic letters in KOI8-R order
+    const string Koi8 = "юабцдефгхийклмнопярстужвьызшэщчъ";
+
+    /// <summary>The character of a keysym: Latin-1, Unicode keysyms and Cyrillic; '\0' for the rest.</summary>
+    public static char CharOf(nuint sym) => (uint)sym switch
+    {
+        >= 0x20 and <= 0x7e or >= 0xa0 and <= 0xff => (char)sym,
+        >= 0x01000100 and <= 0x0100ffff => (char)(sym - 0x01000000),
+        >= 0x6c0 and <= 0x6df => Koi8[(int)sym - 0x6c0],
+        0x6a3 => 'ё', 0x6a4 => 'є', 0x6a6 => 'і', 0x6a7 => 'ї', 0x6ad => 'ґ', 0x6ae => 'ў',
+        0x2b9 => 'ı', 0x1ba => 'ş', 0x2bb => 'ğ', // Turkish and Azerbaijani (ə comes as a Unicode keysym)
+        _ => '\0',
+    };
 
     [DllImport(Lib)]
     public static extern IntPtr XGetImage(IntPtr dpy, IntPtr drawable, int x, int y, uint width, uint height, IntPtr planeMask, int format);
@@ -198,7 +215,7 @@ public sealed unsafe class X11Input : IDisposable
     Thread? _thread;
     volatile bool _run = true;
     public IntPtr Display { get; private set; }
-    byte _shiftL, _shiftR, _ctrlL, _ctrlR, _altL, _altR, _esc, _tab;
+    byte _shiftL, _shiftR, _ctrlL, _ctrlR, _altL, _altR, _superL, _superR, _esc, _tab;
     int _xiOpcode;
 
     /// <summary>The trigger key (Shift, Ctrl or Alt, from the settings) went down. Args: dragging?, where.</summary>
@@ -207,6 +224,9 @@ public sealed unsafe class X11Input : IDisposable
     public event Action? TriggerUp;
     /// <summary>Tab went down (arg: Shift held → previous).</summary>
     public event Action<bool>? Tab;
+    /// <summary>A letter or digit went down while the flower is open (<see cref="Hot"/>): as on a US keyboard, and in the layout in use. Watched, not taken: the app with the keyboard sees it too.</summary>
+    public event Action<char, char>? Letter;
+    public event Action? Erase;
     /// <summary>A wheel notch anywhere on screen (XInput2 raw button 4/5; arg &gt; 0 = down), and where the pointer was.</summary>
     public event Action<int, ScreenPoint>? Wheel;
 
@@ -232,6 +252,8 @@ public sealed unsafe class X11Input : IDisposable
         _ctrlR = X11.XKeysymToKeycode(Display, X11.XK_Control_R);
         _altL = X11.XKeysymToKeycode(Display, X11.XK_Alt_L);
         _altR = X11.XKeysymToKeycode(Display, X11.XK_Alt_R);
+        _superL = X11.XKeysymToKeycode(Display, 0xffeb);
+        _superR = X11.XKeysymToKeycode(Display, 0xffec);
         _esc = X11.XKeysymToKeycode(Display, X11.XK_Escape);
         _tab = X11.XKeysymToKeycode(Display, X11.XK_Tab);
         RawWheel = X11.SelectRawButtons(Display, out _xiOpcode);
@@ -259,6 +281,8 @@ public sealed unsafe class X11Input : IDisposable
         var ev = stackalloc byte[192]; // sizeof(XEvent)
         bool lDown = false, rDown = false, dragging = false, trigger = false, esc = false, tab = false;
         int downX = 0, downY = 0;
+        var was = stackalloc byte[32];
+        new Span<byte>(was, 32).Clear();
         while (_run)
         {
             int x, y; uint mask;
@@ -297,6 +321,8 @@ public sealed unsafe class X11Input : IDisposable
             esc = e;
             if (tb && !tab) _post(() => Tab?.Invoke(shift));
             tab = tb;
+            if (Hot) Typed(keys, was);
+            for (int i = 0; i < 32; i++) was[i] = keys[i];
             if (wheel != 0) { int w = wheel; _post(() => Wheel?.Invoke(w, pt)); if (Overlay.OverlayController.Diag) Log.Info($"x11 wheel {w}"); }
 
             Thread.Sleep(l || Hot ? 12 : 40);
@@ -321,6 +347,38 @@ public sealed unsafe class X11Input : IDisposable
             finally { X11.XFreeEventData(Display, ev); }
         }
         return sum;
+    }
+
+    /// <summary>Keys that went down since the last look: letters and digits for the petal search, unless they're part of a shortcut.</summary>
+    void Typed(byte* keys, byte* was)
+    {
+        bool any = false;
+        for (int i = 0; i < 32; i++) any |= (keys[i] & ~was[i]) != 0;
+        if (!any) return;
+        var mod = Settings.Current.TriggerKey.Modifier();
+        if ((Key(keys, _ctrlL) || Key(keys, _ctrlR)) && mod != ModifierKey.Ctrl || (Key(keys, _altL) || Key(keys, _altR)) && mod != ModifierKey.Alt || Key(keys, _superL) || Key(keys, _superR)) return;
+        var state = stackalloc byte[32]; // XkbStateRec: the group in effect comes first
+        for (int code = 8; code < 256; code++)
+        {
+            if (!Key(keys, (byte)code) || Key(was, (byte)code)) continue;
+            char latin = '\0', local = '\0';
+            lock (this)
+            {
+                X11.XkbGetState(Display, X11.XkbUseCoreKbd, state);
+                for (uint g = 0; g < 4 && latin == '\0'; g++)
+                    if (X11.XkbKeycodeToKeysym(Display, (byte)code, g, 0) is var s && s is >= 'a' and <= 'z' or >= '0' and <= '9') latin = (char)s;
+                nuint sym = X11.XkbKeycodeToKeysym(Display, (byte)code, state[0], 0);
+                if (sym == 0xff08) { _post(() => Erase?.Invoke()); continue; }
+                local = X11.CharOf(sym);
+            }
+            // a keyboard with no Latin layout at all: by place, as on nearly every PC (evdev key codes)
+            if (latin == '\0') latin = code switch { >= 24 and <= 35 => "qwertyuiop[]"[code - 24], >= 38 and <= 49 => "asdfghjkl;'`"[code - 38], >= 52 and <= 60 => "zxcvbnm,."[code - 52], _ => '\0' };
+            if (!char.IsLetterOrDigit(local)) local = latin;
+            if (!char.IsLetterOrDigit(local)) continue;
+            if (latin == '\0') latin = local;
+            var (a, b) = (latin, local);
+            _post(() => Letter?.Invoke(a, b));
+        }
     }
 
     static bool Key(byte* keys, byte code) => code != 0 && (keys[code >> 3] & (1 << (code & 7))) != 0;

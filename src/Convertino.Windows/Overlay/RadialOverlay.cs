@@ -103,6 +103,8 @@ public sealed class OverlayController
         input.TriggerDown += OnTriggerDown;
         input.TriggerUp += () => Flip(_pager.TriggerUp(), "key");
         input.Tab += back => Flip(_pager.Tab(back), "tab");
+        input.Letter += (latin, local) => Search(() => _pager.Type(latin, local));
+        input.Erase += () => Search(_pager.Erase);
         input.Wheel += delta => Flip(_pager.Wheel(-delta), "wheel");
         input.ShiftDoubleTap += OnDoubleShift;
         input.MouseUp += _ => { if (_state is State.Seed or State.Drag) _releaseTimer.Start(); };
@@ -190,6 +192,8 @@ public sealed class OverlayController
 
     internal FlowerView DevView => _win.View;
     internal static string[]? DevFiles(IDataObject data) => FilesOf(data);
+    internal string DevHub => _win.View.HubTitle;
+    internal string DevPetals => string.Join(" ", _pager.Current.Select(a => a.Id));
     internal string DevRing => _pages == null ? "closed" : $"{_pager.Page + 1}/{_pager.Count} {_pager.Key}";
 
     // ---------- show / hide ----------
@@ -296,10 +300,29 @@ public sealed class OverlayController
     {
         if (dir == 0 || _pages == null || _state is not (State.Drag or State.Click)) return;
         if (!_pager.Step(dir)) { _win.View.Nudge(); return; }
-        Log.Info($"ring {_pager.Page + 1}/{_pager.Count} {_pager.Name} ({why})");
+        Log.Info($"ring {_pager.Page + 1}/{_pager.Count} {_pager.Key} ({why})");
         _win.View.SetPages(_pager.Count, _pager.Page, _pager.Name);
         _win.View.SetPetals(_pager.Current, dir);
         _ahead?.Show(_pager.Current);
+        UpdateHover(Mouse.GetPosition(_win));
+    }
+
+    string _title = "", _sub = "";
+
+    /// <summary>A letter typed or taken back: only the petals of that name, or all of them again.</summary>
+    void Search(Func<bool> key)
+    {
+        if (_pages == null || _state is not (State.Drag or State.Click)) return;
+        var v = _win.View;
+        bool before = _pager.Searching;
+        if (!key()) { if (before || _pager.Count > 0) v.Nudge(); return; }
+        if (!before) (_title, _sub) = (v.HubTitle, v.HubSub);
+        int found = _pager.Found;
+        (v.HubTitle, v.HubSub) = _pager.Searching ? ($"“{_pager.Query}”", L.N(found, "{0} petal", "{0} petals")) : (_title, _sub);
+        v.SetPages(_pager.Count, _pager.Page, "");
+        v.SetPetals(_pager.Current, +1);
+        _ahead?.Show(_pager.Current);
+        _described = int.MinValue; // another petal under the same number
         UpdateHover(Mouse.GetPosition(_win));
     }
 

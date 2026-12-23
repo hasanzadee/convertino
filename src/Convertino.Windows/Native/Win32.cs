@@ -122,7 +122,19 @@ public static class Win32
 
     public const int VK_SHIFT = 0x10;
     public const int VK_ESCAPE = 0x1B;
-    public const int VK_TAB = 0x09;
+    public const int VK_TAB = 0x09, VK_BACK = 0x08;
+
+    [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
+    [DllImport("user32.dll")] static extern int ToUnicodeEx(uint vk, uint scan, byte[] state, [Out] char[] buf, int size, uint flags, IntPtr layout);
+
+    /// <summary>What this key types, unshifted, in the layout of the app in front; '\0' for nothing. Leaves the keyboard's dead keys alone.</summary>
+    public static char CharOf(uint vk, uint scan)
+    {
+        var buf = new char[4];
+        const uint KeepState = 4; // Windows 10 1607+
+        int n = ToUnicodeEx(vk, scan, new byte[256], buf, buf.Length, KeepState, GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), out _)));
+        return n == 1 ? buf[0] : '\0';
+    }
     public const int VK_LWIN = 0x5B, VK_RWIN = 0x5C;
     /// <summary>KBDLLHOOKSTRUCT.flags: Alt is held.</summary>
     public const uint LLKHF_ALTDOWN = 0x20;

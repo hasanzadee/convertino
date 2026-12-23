@@ -138,7 +138,7 @@ static class Dev
         var at = new RECT { Left = 100, Top = 100, Right = 560, Bottom = 560 };
         var report = new List<string>();
         int failed = 0;
-        Recipes.Enabled = false; // the sample picture's four rings, whatever recipes.json holds
+        Recipes.Enabled = Handy.Enabled = false; // the sample picture's four rings, whatever recipes.json holds
 
         void Pump() => Application.Current.Dispatcher.Invoke(() => { }, DispatcherPriority.Background);
         void Step(string what, Func<IntPtr> act, bool swallowed, string ring, int pauseMs = 260)
@@ -211,6 +211,42 @@ static class Dev
         Step("  flower opens, Tab repeat", () => input.DevKey(VK_TAB, false), false, "1/", pauseMs: 40);
         Step("  Tab up", () => input.DevKey(VK_TAB, true), false, "1/", pauseMs: 40);
         Step("next Tab is the flower's", () => Tab(), true, "2/");
+
+        // typing: letters are the flower's while it's open, and only then
+        IntPtr Type(int vk) => Both(() => input.DevKey(vk, false), () => input.DevKey(vk, true));
+        void Search(string what, Func<IntPtr> act, bool swallowed, string hub, string petals)
+        {
+            var r = act();
+            Pump();
+            bool ok = (r != IntPtr.Zero) == swallowed && overlay.DevHub == hub && (petals.Length == 0 || overlay.DevPetals == petals);
+            if (!ok) failed++;
+            report.Add($"{(ok ? "PASS" : "FAIL")}  {what,-36} → {overlay.DevHub}: {overlay.DevPetals}  {(r != IntPtr.Zero ? "swallowed" : "passed on")}" + (ok ? "" : $"   (expected {hub}: {petals})"));
+        }
+        L.Use("en");
+        input.CharOf = (vk, _) => vk is >= 'A' and <= 'Z' ? (char)(vk + 32) : '\0';
+        Step("next Tab", () => Tab(), true, "3/");
+        string info = overlay.DevHub;
+        Search("type P", () => Type('P'), true, "“p”", "");
+        Shot("search");
+        Search("type N: PNG from another ring", () => Type('N'), true, "“pn”", "to-png");
+        Search("type Q: nothing has it", () => Type('Q'), true, "“pn”", "to-png");
+        Search("Ctrl+C isn't typing", () => Held(VK_CONTROL, () => Type('C')), false, "“pn”", "to-png");
+        Search("a comma isn't a letter here", () => Type(0xBC), false, "“pn”", "to-png");
+        Search("Backspace", () => Type(0x08), true, "“p”", "");
+        Search("Backspace: all of them again", () => Type(0x08), true, info, "");
+        Step("  on the ring it started from", () => IntPtr.Zero, false, "3/");
+        L.Use("ru");
+        input.CharOf = (vk, _) => vk == 'J' ? 'о' : vk is >= 'A' and <= 'Z' ? PetalSearch.ByPosition((char)(vk + 32), "ru") : '\0';
+        Open();
+        Search("Russian keys: the П,Т,П keys → PNG", () => Both(() => Type('P'), () => Both(() => Type('N'), () => Type('G'))), true, "“png”", "to-png");
+        Open();
+        Search("Russian: оч → Очистить (jx: JXL)", () => Both(() => Type('J'), () => Type('X')), true, "“оч”", "meta to-jxl");
+        Shot("search-ru");
+        L.Use(Settings.Current.Language);
+        Both(() => input.DevKey('A', false), () => Both(() => input.DevKey(VK_ESCAPE, false), () => input.DevKey(VK_ESCAPE, true)));
+        Search("held letter let go after closing", () => input.DevKey('A', true), true, overlay.DevHub, "");
+        Thread.Sleep(400); Pump(); Pump();
+        Search("typing while closed", () => Type('P'), false, overlay.DevHub, "");
 
         // a list longer than Pages.MaxPetals carries on in a second ring of the same name, spread evenly
         var many = Enumerable.Range(1, 23).Select(i => Catalog.Tool($"t{i}", $"T{i}", "tag", "test", _ => Task.CompletedTask)).ToList();

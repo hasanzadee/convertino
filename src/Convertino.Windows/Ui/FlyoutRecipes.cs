@@ -421,7 +421,7 @@ public sealed partial class Flyout
     static ControlTemplate? _fieldTemplate;
 
     /// <summary>The box without Windows' own chrome (its blue hover border would clash with every theme).</summary>
-    static ControlTemplate FieldTemplate()
+    internal static ControlTemplate FieldTemplate()
     {
         if (_fieldTemplate != null) return _fieldTemplate;
         var border = new FrameworkElementFactory(typeof(Border));

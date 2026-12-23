@@ -15,7 +15,7 @@ public static class Cli
     public static readonly string Version = typeof(Cli).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
     public static bool IsCommand(string[] args) =>
-        args.Length > 0 && args[0] is "convert" or "run" or "pdf" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "lang-check" or "media" or "update" or "--help" or "-h" or "help" or "--version" or "-v";
+        args.Length > 0 && args[0] is "convert" or "run" or "pdf" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "rename" or "send" or "receive" or "plugin" or "petals" or "lang-check" or "media" or "update" or "--help" or "-h" or "help" or "--version" or "-v";
 
     public static async Task<int> Run(string[] args, TextWriter? output = null)
     {
@@ -69,6 +69,7 @@ public static class Cli
                     o.WriteLine($"{p.Title}");
                     o.WriteLine("  convert: " + string.Join("  ", p.Convert.Select(a => $"{a.Id}")));
                     if (p.Recipes.Count > 0) o.WriteLine("  recipes: " + string.Join("  ", p.Recipes.Select(a => a.Id)));
+                    if (p.Plugins.Count > 0) o.WriteLine("  plugins: " + string.Join("  ", p.Plugins.Select(a => a.Id)));
                     if (p.Tools.Count > 0) o.WriteLine("  tools:   " + string.Join("  ", p.Tools.Select(a => a.Interactive ? $"({a.Id})" : a.Id)));
                     if (p.More.Count > 0) o.WriteLine("  more:    " + string.Join("  ", p.More.Select(a => a.Interactive ? $"({a.Id})" : a.Id)));
                     if (p.MoreFormats.Count > 0) o.WriteLine("  formats: " + string.Join("  ", p.MoreFormats.Select(a => a.Id)));
@@ -102,6 +103,14 @@ public static class Cli
                     return await FetchUrl(args.Skip(1).ToArray(), o);
                 case "clip":
                     return await Clip(args.Skip(1).ToArray(), o);
+                case "petals":
+                    return Layouts.Command(args[1..], o);
+                case "plugin":
+                    return Plugins.Command(args[1..], o);
+                case "send" or "receive":
+                    return await Services.PhoneShare.Command(args, o);
+                case "rename":
+                    return args is [_, "--selftest", var at] ? Services.Renames.SelfTest(at, o) : Services.Renames.Command(args[1..], o);
             }
         }
         catch (Exception ex)
@@ -474,6 +483,7 @@ public static class Cli
               convertino menu <files…>         open the flower for these files (file-manager integration)
               convertino menu --clipboard      the flower for what's on the clipboard (bind it to a key on Wayland)
               convertino menu --capture        capture an area of the screen, then its flower
+              convertino menu --shelf [files…] open the shelf, and put these files on it
 
             Command line:
               convertino convert <files…> --to <format>    e.g. convertino convert IMG_1234.HEIC --to jpg
@@ -490,6 +500,11 @@ public static class Cli
               convertino clip [--to <format>] [--out <dir>] save what's on the clipboard (a picture, text or copied files)
               convertino run fit-20 <files…>               make a video, photo or PDF fit into 20 MB (any number)
               convertino media trim|speech|join …          cut, transcribe or join videos ("convertino media" for the options)
+              convertino rename <files…> --pattern "{"{taken}_{n:3}"}" new names for many files; shows them first, --apply does it, --undo takes it back
+              convertino send <files…>                     a QR code and address to fetch these files with a phone on the same Wi-Fi
+              convertino receive [--to <folder>]           the other way: an upload page for the phone, saved to Downloads/Convertino
+              convertino petals <kind> [hide|show|favourite|unfavourite|up|down <petal> | reset]   your own order of petals
+              convertino plugin list|install|enable|disable|remove   petals made by other people (docs/PLUGINS.md)
               convertino update [--check]                  install the latest release (--check: only look)
               convertino model list|install|remove [id]    the optional offline AI models (Cut out is the default)
               convertino lang-check [checkout]             untranslated UI strings per language (run in a source checkout)

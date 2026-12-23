@@ -20,6 +20,8 @@ public static class Icons
         ["sign"] = "\uE929", ["watermark"] = "\uEB42", ["lock"] = "\uE72E", ["unlock"] = "\uE785", ["form"] = "\uE9D5", ["searchable"] = "\uE773",
         // recipes and your own commands
         ["recipe"] = "\uE945", ["terminal"] = "\uE756",
+        // files as they are: rename, to the phone, the shelf; plugins
+        ["rename"] = "\uE8AC", ["phone"] = "\uE8EA", ["shelf"] = "\uE7B8", ["plugin"] = "\uEA86",
         // drops out of a browser
         ["download"] = "\uE896",
         // size targets, speech and sound
