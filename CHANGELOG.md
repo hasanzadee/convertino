@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.7.0
+## 1.7.0 — 2026-12-23
 
 **Translate**: drop a file, pick a language, and get the same file in that language beside it: `contract (ru).docx`.
 
