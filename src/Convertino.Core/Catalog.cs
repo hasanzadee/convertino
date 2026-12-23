@@ -139,6 +139,9 @@ public static class Catalog
         if (lists.Count == 1 && FileTools.Covers(lists[0], files.Where(f => f != lists[0]).ToList()))
             return new([VerifyA, ZipA, PathA], [], title, badge);
 
+        // a video and its subtitles
+        if (n == 2 && MediaPetals.Burn(files) is { } burn) return new([burn, ZipA, PathA, CopyA], [], title, badge);
+
         // mixed: images + PDFs can still become one PDF
         if (kinds.All(k => k is Kind.Image or Kind.Pdf))
             return new([Tool("merge", "Merge PDF", "merge", "Merge into one PDF", Pdfs.Merge), ZipA, PathA], [], title, badge);
@@ -229,6 +232,7 @@ public static class Catalog
                 if (Editor("watermark", "Watermark", "watermark", "Put a text or logo on it") is { } mark) more.Add(mark);
                 if (Searchable.Available) more.Add(Tool("searchable", "Searchable PDF", "searchable", "Scan to a PDF you can search", Searchable.Run));
                 more.AddRange(ImageTools.Petals(files)); // Messenger, Square, Rounded, Palette, Favicon, Copy, QR; Compare/Contact/Slideshow for several
+                more.AddRange(MediaPetals.Sizes());
 
                 var cutout = Ai("cutout", "cutout", "Cut out", "cutout", "Remove background", Cutout.Run);
                 if (single)
@@ -276,6 +280,7 @@ public static class Catalog
                 tools.Add(Tool("rotate", "Rotate", "rotate", "Rotate 90°", Pdfs.Rotate));
                 tools.Add(Tool("clean", "Clean", "tag", "Strip metadata", Pdfs.Clean));
                 if (single) tools.Add(ZipA);
+                more.AddRange(MediaPetals.Sizes());
                 break;
             case Kind.Word when hasOffice(Kind.Word):
                 conv.Add(Fmt("pdf", "print", j => office!.Convert(j, "pdf")));
@@ -359,16 +364,21 @@ public static class Catalog
                 conv.Add(Fmt("avi", "old players", j => Media.Convert(j, "avi")));
                 conv.RemoveAll(a => a.Id == "to-" + ext);
                 tools.Add(Tool("vcompress", "Compress", "compress", "Smaller video", Media.Compress));
+                tools.AddRange(MediaPetals.VideoTools(files));
                 tools.Add(Tool("720p", "720p", "resize", "Downscale to 720p", Media.To720));
                 tools.Add(Tool("mute", "Mute", "mute", "Remove audio", Media.Mute));
                 tools.Add(Tool("frame", "Frame", "camera", "Grab a still", Media.Snapshot));
                 tools.Add(Tool("subtitles", "Subtitles", "subtitles", "Save subtitles as SRT", Subtitles.FromVideo));
+                more.AddRange(MediaPetals.VideoMore());
+                formats.AddRange(MediaPetals.Transcripts());
                 break;
             case Kind.Audio when Media.Available:
                 foreach (var (e, h) in new[] { ("mp3", "universal"), ("m4a", "AAC"), ("wav", "raw"), ("flac", "lossless"), ("ogg", "Vorbis"), ("opus", "tiny"), ("aiff", "Apple") })
                     if (e != ext) conv.Add(Fmt(e, h, j => Media.Convert(j, e)));
                 tools.Add(Tool("normalize", "Loudness", "volume", "Normalize volume", Media.Normalize));
                 tools.Add(Tool("trim", "Trim", "cut", "Trim silence", Media.TrimSilence));
+                tools.AddRange(MediaPetals.AudioTools());
+                formats.AddRange(MediaPetals.Transcripts());
                 tools.AddRange([ZipA, PathA]);
                 break;
             case Kind.Data:

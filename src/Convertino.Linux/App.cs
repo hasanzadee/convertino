@@ -70,7 +70,8 @@ public sealed class App : Application
         _overlay = new OverlayController(_input);
         LinuxPlatform.ClipboardHost = _overlay.Host;
         Toasts.ScreensHost = _overlay.Host;
-        bool selftest = (Environment.GetEnvironmentVariable("CONVERTINO_EDIT_SELFTEST") ?? Environment.GetEnvironmentVariable("CONVERTINO_PDF_SELFTEST")) is { Length: > 0 };
+        bool selftest = (Environment.GetEnvironmentVariable("CONVERTINO_EDIT_SELFTEST") ?? Environment.GetEnvironmentVariable("CONVERTINO_PDF_SELFTEST")) is { Length: > 0 }
+            || Environment.GetEnvironmentVariable("CONVERTINO_MEDIA_SNAPSHOT") is { Length: > 0 };
         if (!selftest)
         {
             // no drag needed: the clipboard's flower and an area capture, on global shortcuts (XGrabKey; under
@@ -122,6 +123,17 @@ public sealed class App : Application
             {
                 var r = await EditorHost.DevSaveAll(st);
                 Log.Info("DEV editors: " + string.Join(" | ", r));
+                (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+            });
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("CONVERTINO_MEDIA_SNAPSHOT")?.Split('|') is [var shots, .. { Length: > 0 } videos])
+        {
+            Dispatcher.UIThread.Post(async () =>
+            {
+                try { await MediaWindows.Snapshot(shots, videos); }
+                catch (Exception ex) { Log.Error("DEV media", ex); }
                 (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
             });
             base.OnFrameworkInitializationCompleted();

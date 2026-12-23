@@ -15,7 +15,7 @@ public static class Cli
     public static readonly string Version = typeof(Cli).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
     public static bool IsCommand(string[] args) =>
-        args.Length > 0 && args[0] is "convert" or "run" or "pdf" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "lang-check" or "update" or "--help" or "-h" or "help" or "--version" or "-v";
+        args.Length > 0 && args[0] is "convert" or "run" or "pdf" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "lang-check" or "media" or "update" or "--help" or "-h" or "help" or "--version" or "-v";
 
     public static async Task<int> Run(string[] args, TextWriter? output = null)
     {
@@ -90,6 +90,8 @@ public static class Cli
                     return await RunAction(args[1], args.Skip(2), o, outPlace);
                 case "pdf":
                     return await PdfCli.Run(args.Skip(1).ToArray(), o, p => Files(p, o), (action, files) => RunJob(action, files, o, outPlace));
+                case "media":
+                    return await MediaCli.Run(args.Skip(1).ToArray(), o);
                 case "watch":
                     return await Watch(args.Skip(1).ToArray(), o);
                 case "preview":
@@ -115,7 +117,7 @@ public static class Cli
     {
         var files = Files(paths, o);
         if (files == null) return 2;
-        var action = Catalog.All(files).FirstOrDefault(a => a.Id == id);
+        var action = Catalog.All(files).FirstOrDefault(a => a.Id == id) ?? Services.FitSize.ById(id, files);
         if (action == null)
         {
             if (PdfCli.Instead(id) is { } instead) { o.WriteLine(instead); return 2; }
@@ -127,9 +129,16 @@ public static class Cli
     }
 
     /// <summary>Results stay next to the original unless --out (or the recipe itself) says otherwise: the panel's "Save results" is for drops.</summary>
-    static async Task<int> RunJob(PetalAction action, List<string> files, TextWriter o, string? outPlace)
+    internal static async Task<int> RunJob(PetalAction action, List<string> files, TextWriter o, string? outPlace)
     {
-        var job = await Jobs.RunHeadless(action, files, place: Output.For(action, Output.Beside, outPlace));
+        // Ctrl+C cancels like the card's button does, so nothing half-made stays behind; a second one ends it at once
+        using var stop = new CancellationTokenSource();
+        ConsoleCancelEventHandler h = (_, e) => { e.Cancel = !stop.IsCancellationRequested; stop.Cancel(); };
+        Console.CancelKeyPress += h;
+        Job job;
+        try { job = await Jobs.RunHeadless(action, files, place: Output.For(action, Output.Beside, outPlace), ct: stop.Token); }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { return 130; }
+        finally { Console.CancelKeyPress -= h; }
         Output.Place(job); // what a run that failed half-way did make goes there too
         foreach (var f in job.Outputs) o.WriteLine(f);
         if (!string.IsNullOrEmpty(job.Title)) o.WriteLine(job.Title);
@@ -440,7 +449,7 @@ public static class Cli
         return job.Failed ? 1 : 0;
     }
 
-    static List<string>? Files(IEnumerable<string> paths, TextWriter o)
+    internal static List<string>? Files(IEnumerable<string> paths, TextWriter o)
     {
         var list = new List<string>();
         foreach (var raw in paths)
@@ -479,6 +488,8 @@ public static class Cli
               … --out <subfolder|full path>                convert, run, recipe run: put results there (default: next to the original)
               convertino fetch <url> [--to <format>]       download into Downloads (http, https, data:), then convert
               convertino clip [--to <format>] [--out <dir>] save what's on the clipboard (a picture, text or copied files)
+              convertino run fit-20 <files…>               make a video, photo or PDF fit into 20 MB (any number)
+              convertino media trim|speech|join …          cut, transcribe or join videos ("convertino media" for the options)
               convertino update [--check]                  install the latest release (--check: only look)
               convertino model list|install|remove [id]    the optional offline AI models (Cut out is the default)
               convertino lang-check [checkout]             untranslated UI strings per language (run in a source checkout)
@@ -492,7 +503,7 @@ public static class Cli
         if (verb == "list")
         {
             foreach (var x in Services.Models.All)
-                o.WriteLine($"{x.Id,-14} {(x.Installed ? "installed" : x.Supported ? "-" : "n/a here"),-10} {Paths.HumanSize(x.Bytes),9}  {x.For}: {x.Name}");
+                o.WriteLine($"{x.Id,-14} {(x.Installed ? "installed" : x.Supported ? "-" : "n/a here"),-10} {Paths.HumanSize(x.Size),9}  {x.For}: {x.Name}");
             return 0;
         }
         if (verb is not ("install" or "status" or "remove")) { o.WriteLine("usage: convertino model list | install [id] | status [id] | remove [id]"); return 2; }
@@ -501,7 +512,7 @@ public static class Cli
         if (verb == "status") { o.WriteLine(m.Installed ? $"installed: {m.Path}" : $"not installed - run: convertino model install {m.Id}"); return 0; }
         if (verb == "remove") { Services.Models.Remove(m); o.WriteLine("removed"); return 0; }
         if (m.Installed) { o.WriteLine($"already installed: {m.Path}"); return 0; }
-        o.WriteLine($"Downloading {m.Name}, {Paths.HumanSize(m.Bytes)}...");
+        o.WriteLine($"Downloading {m.Name}, {Paths.HumanSize(m.Size)}...");
         int last = -1;
         await Services.Models.Download(m, (done, total) =>
         {

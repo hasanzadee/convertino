@@ -43,6 +43,9 @@
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <PackageReference Include="ZXing.Net" Version="0.16.11" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
+    <!-- speech to text: whisper.cpp (MIT), CPU natives only, 2-8 MB per system; the models are optional downloads -->
+    <PackageReference Include="Whisper.net" Version="1.9.6" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
     <PackageReference Include="PDFsharp" Version="6.2.4" />
     <!-- DWG / DXF, mail and Outlook .msg, RTF: all MIT but OpenMcdf (MPL-2.0) -->
     <PackageReference Include="ACadSharp" Version="3.8.67" />

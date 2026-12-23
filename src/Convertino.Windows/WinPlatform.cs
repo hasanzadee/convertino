@@ -73,7 +73,7 @@ public sealed class WinPlatform : IPlatform
         "addbg" => EditorHost.Background,
         "redact" => EditorHost.Redact,
         "sign" or "watermark" or "lock" or "unlock" or "fillform" => PdfEditors.ById(id),
-        _ => null,
+        _ => MediaWindows.ById(id),
     };
 
     public void Reveal(string path) => Shell.Reveal(path);

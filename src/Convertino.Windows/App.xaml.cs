@@ -152,6 +152,18 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 4 && e.Args[0] == "--media-snapshot")
+        {
+            Settings.Load();
+            Theme.Apply(e.Args[2]);
+            Convertino.Editors.MediaWindows.Snapshot(System.IO.Path.GetFullPath(e.Args[1]), [.. e.Args.Skip(3).Select(System.IO.Path.GetFullPath)]).ContinueWith(t =>
+            {
+                if (t.Exception != null) Log.Error("DEV media", t.Exception);
+                Dispatcher.BeginInvoke(() => Shutdown());
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+            return;
+        }
+
         if (e.Args.Length >= 3 && e.Args[0] == "--edit")
         {
             Settings.Load();
