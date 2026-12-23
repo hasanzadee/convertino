@@ -132,6 +132,7 @@ public sealed class FlowerView : Control
     {
         _pageCount = count; _page = page;
         if (!string.IsNullOrEmpty(name)) { _ringName = name; _ringUntil = _time + RingNameTime; }
+        else if (name != null) _ringUntil = 0; // "": back to the hub's own text at once
         Kick();
     }
 

@@ -38,6 +38,8 @@ public sealed class RingPager
     /// <summary>What was typed so far, as the hub shows it: in the layout's letters if they find something, else in Latin ones.</summary>
     public string Query { get; private set; } = "";
     public bool Searching => _latin.Length > 0;
+    /// <summary>Petals on all rings together.</summary>
+    public int Found => _rings.Sum(r => r.Petals.Count);
 
     /// <summary>A letter or digit key: <paramref name="latin"/> as on a US keyboard, <paramref name="local"/> as the user's layout has it. False when no petal would be left (the key is let go).</summary>
     public bool Type(char latin, char local)
