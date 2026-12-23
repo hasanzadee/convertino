@@ -345,6 +345,7 @@ public static partial class Renames
         }
         journal.Done = true;
         Write(journal);
+        Shelf.Renamed(moves.Select(m => (m.From, m.To)));
         Log.Info($"renamed {moves.Count} in {Path.GetDirectoryName(moves[0].From)}");
         return moves.Count;
     }
@@ -356,6 +357,14 @@ public static partial class Renames
         if (j is not { Done: true }) return null;
         var left = j.Moves.Where(m => Exists(m.To)).ToList();
         return left.Count == 0 ? null : (left.Count, j.When, Path.GetFileName(left[0].To));
+    }
+
+    /// <summary>The last rename as new path → old path, to follow files through an undo.</summary>
+    public static Dictionary<string, string> Moved()
+    {
+        var map = new Dictionary<string, string>(NameCmp);
+        if (Read() is { Done: true } j) foreach (var m in j.Moves) map[m.To] = m.From;
+        return map;
     }
 
     /// <summary>Give the last renamed files their old names back. Files deleted or renamed since are passed over; an old name taken by something else stops all of it.</summary>
@@ -377,6 +386,7 @@ public static partial class Renames
         try { Carry(undo); }
         catch { if (!back.Any(m => Exists(m.Temp))) Write(j); throw; }
         File.Delete(JournalPath);
+        Shelf.Renamed(back.Select(m => (m.From, m.To)));
         Log.Info($"rename undone: {back.Count}");
         return (back.Count, j.Moves.Count - left.Count);
     }

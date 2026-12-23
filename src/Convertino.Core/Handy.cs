@@ -61,6 +61,19 @@ public static class Shelf
         return n;
     }
 
+    /// <summary>Files on it got new names (Rename, or its Undo).</summary>
+    internal static void Renamed(IEnumerable<(string From, string To)> moves)
+    {
+        bool any = false;
+        lock (Gate)
+            foreach (var (i, to) in moves.Select(m => (Index: List.IndexOf(m.From), m.To)).Where(m => m.Index >= 0).ToList()) // all looked up first: names may swap
+            {
+                List[i] = to;
+                any = true;
+            }
+        if (any) Changed?.Invoke();
+    }
+
     public static void Remove(string file)
     {
         lock (Gate) List.Remove(file);

@@ -50,6 +50,7 @@ public sealed partial class Flyout : Window
         if (IsVisible) { HideAnimated(); return; }
         if ((DateTime.Now - _hiddenAt).TotalMilliseconds < 250) return; // click on tray that just closed us
         _stats = Stats.Load();
+        _undoSaid = _petalSaid = null;
         _animate = true;
         _langOpen = false;
         Build();
@@ -107,13 +108,14 @@ public sealed partial class Flyout : Window
     /// Dev: render the panel to a PNG over a soft wallpaper (Convertino.exe --panel out.png [theme] [demo] [recipes|builder] [langs]):
     /// recipes unfolds the Recipes card, builder also opens its builder on a sample chain, langs the Language picker.
     /// </summary>
-    public static void Snapshot(string outPath, Stats stats, string? recipes = null, bool langs = false)
+    public static void Snapshot(string outPath, Stats stats, string? recipes = null, bool langs = false, string? plugin = null)
     {
         const double scale = 2;
         var f = new Flyout { _stats = stats, _recipesOpen = recipes is "recipes" or "builder", _langOpen = langs };
         if (recipes == "builder") f._draft = new RecipeDraft { Steps = ["fithd", "to-webp"], Name = "Web-ready", Icon = "globe", Picking = true };
+        f.DevOpen(recipes, plugin);
         var wall = new DrawingVisual();
-        const double wallH = 1600; // an unfolded card makes the panel taller than a screen
+        const double wallH = 2600; // an unfolded card makes the panel taller than a screen
         double w = W + Pad * 2, h = wallH;
         using (var dc = wall.RenderOpen())
             dc.DrawDrawing(Convertino.Editors.BackgroundEditor.Backdrops[0].Paint(new Rect(0, 0, w, h), null));
@@ -222,7 +224,8 @@ public sealed partial class Flyout : Window
 
         // toggles
         stack.Children.Add(Label(L.T("Options")));
-        stack.Children.Add(Card(new StackPanel
+        var aiRow = ToggleRow(L.T("AI petals"), s.AiPetals, v => { s.AiPetals = v; s.Save(); });
+        var options = new StackPanel
         {
             Children =
             {
@@ -232,11 +235,15 @@ public sealed partial class Flyout : Window
                 ToggleRow(L.T("Double-tap Shift in Explorer"), s.DoubleShift, v => { s.DoubleShift = v; s.Save(); }),
                 ToggleRow(L.T("Notifications"), s.Notifications, v => { s.Notifications = v; s.Save(); }),
                 ToggleRow(L.T("Live preview"), s.LivePreview, v => { s.LivePreview = v; s.Save(); }),
-                ToggleRow(L.T("AI petals"), s.AiPetals, v => { s.AiPetals = v; s.Save(); }),
+                aiRow,
+                ToggleRow(L.T("Right-click menu in Explorer"), s.ExplorerMenu, v => { s.ExplorerMenu = v; s.Save(); Task.Run(ExplorerMenu.Sync); }, L.T("Your most used conversions for each type of file. On Windows 11 it's under “Show more options”.")),
                 ToggleRow(L.T("Tell me about new versions"), s.CheckForUpdates == true, Updates.Answer),
                 ToggleRow(L.T("Start with Windows"), s.LaunchAtStartup, v => { s.LaunchAtStartup = v; s.Save(); AutoStart.Apply(v); }),
             },
-        }, new Thickness(0)));
+        };
+        int ai = 1 + options.Children.IndexOf(aiRow);
+        foreach (var row in ModelRows()) options.Children.Insert(ai++, row);
+        stack.Children.Add(Card(options, new Thickness(0)));
 
         // no drag needed: the clipboard's flower and an area of the screen, each on a global shortcut
         stack.Children.Add(Label(L.T("Clipboard & screenshots")));
@@ -250,6 +257,10 @@ public sealed partial class Flyout : Window
             },
         }, new Thickness(0)));
 
+        // files as they are (FlyoutHandy.cs)
+        stack.Children.Add(Label(L.T("Shelf & phone")));
+        stack.Children.Add(FilesCard());
+
         // folders whose new files convert by themselves
         stack.Children.Add(Label(L.T("Watch folders")));
         stack.Children.Add(WatchCard());
@@ -257,6 +268,10 @@ public sealed partial class Flyout : Window
         // your own chains of petals, and where results go (FlyoutRecipes.cs)
         stack.Children.Add(Label(L.T("Recipes")));
         stack.Children.Add(RecipesCard());
+        stack.Children.Add(Label(L.T("Your petals")));
+        stack.Children.Add(PetalsCard());
+        stack.Children.Add(Label(L.T("Plugins")));
+        stack.Children.Add(PluginsCard());
         stack.Children.Add(Label(L.T("Save results")));
         stack.Children.Add(SaveCard());
 
@@ -474,9 +489,9 @@ public sealed partial class Flyout : Window
         return new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 5), Children = { icon, text } };
     }
 
-    UIElement ToggleRow(string text, bool value, Action<bool> set)
+    UIElement ToggleRow(string text, bool value, Action<bool> set, string? tip = null)
     {
-        var dp = new DockPanel { Margin = new Thickness(0, 6, 0, 6) };
+        var dp = new DockPanel { Margin = new Thickness(0, 6, 0, 6), ToolTip = tip, Background = Brushes.Transparent };
         var sw = Switch(value, set);
         DockPanel.SetDock(sw, Dock.Right);
         dp.Children.Add(sw);
@@ -835,6 +850,8 @@ public sealed class TrayIcon : IDisposable
         var area = Item(L.T("Capture an area"), () => Overlay.Shortcuts.Current?.Capture(delayMs: 250));
         area.ShortcutKeyDisplayString = s.CaptureHotkeyOn ? s.CaptureKey.Label : null;
         m.Items.Add(area);
+        m.Items.Add(Item(L.T("Open the shelf"), () => ShelfWindow.Open()));
+        m.Items.Add(Item(L.T("Receive from a phone…"), HandyHost.Receive));
         m.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         m.Items.Add(Item(L.T("Enabled"), () => { s.Enabled = !s.Enabled; s.Save(); Hotkey.Changed(); }, s.Enabled));
         var themes = new System.Windows.Forms.ToolStripMenuItem(L.T("Theme"));

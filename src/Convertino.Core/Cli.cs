@@ -471,6 +471,7 @@ public static class Cli
               convertino menu <files…>         open the flower for these files (file-manager integration)
               convertino menu --clipboard      the flower for what's on the clipboard (bind it to a key on Wayland)
               convertino menu --capture        capture an area of the screen, then its flower
+              convertino menu --shelf [files…] open the shelf, and put these files on it
 
             Command line:
               convertino convert <files…> --to <format>    e.g. convertino convert IMG_1234.HEIC --to jpg

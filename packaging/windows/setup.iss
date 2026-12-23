@@ -40,6 +40,8 @@ Filename: "{app}\Convertino.exe"; Flags: nowait
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM Convertino.exe"; Flags: runhidden; RunOnceId: "StopConvertino"
 
+Filename: "{app}\Convertino.exe"; Parameters: "--explorer-menu remove"; Flags: runhidden; RunOnceId: "ExplorerMenu"
+
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "Convertino"; ValueType: none; Flags: uninsdeletevalue dontcreatekey
 

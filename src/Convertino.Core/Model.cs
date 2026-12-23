@@ -113,6 +113,9 @@ public static class Kinds
         [".srt"] = Kind.Subtitles, [".vtt"] = Kind.Subtitles, [".ass"] = Kind.Subtitles, [".ssa"] = Kind.Subtitles, [".lrc"] = Kind.Subtitles,
     };
 
+    /// <summary>Every known extension, with its dot.</summary>
+    public static IReadOnlyCollection<string> Extensions => Map.Keys;
+
     public static Kind Of(string path)
     {
         if (Directory.Exists(path)) return Kind.Folder;

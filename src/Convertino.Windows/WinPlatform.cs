@@ -62,7 +62,7 @@ public sealed class WinPlatform : IPlatform
         "annotate" => EditorHost.Annotate,
         "addbg" => EditorHost.Background,
         "redact" => EditorHost.Redact,
-        _ => null,
+        _ => HandyHost.ById(id),
     };
 
     public void Reveal(string path) => Shell.Reveal(path);

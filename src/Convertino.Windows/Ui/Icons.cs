@@ -18,6 +18,8 @@ public static class Icons
         ["globe"] = "", ["qr"] = "", ["grid"] = "", ["slideshow"] = "", ["compare"] = "",
         // recipes and your own commands
         ["recipe"] = "\uE945", ["terminal"] = "\uE756",
+        // files as they are: rename, to the phone, the shelf; plugins
+        ["rename"] = "\uE8AC", ["phone"] = "\uE8EA", ["shelf"] = "\uE7B8", ["plugin"] = "\uEA86",
         // drops out of a browser
         ["download"] = "\uE896",
         // clipboard + screen capture

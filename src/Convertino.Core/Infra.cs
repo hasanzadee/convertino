@@ -184,6 +184,8 @@ public sealed class Settings
     public string SaveFolder { get; set; } = "";
     /// <summary>The user's own order, hidden and favourite petals, by kind of file ("image", "pdf", "mixed"): <see cref="Layouts"/>.</summary>
     public Dictionary<string, PetalLayout> Petals { get; set; } = [];
+    /// <summary>Windows: "Convertino" in Explorer's right-click menu.</summary>
+    public bool ExplorerMenu { get; set; }
     public List<RecentItem> Recent { get; set; } = [];
 
     [JsonIgnore] public static Settings Current { get; private set; } = new();

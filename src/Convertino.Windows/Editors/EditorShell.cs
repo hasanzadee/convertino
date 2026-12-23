@@ -123,7 +123,7 @@ public sealed class EditorShell : Window
         _root = new Border { Child = grid };
         Content = _root;
 
-        SourceInitialized += (_, _) => ApplyBackdrop();
+        SourceInitialized += (_, _) => ApplyBackdrop(this, _root);
         StateChanged += (_, _) => _root.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
         Closed += (_, _) => _done.TrySetResult(null);
         PreviewKeyDown += async (_, e) =>
@@ -136,9 +136,9 @@ public sealed class EditorShell : Window
 
     public void SetSubtitle(string s) => _subtitle.Text = s;
 
-    void ApplyBackdrop()
+    internal static void ApplyBackdrop(Window window, Border root)
     {
-        var hwnd = new WindowInteropHelper(this).Handle;
+        var hwnd = new WindowInteropHelper(window).Handle;
         var t = Theme.Current;
         int dark = t.IsDark ? 1 : 0;
         Win32.DwmSetWindowAttribute(hwnd, 20, ref dark, 4); // immersive dark mode
@@ -162,7 +162,7 @@ public sealed class EditorShell : Window
         // tint on top of the acrylic so the theme colour wins
         var c = t.Window;
         c.A = ok ? (byte)(t.IsDark ? 150 : 120) : (byte)255;
-        _root.Background = new SolidColorBrush(c);
+        root.Background = new SolidColorBrush(c);
     }
 
     async Task DoSave()
