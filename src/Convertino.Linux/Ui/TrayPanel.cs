@@ -895,7 +895,7 @@ public sealed partial class TrayPanel : Window
     {
         var sp = new StackPanel { Orientation = Orientation.Horizontal };
         sp.Children.Add(new IconView { Key = icon, Width = 13, Height = 13, Brush = B(T.SubText), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0) });
-        sp.Children.Add(new TextBlock { Text = text, FontSize = 12.5, Foreground = B(T.SubText), VerticalAlignment = VerticalAlignment.Center });
+        sp.Children.Add(new TextBlock { Text = text, FontSize = 12.5, Foreground = B(T.SubText), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 222 });
         var b = new Border { Child = sp, Padding = new Thickness(10, 6, 10, 6), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand) };
         b.PointerEntered += (_, _) => b.Background = B(T.IsDark ? A(Colors.White, .07) : A(Colors.White, .6));
         b.PointerExited += (_, _) => b.Background = Brushes.Transparent;

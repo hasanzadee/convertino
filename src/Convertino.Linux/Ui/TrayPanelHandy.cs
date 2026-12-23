@@ -33,7 +33,7 @@ public sealed partial class TrayPanel
         var chevron = new IconView { Key = open ? "up" : "down", Width = 12, Height = 12, Brush = B(T.SubText), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 2, 0) };
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, FontSize = 12.5, Foreground = B(T.Text), TextWrapping = TextWrapping.Wrap });
-        text.Children.Add(new TextBlock { Text = sub, FontSize = 11, Foreground = B(T.SubText), TextTrimming = TextTrimming.CharacterEllipsis });
+        text.Children.Add(new TextBlock { Text = sub, FontSize = 11, Foreground = B(T.SubText), TextWrapping = TextWrapping.Wrap });
         var head = new DockPanel { Background = Brushes.Transparent, Cursor = Hand, Margin = new Thickness(0, 4, 0, 4) };
         DockPanel.SetDock(chevron, Dock.Right);
         head.Children.Add(chevron);
@@ -220,7 +220,7 @@ public sealed partial class TrayPanel
         {
             var text = new StackPanel();
             text.Children.Add(new TextBlock { Text = L.T(m.For), FontSize = 12, Foreground = B(T.Text) });
-            text.Children.Add(new TextBlock { Text = $"{m.Name} · {Paths.HumanSize(Paths.SizeOf(m.Path))}", FontSize = 11, Foreground = B(T.SubText), TextTrimming = TextTrimming.CharacterEllipsis });
+            text.Children.Add(new TextBlock { Text = $"{m.Name} · {Paths.HumanSize(Paths.SizeOf(m.Path))}", FontSize = 11, Foreground = B(T.SubText), TextWrapping = TextWrapping.Wrap });
             var row = Removable(text, L.T("Delete the model (it can be downloaded again)"), () => { Models.Remove(m); return true; });
             row.Margin = new Thickness(12, 0, 0, 4);
             yield return row;

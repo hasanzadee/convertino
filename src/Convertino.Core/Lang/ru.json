@@ -1130,5 +1130,11 @@
   "This PDF is damaged, or made to crash programs: it wasn't opened": "Этот PDF повреждён или сделан, чтобы ронять программы: он не открыт",
   "{0} isn't there any more": "Файла {0} больше нет",
   "only one page or frame is kept": "остаётся только одна страница или кадр",
-  "{0} has several pages: only one of them would be left": "В {0} несколько страниц: осталась бы только одна"
+  "{0} has several pages: only one of them would be left": "В {0} несколько страниц: осталась бы только одна",
+  "web pages": "веб-страницы",
+  "books": "книги",
+  "mail": "письма",
+  "drawings": "чертежи",
+  "fonts": "шрифты",
+  "3D models": "3D-модели"
 }

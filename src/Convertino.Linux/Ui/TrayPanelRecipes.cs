@@ -56,7 +56,7 @@ public sealed partial class TrayPanel
         text.Children.Add(new TextBlock
         {
             Text = names.Count == 0 ? L.T("e.g. {0}", $"Web-ready = {L.T("Full HD")} → WEBP → {L.T("Clean")}") : string.Join(" · ", names),
-            FontSize = 11, Foreground = B(T.SubText), TextTrimming = TextTrimming.CharacterEllipsis,
+            FontSize = 11, Foreground = B(T.SubText), TextWrapping = TextWrapping.Wrap,
         });
         var head = new DockPanel { Background = Brushes.Transparent, Cursor = Hand, Margin = new Thickness(0, 4, 0, 4) };
         DockPanel.SetDock(chevron, Dock.Right);

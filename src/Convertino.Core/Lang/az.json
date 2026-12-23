@@ -1130,5 +1130,11 @@
   "This PDF is damaged, or made to crash programs: it wasn't opened": "Bu PDF zədəlidir və ya proqramları çökdürmək üçün hazırlanıb: açılmadı",
   "{0} isn't there any more": "{0} artıq yoxdur",
   "only one page or frame is kept": "yalnız bir səhifə və ya kadr qalır",
-  "{0} has several pages: only one of them would be left": "{0} bir neçə səhifəlidir: yalnız biri qalardı"
+  "{0} has several pages: only one of them would be left": "{0} bir neçə səhifəlidir: yalnız biri qalardı",
+  "web pages": "veb-səhifələr",
+  "books": "kitablar",
+  "mail": "məktublar",
+  "drawings": "çertyojlar",
+  "fonts": "şriftlər",
+  "3D models": "3D modellər"
 }

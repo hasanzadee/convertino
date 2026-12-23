@@ -1130,5 +1130,11 @@
   "This PDF is damaged, or made to crash programs: it wasn't opened": "此 PDF 已损坏或专门用于使程序崩溃，未打开",
   "{0} isn't there any more": "{0} 已不存在",
   "only one page or frame is kept": "仅保留一页或一帧",
-  "{0} has several pages: only one of them would be left": "{0} 有多页：只会留下其中一页"
+  "{0} has several pages: only one of them would be left": "{0} 有多页：只会留下其中一页",
+  "web pages": "网页",
+  "books": "电子书",
+  "mail": "邮件",
+  "drawings": "图纸",
+  "fonts": "字体",
+  "3D models": "3D 模型"
 }

@@ -1130,5 +1130,11 @@
   "This PDF is damaged, or made to crash programs: it wasn't opened": "Este PDF está danificado ou foi feito para travar programas: não foi aberto",
   "{0} isn't there any more": "{0} não está mais lá",
   "only one page or frame is kept": "só fica uma página ou quadro",
-  "{0} has several pages: only one of them would be left": "{0} tem várias páginas: só restaria uma"
+  "{0} has several pages: only one of them would be left": "{0} tem várias páginas: só restaria uma",
+  "web pages": "páginas web",
+  "books": "livros",
+  "mail": "e-mails",
+  "drawings": "desenhos técnicos",
+  "fonts": "fontes",
+  "3D models": "modelos 3D"
 }
