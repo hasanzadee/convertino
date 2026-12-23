@@ -84,27 +84,7 @@ public static class Cli
                     return await RunAction("to-" + fmt, rest, o, outPlace);
                 }
                 case "model":
-                {
-                    if (args.Length < 2 || args[1] is not ("install" or "status" or "remove"))
-                    {
-                        o.WriteLine("usage: convertino model install|status|remove   (the offline AI model behind Cut out)");
-                        return 2;
-                    }
-                    if (!Services.Cutout.Supported) { o.WriteLine("Cut out isn't available on this Mac (ONNX Runtime has no Intel-Mac build) - it needs Apple silicon."); return 2; }
-                    var path = Services.Cutout.ModelPath;
-                    if (args[1] == "status") { o.WriteLine(File.Exists(path) ? $"installed: {path}" : "not installed - run: convertino model install"); return 0; }
-                    if (args[1] == "remove") { if (File.Exists(path)) File.Delete(path); o.WriteLine("removed"); return 0; }
-                    if (File.Exists(path)) { o.WriteLine($"already installed: {path}"); return 0; }
-                    o.WriteLine($"Downloading BiRefNet-lite (MIT, {Paths.HumanSize(Services.Cutout.ModelBytes)}) from Hugging Face...");
-                    int last = -1;
-                    await Services.Cutout.Download((done, total) =>
-                    {
-                        int pct = (int)(done * 100 / Math.Max(1, total));
-                        if (pct != last && pct % 5 == 0) { last = pct; o.Write($"\r  {pct}%  "); }
-                    });
-                    o.WriteLine($"\rinstalled: {path}");
-                    return 0;
-                }
+                    return await Model(args.Skip(1).ToArray(), o);
                 case "run":
                     if (args.Length < 3) { o.WriteLine("usage: convertino run <action-id> <files…>"); return 2; }
                     return await RunAction(args[1], args.Skip(2), o, outPlace);
@@ -496,9 +476,35 @@ public static class Cli
               convertino fetch <url> [--to <format>]       download into Downloads (http, https, data:), then convert
               convertino clip [--to <format>] [--out <dir>] save what's on the clipboard (a picture, text or copied files)
               convertino update [--check]                  install the latest release (--check: only look)
-              convertino model install                     download the offline AI model for Cut out (224 MB)
+              convertino model list|install|remove [id]    the optional offline AI models (Cut out is the default)
               convertino lang-check [checkout]             untranslated UI strings per language (run in a source checkout)
               convertino --version
             """);
+    }
+
+    static async Task<int> Model(string[] args, TextWriter o)
+    {
+        string verb = args.FirstOrDefault() ?? "list", id = args.ElementAtOrDefault(1) ?? "cutout";
+        if (verb == "list")
+        {
+            foreach (var x in Services.Models.All)
+                o.WriteLine($"{x.Id,-14} {(x.Installed ? "installed" : x.Supported ? "-" : "n/a here"),-10} {Paths.HumanSize(x.Bytes),9}  {x.For}: {x.Name}");
+            return 0;
+        }
+        if (verb is not ("install" or "status" or "remove")) { o.WriteLine("usage: convertino model list | install [id] | status [id] | remove [id]"); return 2; }
+        if (Services.Models.Find(id) is not { } m) { o.WriteLine($"no model called \"{id}\" - see: convertino model list"); return 2; }
+        if (!m.Supported) { o.WriteLine($"{m.For} isn't available on this Mac (ONNX Runtime has no Intel-Mac build) - it needs Apple silicon."); return 2; }
+        if (verb == "status") { o.WriteLine(m.Installed ? $"installed: {m.Path}" : $"not installed - run: convertino model install {m.Id}"); return 0; }
+        if (verb == "remove") { Services.Models.Remove(m); o.WriteLine("removed"); return 0; }
+        if (m.Installed) { o.WriteLine($"already installed: {m.Path}"); return 0; }
+        o.WriteLine($"Downloading {m.Name}, {Paths.HumanSize(m.Bytes)}...");
+        int last = -1;
+        await Services.Models.Download(m, (done, total) =>
+        {
+            int pct = (int)(done * 100 / Math.Max(1, total));
+            if (pct != last && pct % 5 == 0) { last = pct; o.Write($"\r  {pct}%  "); }
+        });
+        o.WriteLine($"\rinstalled: {m.Path}");
+        return 0;
     }
 }

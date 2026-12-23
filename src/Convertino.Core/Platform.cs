@@ -46,6 +46,8 @@ public interface IJobUi
     /// <summary>Run on the UI thread.</summary>
     void Post(Action a);
     IJobView Show(PetalAction action, IReadOnlyList<string> files, ScreenPoint where);
+    /// <summary>A card with two buttons that stays until answered.</summary>
+    Task<bool> Ask(ScreenPoint where, string title, string text, string? icon, string yes, string no, string? tip) => Task.FromResult(false);
 }
 
 public static class Platform

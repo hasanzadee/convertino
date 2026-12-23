@@ -12,14 +12,8 @@ namespace Convertino.Services;
 /// </summary>
 public static class Cutout
 {
-    public const string ModelFile = "birefnet-lite.onnx";
-    public const string ModelUrl = "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/main/onnx/model.onnx";
-    public const string ModelSha256 = "5600024376F572A557870A5EB0AFB1E5961636BEF4E1E22132025467D0F03333";
-    public const long ModelBytes = 224_005_088;
-    public static string ModelPath => Path.Combine(Paths.AppData, "models", ModelFile);
-    /// <summary>ONNX Runtime ships no native library for Intel Macs.</summary>
-    public static bool Supported => !OperatingSystem.IsMacOS() || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64;
-    public static bool Available => Supported && File.Exists(ModelPath);
+    static string ModelPath => Models.Get("cutout").Path;
+    public static bool Available => Models.Get("cutout").Installed;
 
     // one inference at a time (DirectML sessions don't take concurrent runs); the model unloads after a few idle minutes
     static readonly SemaphoreSlim Gate = new(1, 1);
@@ -125,40 +119,6 @@ public static class Cutout
     const double EdgeSoftness = 2;
     const float AlphaLo = 0.04f, AlphaHi = 0.96f;
     static float Remap(float q) => Math.Clamp((q - AlphaLo) / (AlphaHi - AlphaLo), 0f, 1f);
-
-    /// <summary>One-time model download (Hugging Face), verified against its SHA-256.</summary>
-    public static async Task Download(Action<long, long>? progress = null, CancellationToken ct = default)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(ModelPath)!);
-        var part = ModelPath + ".part";
-        using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMinutes(30) })
-        {
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("Convertino/" + Cli.Version);
-            using var resp = await http.GetAsync(ModelUrl, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ct);
-            resp.EnsureSuccessStatusCode();
-            long total = resp.Content.Headers.ContentLength ?? ModelBytes;
-            await using var input = await resp.Content.ReadAsStreamAsync(ct);
-            await using var output = File.Create(part);
-            var buf = new byte[1 << 16];
-            long done = 0;
-            int read;
-            while ((read = await input.ReadAsync(buf, ct)) > 0)
-            {
-                await output.WriteAsync(buf.AsMemory(0, read), ct);
-                done += read;
-                progress?.Invoke(done, total);
-            }
-        }
-        string hash;
-        await using (var fs = File.OpenRead(part))
-            hash = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(fs, ct));
-        if (!hash.Equals(ModelSha256, StringComparison.OrdinalIgnoreCase))
-        {
-            File.Delete(part);
-            throw new IOException(L.En("model download is corrupted (SHA-256 mismatch)"));
-        }
-        File.Move(part, ModelPath, overwrite: true);
-    }
 
     #region model
 

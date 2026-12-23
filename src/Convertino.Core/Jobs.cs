@@ -22,11 +22,25 @@ public static class Jobs
             view.Progress(lastProgress);
         }
 
+        bool asking = false;
         var job = new Job
         {
             Inputs = files,
             Action = action,
             Where = where,
+            Ask = async (title, text, yes, no, tip) =>
+            {
+                var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                ui.Post(async () =>
+                {
+                    asking = true;
+                    try { answer.TrySetResult(await ui.Ask(where, title, text, action.Icon, yes, no, tip)); }
+                    catch (Exception ex) { answer.TrySetException(ex); }
+                    asking = false;
+                    if (answer.Task is { IsCompletedSuccessfully: true, Result: true } && !finished) EnsureView();
+                });
+                return await answer.Task;
+            },
             Token = cts.Token,
             OnProgress = p => ui.Post(() => { lastProgress = p; view?.Progress(p); }),
             Place = Output.For(action),
@@ -34,7 +48,7 @@ public static class Jobs
 
         // only show a progress card if the work is noticeable
         if (!action.Quick && !action.Interactive)
-            _ = Task.Delay(450).ContinueWith(_ => ui.Post(() => { if (!finished) EnsureView(); }));
+            _ = Task.Delay(450).ContinueWith(_ => ui.Post(() => { if (!finished && !asking) EnsureView(); }));
 
         Exception? error = null;
         var sw = System.Diagnostics.Stopwatch.StartNew();

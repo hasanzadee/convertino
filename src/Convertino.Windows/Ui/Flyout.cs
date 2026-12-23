@@ -232,6 +232,7 @@ public sealed partial class Flyout : Window
                 ToggleRow(L.T("Double-tap Shift in Explorer"), s.DoubleShift, v => { s.DoubleShift = v; s.Save(); }),
                 ToggleRow(L.T("Notifications"), s.Notifications, v => { s.Notifications = v; s.Save(); }),
                 ToggleRow(L.T("Live preview"), s.LivePreview, v => { s.LivePreview = v; s.Save(); }),
+                ToggleRow(L.T("AI petals"), s.AiPetals, v => { s.AiPetals = v; s.Save(); }),
                 ToggleRow(L.T("Tell me about new versions"), s.CheckForUpdates == true, Updates.Answer),
                 ToggleRow(L.T("Start with Windows"), s.LaunchAtStartup, v => { s.LaunchAtStartup = v; s.Save(); AutoStart.Apply(v); }),
             },

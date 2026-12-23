@@ -294,6 +294,15 @@ sealed class LinuxJobUi : IJobUi
         return new View(t);
     }
 
+    public Task<bool> Ask(ScreenPoint where, string title, string text, string? icon, string yes, string no, string? tip)
+    {
+        var answer = new TaskCompletionSource<bool>();
+        var t = Toasts.Create(where);
+        t.SetChoice(title, text, icon, yes, no, a => answer.TrySetResult(a), tip);
+        Toasts.Show(t);
+        return answer.Task;
+    }
+
     sealed class View(ToastWindow t) : IJobView
     {
         public Action? OnCancel { set => t.OnCancel = value; }

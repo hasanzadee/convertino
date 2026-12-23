@@ -63,6 +63,10 @@ public static class Catalog
         Id = id, Label = L.T(label), Icon = icon, Verb = L.T(verb), Short = L.T(label), Run = run, Interactive = interactive, Quick = quick,
     };
 
+    /// <summary>A tool that needs an optional AI model (<see cref="Models"/>): fetched on the first use, after asking. Null when it isn't offered here.</summary>
+    static PetalAction? Ai(string model, string id, string label, string icon, string verb, Func<Job, Task> run) => !Models.Offered(model) ? null
+        : Tool(id, label, icon, verb, async j => { await Models.Require(j, model); await run(j); });
+
     static PetalAction ZipA => Tool("zip", "Zip", "zip", "Compress to .zip", Misc.Zip);
     /// <summary>Word / Excel / PowerPoint with no office suite: the download page of the free one.</summary>
     static PetalAction GetOfficeA => Tool("getoffice", "LibreOffice", "download", "Get LibreOffice to convert documents", j =>
@@ -204,8 +208,7 @@ public static class Catalog
                 more.Add(Tool("gray", "B&W", "gray", "Black & white", Images.Grayscale));
                 more.AddRange(ImageTools.Petals(files)); // Messenger, Square, Rounded, Palette, Favicon, Copy, QR; Compare/Contact/Slideshow for several
 
-                // AI background removal only when its model is installed (convertino model install)
-                var cutout = Cutout.Available ? Tool("cutout", "Cut out", "cutout", "Remove background", Cutout.Run) : null;
+                var cutout = Ai("cutout", "cutout", "Cut out", "cutout", "Remove background", Cutout.Run);
                 if (single)
                 {
                     if (cutout != null) tools.Add(cutout);
