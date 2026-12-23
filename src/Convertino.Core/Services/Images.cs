@@ -32,6 +32,13 @@ public static class Images
         "gif" => MagickFormat.Gif,
         "jxl" => MagickFormat.Jxl,
         "qoi" => MagickFormat.Qoi,
+        "jp2" => MagickFormat.Jp2,
+        "tga" => MagickFormat.Tga,
+        "psd" => MagickFormat.Psd,
+        "exr" => MagickFormat.Exr,
+        "dds" => MagickFormat.Dds,
+        "ppm" => MagickFormat.Ppm,
+        "pcx" => MagickFormat.Pcx,
         _ => MagickFormat.Png,
     };
 
@@ -391,7 +398,7 @@ public static class Images
     static string EditExt(string src)
     {
         var ext = Kinds.Ext(src) switch { "jpeg" or "jfif" => "jpg", "tif" => "tiff", "heif" => "heic", var e => e };
-        if (ext is "dng" or "cr2" or "nef" or "arw") return "jpg";
+        if (ext is "dng" or "cr2" or "cr3" or "nef" or "arw" or "raf" or "orf" or "rw2" or "pef" or "srw" or "crw" or "mrw") return "jpg";
         return ext is "png" or "jpg" or "webp" or "avif" or "heic" or "tiff" or "bmp" or "gif" or "ico" or "jxl" or "qoi" && CanWrite(FormatOf(ext))
             ? ext : "png";
     }

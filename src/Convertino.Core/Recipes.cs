@@ -261,7 +261,8 @@ public static class Recipes
         (Kind.Image, "images", ["jpg", "png"]), (Kind.Pdf, "PDFs", ["pdf"]), (Kind.Video, "videos", ["mp4", "mov"]),
         (Kind.Audio, "audio", ["mp3", "wav"]), (Kind.Word, "documents", ["docx", "rtf"]), (Kind.Excel, "spreadsheets", ["xlsx", "csv"]),
         (Kind.Slides, "slides", ["pptx"]), (Kind.Text, "text", ["txt"]), (Kind.Markdown, "Markdown", ["md"]), (Kind.Data, "data", ["json", "yaml"]),
-        (Kind.Subtitles, "subtitles", ["srt", "vtt"]), (Kind.Archive, "archives", ["zip"]), (Kind.Folder, "folders", [FolderType]),
+        (Kind.Subtitles, "subtitles", ["srt", "vtt"]), (Kind.Web, "web pages", ["html"]), (Kind.Book, "books", ["epub"]), (Kind.Mail, "mail", ["eml"]), (Kind.Drawing, "drawings", ["dxf", "dwg"]),
+        (Kind.Font, "fonts", ["ttf"]), (Kind.Model, "3D models", ["stl"]), (Kind.Archive, "archives", ["zip"]), (Kind.Folder, "folders", [FolderType]),
     ];
 
     static readonly Dictionary<string, Kind> Aliases = new(StringComparer.OrdinalIgnoreCase)
@@ -342,7 +343,7 @@ public static class Recipes
     static readonly Dictionary<string, string> Fixed = new()
     {
         ["messenger"] = "jpg", ["rounded"] = "png", ["palette"] = "png", ["cutout"] = "png", ["cover"] = "png", ["frame"] = "png", ["qr"] = "png",
-        ["subtitles"] = "srt", ["zip"] = "zip", ["merge"] = "pdf", ["vcompress"] = "mp4", ["720p"] = "mp4",
+        ["subtitles"] = "srt", ["zip"] = "zip", ["merge"] = "pdf", ["mergepdf"] = "pdf", ["cbz"] = "cbz", ["attachments"] = FolderType, ["vcompress"] = "mp4", ["720p"] = "mp4",
         ["extract"] = FolderType, ["pdfimages"] = FolderType, ["split"] = FolderType, ["favicon"] = FolderType,
         ["ocr"] = NoFile, ["readqr"] = NoFile, ["md5"] = NoFile, ["sha1"] = NoFile, ["sha512"] = NoFile, ["verify"] = NoFile,
     };
@@ -356,7 +357,7 @@ public static class Recipes
         if (id.StartsWith("to-"))
         {
             // a document's pages: one picture or a folder of them, depending on how many it has
-            bool pages = Kinds.Of("x." + type) is Kind.Pdf or Kind.Word or Kind.Slides && Kinds.Of("x." + id[3..]) == Kind.Image;
+            bool pages = Kinds.Of("x." + type) is Kind.Pdf or Kind.Word or Kind.Slides or Kind.Excel or Kind.Web or Kind.Book or Kind.Mail or Kind.Drawing && Kinds.Of("x." + id[3..]) == Kind.Image && id != "to-svg";
             return pages ? null : id[3..];
         }
         if (Same.Contains(id)) return type;

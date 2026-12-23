@@ -72,7 +72,7 @@ public sealed class MacText : IOffice
     }
 
     /// <summary>Converts <paramref name="input"/> into <paramref name="work"/> and returns the file it made.</summary>
-    static async Task<string> Make(string input, string ext, string work, CancellationToken ct)
+    internal static async Task<string> Make(string input, string ext, string work, CancellationToken ct)
     {
         var inExt = Kinds.Ext(input);
         // plain text and HTML say nothing about their encoding: read them as UTF-8 when they are (Markdown's HTML always is)

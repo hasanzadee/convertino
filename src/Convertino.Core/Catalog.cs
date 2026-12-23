@@ -150,8 +150,21 @@ public static class Catalog
         bool single = files.Count == 1;
         string ext = Kinds.Ext(files[0]);
         List<PetalAction> conv = [], tools = [], more = [], formats = [];
-        var office = Platform.Current.Office;
-        bool hasOffice(Kind k) => office?.Supports(k) == true;
+        var office = Environment.GetEnvironmentVariable("CONVERTINO_NO_OFFICE") == "1" ? null : Platform.Current.Office;
+        // a real office suite lays documents out best; our own reader + the browser comes next, macOS's text system last
+        bool prints = Docs.Prints(files), reads = files.All(Docs.Reads);
+        bool hasOffice(Kind k) => office?.Supports(k) == true && !(office is MacText && prints && HtmlPdf.Browser != null);
+        void Print(string hint)
+        {
+            if (!prints) return;
+            conv.Add(Fmt("pdf", hint, j => HtmlPdf.Convert(j, merge: false)));
+            if (!single) conv.Add(Tool("mergepdf", "One PDF", "merge", L.T("Merge {0} files into one PDF", files.Count), j => HtmlPdf.Convert(j, merge: true)));
+        }
+        void As(params (string To, string Hint)[] formats)
+        {
+            if (!reads) return;
+            foreach (var (to, hint) in formats) if (!files.All(f => Kinds.Ext(f) == to || to == "html" && Docs.IsPage(f))) conv.Add(Fmt(to, hint, j => Docs.Convert_(j, to)));
+        }
 
         switch (kind)
         {
@@ -165,7 +178,9 @@ public static class Catalog
                 F(conv, "jpg", "universal", MagickFormat.Jpeg);
                 F(conv, "webp", "web", MagickFormat.WebP);
                 F(conv, "avif", "smallest", MagickFormat.Avif);
-                conv.Add(Fmt("pdf", single ? "document" : "one file", j => Pdfs.ImagesToPdf(j, merge: true)));
+                // an SVG stays a vector
+                if (files.All(f => Kinds.Ext(f) == "svg") && prints) conv.Add(Fmt("pdf", "vector", j => HtmlPdf.Convert(j, merge: true)));
+                else conv.Add(Fmt("pdf", single ? "document" : "one file", j => Pdfs.ImagesToPdf(j, merge: true)));
                 F(conv, "gif", "classic", MagickFormat.Gif);
                 // rarer formats get the last ring, one step back from Convert
                 F(formats, "heic", "Apple", MagickFormat.Heic);
@@ -174,6 +189,12 @@ public static class Catalog
                 F(formats, "bmp", "plain", MagickFormat.Bmp);
                 F(formats, "jxl", "JPEG XL", MagickFormat.Jxl);
                 F(formats, "qoi", "fast", MagickFormat.Qoi);
+                F(formats, "jp2", "JPEG 2000", MagickFormat.Jp2);
+                F(formats, "tga", "games", MagickFormat.Tga);
+                F(formats, "dds", "textures", MagickFormat.Dds);
+                F(formats, "psd", "Photoshop", MagickFormat.Psd);
+                F(formats, "exr", "HDR", MagickFormat.Exr);
+                F(formats, "ppm", "raw pixels", MagickFormat.Ppm);
                 conv.RemoveAll(a => a.Id == "to-" + Norm(ext));
                 formats.RemoveAll(a => a.Id == "to-" + Norm(ext));
                 // More tools: one tap, no window, a new file beside each source (the same for one image or many).
@@ -207,12 +228,14 @@ public static class Catalog
                     tools.Add(Tool("meta", "Clean", "tag", "Strip metadata & GPS", Images.StripMetadata));
                     if (cutout != null) tools.Add(cutout);
                     tools.Add(Tool("ocr", "Text", "ocr", "Copy text (OCR)", OcrToClipboard));
+                    tools.Add(Tool("cbz", "Comic", "picture", "Bind into a comic (CBZ)", Docs.ToCbz));
                     tools.Add(ZipA);
                 }
                 break;
             }
             case Kind.Pdf:
                 if (hasOffice(Kind.Pdf)) conv.Add(Fmt("docx", "Word", j => office!.Convert(j, "docx")));
+                else conv.Add(Fmt("docx", "text only", Docs.PdfToWord));
                 conv.Add(Fmt("jpg", "pages", j => Pdfs.ToImages(j, "jpg")));
                 conv.Add(Fmt("txt", "text", Pdfs.ToText));
                 conv.Add(Fmt("png", "pages", j => Pdfs.ToImages(j, "png")));
@@ -235,19 +258,30 @@ public static class Catalog
                 if (ext != "rtf") conv.Add(Fmt("rtf", "rich text", j => office!.Convert(j, "rtf")));
                 if (ext != "odt") conv.Add(Fmt("odt", "OpenDoc", j => office!.Convert(j, "odt")));
                 conv.Add(Fmt("html", "web", j => office!.Convert(j, "html")));
+                As(("md", "Markdown"), ("epub", "e-book"));
+                if (!single && prints) conv.Add(Tool("mergepdf", "One PDF", "merge", L.T("Merge {0} files into one PDF", files.Count), j => HtmlPdf.Convert(j, merge: true)));
                 tools.AddRange([ZipA, PathA, HashA]);
                 break;
-            case Kind.Excel when hasOffice(Kind.Excel) || files.All(Sheets.IsSheet):
+            case Kind.Word when reads:
+                Print("print");
+                As(("docx", "Word"), ("txt", "plain"), ("html", "web"), ("md", "Markdown"), ("epub", "e-book"));
+                if (prints) conv.Add(Fmt("png", "pages", j => HtmlPdf.ToImages(j, "png")));
+                tools.AddRange([ZipA, PathA, HashA]);
+                break;
+            case Kind.Excel when hasOffice(Kind.Excel) || files.All(Sheets.IsSheet) || prints:
             {
                 // CSV ⇄ XLSX, → JSON and the HTML / Markdown tables run in-process: no office suite needed, UTF-8 kept, every sheet converted
                 bool sheets = files.All(Sheets.IsSheet), viaOffice = hasOffice(Kind.Excel);
-                if (viaOffice) conv.Add(Fmt("pdf", "print", j => office!.Convert(j, "pdf")));
+                if (viaOffice) conv.Add(Fmt("pdf", "print", j => office!.Convert(j, "pdf"))); else Print("print");
+                if (single && ext is "csv" or "tsv" && Pim.LooksLikeContacts(files[0])) conv.Add(Fmt("vcf", "contacts", Pim.CsvToVcf));
+                if (!sheets && !viaOffice) { As(("html", "table"), ("txt", "plain"), ("md", "table")); tools.AddRange([ZipA, PathA, HashA]); break; }
                 if (ext != "xlsx") conv.Add(Fmt("xlsx", "Excel", j => sheets ? Data.Convert(j, "xlsx") : office!.Convert(j, "xlsx")));
                 if (ext != "csv") conv.Add(Fmt("csv", "UTF-8", j => sheets ? Data.Convert(j, "csv") : office!.Convert(j, "csv")));
                 if (viaOffice && ext != "ods") conv.Add(Fmt("ods", "OpenDoc", j => office!.Convert(j, "ods")));
                 conv.Add(Fmt("html", sheets ? "table" : "web", j => sheets ? Data.Convert(j, "html") : office!.Convert(j, "html")));
                 if (sheets) conv.Add(Fmt("json", "data", j => Data.Convert(j, "json")));
                 if (sheets) conv.Add(Fmt("md", "table", j => Data.Convert(j, "md")));
+                if (!viaOffice && prints) conv.Add(Fmt("png", "pages", j => HtmlPdf.ToImages(j, "png")));
                 tools.AddRange([ZipA, PathA, HashA]);
                 break;
             }
@@ -258,23 +292,32 @@ public static class Catalog
                 if (ext != "odp") conv.Add(Fmt("odp", "OpenDoc", j => office!.Convert(j, "odp")));
                 tools.AddRange([ZipA, PathA, HashA]);
                 break;
+            case Kind.Slides when prints:
+                Print("handout");
+                conv.Add(Fmt("png", "slides", j => HtmlPdf.ToImages(j, "png")));
+                conv.Add(Fmt("jpg", "slides", j => HtmlPdf.ToImages(j, "jpg")));
+                As(("txt", "plain"), ("md", "Markdown"));
+                tools.AddRange([ZipA, PathA, HashA]);
+                break;
             case Kind.Text:
                 if (hasOffice(Kind.Text))
                 {
                     conv.Add(Fmt("pdf", "print", j => office!.Convert(j, "pdf")));
                     conv.Add(Fmt("docx", "Word", j => office!.Convert(j, "docx")));
                 }
+                else { Print("print"); As(("docx", "Word")); }
+                As(("epub", "e-book"), ("html", "web"));
                 conv.Add(Tool("copytext", "Copy", "copy", "Copy contents", CopyText, quick: true));
                 tools.AddRange([ZipA, PathA, HashA, B64A]);
                 tools.AddRange(ImageTools.Petals(files)); // QR code of the text
                 break;
             case Kind.Markdown:
                 conv.Add(Fmt("html", "web page", Misc.MarkdownHtml));
-                if (hasOffice(Kind.Markdown))
-                {
-                    conv.Add(Fmt("pdf", "print", j => Misc.MarkdownVia(j, "pdf")));
-                    conv.Add(Fmt("docx", "Word", j => Misc.MarkdownVia(j, "docx")));
-                }
+                // the browser prints Markdown the way it reads on the web; an office suite only when there's none
+                if (HtmlPdf.Browser != null) Print("print");
+                else if (hasOffice(Kind.Markdown)) conv.Add(Fmt("pdf", "print", j => Misc.MarkdownVia(j, "pdf")));
+                if (hasOffice(Kind.Markdown)) conv.Add(Fmt("docx", "Word", j => Misc.MarkdownVia(j, "docx"))); else As(("docx", "Word"));
+                As(("epub", "e-book"), ("txt", "plain"));
                 conv.Add(Tool("copytext", "Copy", "copy", "Copy contents", CopyText, quick: true));
                 tools.AddRange([ZipA, PathA, HashA]);
                 break;
@@ -286,6 +329,7 @@ public static class Catalog
                 conv.Add(Fmt("mov", "Apple", j => Media.Convert(j, "mov")));
                 conv.Add(Fmt("mkv", "remux", j => Media.Convert(j, "mkv")));
                 conv.Add(Fmt("wav", "audio", j => Media.Convert(j, "wav")));
+                conv.Add(Fmt("avi", "old players", j => Media.Convert(j, "avi")));
                 conv.RemoveAll(a => a.Id == "to-" + ext);
                 tools.Add(Tool("vcompress", "Compress", "compress", "Smaller video", Media.Compress));
                 tools.Add(Tool("720p", "720p", "resize", "Downscale to 720p", Media.To720));
@@ -294,7 +338,7 @@ public static class Catalog
                 tools.Add(Tool("subtitles", "Subtitles", "subtitles", "Save subtitles as SRT", Subtitles.FromVideo));
                 break;
             case Kind.Audio when Media.Available:
-                foreach (var (e, h) in new[] { ("mp3", "universal"), ("m4a", "AAC"), ("wav", "raw"), ("flac", "lossless"), ("ogg", "Vorbis"), ("opus", "tiny") })
+                foreach (var (e, h) in new[] { ("mp3", "universal"), ("m4a", "AAC"), ("wav", "raw"), ("flac", "lossless"), ("ogg", "Vorbis"), ("opus", "tiny"), ("aiff", "Apple") })
                     if (e != ext) conv.Add(Fmt(e, h, j => Media.Convert(j, e)));
                 tools.Add(Tool("normalize", "Loudness", "volume", "Normalize volume", Media.Normalize));
                 tools.Add(Tool("trim", "Trim", "cut", "Trim silence", Media.TrimSilence));
@@ -353,6 +397,76 @@ public static class Catalog
                 tools.AddRange([ZipA, PathA, HashA]);
                 break;
             }
+            case Kind.Web:
+                Print("print");
+                As(("docx", "Word"), ("md", "Markdown"), ("txt", "plain"), ("epub", "e-book"));
+                if (prints) conv.Add(Fmt("png", "pages", j => HtmlPdf.ToImages(j, "png")));
+                if (reads) conv.Add(Tool("copytext", "Copy", "copy", "Copy contents", CopyText, quick: true));
+                tools.AddRange([ZipA, PathA, HashA, B64A]);
+                break;
+            case Kind.Book:
+                Print("A5");
+                As(("epub", "e-book"), ("docx", "Word"), ("txt", "plain"), ("md", "Markdown"), ("html", "web"));
+                tools.AddRange([PathA, HashA]);
+                break;
+            case Kind.Comic:
+                Print("pages");
+                if (files.Any(f => Kinds.Ext(f) != "cbz")) conv.Add(Fmt("cbz", "comic", Docs.ToCbz));
+                conv.AddRange([Tool("extract", "Extract", "folder", "Extract here", Archives.Extract), PathA]);
+                break;
+            case Kind.Mail:
+                Print("print");
+                As(("html", "web"), ("txt", "plain"), ("docx", "Word"), ("md", "Markdown"));
+                if (files.All(f => Kinds.Ext(f) != "mbox")) conv.Add(Tool("attachments", "Attachments", "folder", "Save the attachments", Docs.Attachments));
+                tools.AddRange([ZipA, PathA, HashA]);
+                break;
+            case Kind.Font:
+                foreach (var (to, hint) in new[] { ("ttf", "desktop"), ("woff2", "web"), ("woff", "older web") })
+                    if (files.Any(f => Kinds.Ext(f) is var x && x != to && !(to == "ttf" && x == "otf"))) conv.Add(Fmt(to, hint, j => Fonts.Convert(j, to), to == "ttf" ? "TTF / OTF" : null));
+                if (HtmlPdf.Browser != null) Print("specimen");
+                tools.AddRange([ZipA, B64A, PathA, HashA]);
+                break;
+            case Kind.Drawing:
+                Print("vector");
+                if (prints) conv.Add(Fmt("png", "picture", j => HtmlPdf.ToImages(j, "png")));
+                if (files.All(f => Kinds.Ext(f) != "svgz"))
+                {
+                    conv.Add(Fmt("svg", "vector", j => Cad.Convert(j, "svg")));
+                    if (files.Any(f => Kinds.Ext(f) != "dxf")) conv.Add(Fmt("dxf", "exchange", j => Cad.Convert(j, "dxf")));
+                    if (files.Any(f => Kinds.Ext(f) != "dwg")) conv.Add(Fmt("dwg", "AutoCAD", j => Cad.Convert(j, "dwg")));
+                }
+                tools.AddRange([ZipA, PathA, HashA]);
+                break;
+            case Kind.Model:
+                foreach (var (to, hint) in new[] { ("stl", "3D printing"), ("obj", "universal"), ("3mf", "3D printing"), ("glb", "web, AR"), ("ply", "scans"), ("off", "plain") })
+                    if (files.Any(f => Kinds.Ext(f) != to)) conv.Add(Fmt(to, hint, j => Models3d.Convert(j, to)));
+                conv.Add(Fmt("png", "picture", j => Models3d.Convert(j, "png")));
+                tools.AddRange([ZipA, PathA, HashA]);
+                break;
+            case Kind.Map:
+                foreach (var (to, hint) in new[] { ("gpx", "GPS"), ("kml", "Google Earth"), ("geojson", "web maps"), ("csv", "table"), ("svg", "drawing") })
+                    if (files.Any(f => Kinds.Ext(f) != to)) conv.Add(Fmt(to, hint, j => Geo.Convert(j, to), to == "geojson" ? "GeoJSON" : null));
+                Print("map");
+                tools.AddRange([ZipA, PathA, HashA]);
+                break;
+            case Kind.Contact:
+                conv.Add(Fmt("csv", "table", Pim.ToCsv));
+                Print("list");
+                As(("html", "web"));
+                conv.AddRange([ZipA, PathA]);
+                break;
+            case Kind.Notebook:
+                Print("print");
+                As(("html", "web"), ("md", "Markdown"), ("docx", "Word"));
+                conv.Add(Fmt("py", "script", async j => { foreach (var f in j.Inputs) { var dst = Paths.Beside(f, "py"); await File.WriteAllTextAsync(dst, Docs.NotebookToPython(f), new System.Text.UTF8Encoding(false), j.Token); j.Outputs.Add(dst); } }));
+                tools.AddRange([ZipA, PathA, HashA]);
+                break;
+            case Kind.Code:
+                Print("highlighted");
+                As(("html", "web"), ("docx", "Word"));
+                conv.Add(Tool("copytext", "Copy", "copy", "Copy contents", CopyText, quick: true));
+                tools.AddRange([ZipA, PathA, HashA, B64A]);
+                break;
             case Kind.Word or Kind.Excel or Kind.Slides:
                 // nothing here converts it: say what would, rather than offer an empty ring
                 conv.AddRange([GetOfficeA, ZipA, PathA, HashA]);

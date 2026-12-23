@@ -19,8 +19,12 @@ if (Test-Path (Join-Path $here 'app\Convertino.exe')) {
 
 Get-Process Convertino -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 400
-robocopy $src $dest /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+# (unins000.*: the uninstaller of a copy that came from Convertino-Setup.exe)
+robocopy $src $dest /MIR /XF unins000.exe unins000.dat unins000.msg /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "copy failed ($LASTEXITCODE)" }
+
+$reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6C1C6A52-5F0B-4F0A-9B0B-2F6A3E5B7C11}_is1'
+if (Test-Path $reg) { Set-ItemProperty $reg DisplayVersion ((Get-Item (Join-Path $dest 'Convertino.exe')).VersionInfo.ProductVersion -replace '\+.*') }
 
 $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Convertino.lnk'
 $sh = New-Object -ComObject WScript.Shell

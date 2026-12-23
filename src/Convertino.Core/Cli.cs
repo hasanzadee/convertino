@@ -1,3 +1,5 @@
+using Convertino.Services;
+
 namespace Convertino;
 
 /// <summary>
@@ -13,7 +15,7 @@ public static class Cli
     public static readonly string Version = typeof(Cli).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
     public static bool IsCommand(string[] args) =>
-        args.Length > 0 && args[0] is "convert" or "run" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "lang-check" or "--help" or "-h" or "help" or "--version" or "-v";
+        args.Length > 0 && args[0] is "convert" or "run" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "lang-check" or "update" or "--help" or "-h" or "help" or "--version" or "-v";
 
     public static async Task<int> Run(string[] args, TextWriter? output = null)
     {
@@ -39,6 +41,18 @@ public static class Cli
             }
             switch (args[0])
             {
+                case "update":
+                {
+                    var r = await Updates.Latest();
+                    if (r == null) { Console.Error.WriteLine("error: couldn't reach GitHub"); return 1; }
+                    if (r.Version <= Updates.Current) { Console.WriteLine($"{Version} is the latest version"); return 0; }
+                    Console.WriteLine($"{r.Version} is out (this is {Version}): {r.Url}");
+                    if (args.Contains("--check")) return 0;
+                    if (!Updates.CanInstall(r)) { Console.Error.WriteLine("error: this copy wasn't put here by Convertino's installer, so it can't replace itself; get the new version from the link"); return 1; }
+                    await Updates.Install(r);
+                    Console.WriteLine("checksum ok, installing; Convertino starts again in a moment");
+                    return 0;
+                }
                 case "lang-check":
                     return LangCheck.Run(args.Length > 1 ? args[1] : null, o);
                 case "--version" or "-v":
@@ -481,6 +495,7 @@ public static class Cli
               … --out <subfolder|full path>                convert, run, recipe run: put results there (default: next to the original)
               convertino fetch <url> [--to <format>]       download into Downloads (http, https, data:), then convert
               convertino clip [--to <format>] [--out <dir>] save what's on the clipboard (a picture, text or copied files)
+              convertino update [--check]                  install the latest release (--check: only look)
               convertino model install                     download the offline AI model for Cut out (224 MB)
               convertino lang-check [checkout]             untranslated UI strings per language (run in a source checkout)
               convertino --version

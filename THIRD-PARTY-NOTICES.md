@@ -9,7 +9,11 @@ Convertino is MIT-licensed. It builds on these projects (all used unmodified, vi
 | [PDFsharp](https://github.com/empira/PDFsharp) 6.2.x | MIT | PDF merge / split / rotate / metadata, images → PDF |
 | [Markdig](https://github.com/xoofx/markdig) | BSD-2-Clause | Markdown → HTML |
 | [SharpCompress](https://github.com/adamhathcock/sharpcompress) 0.50.7 | MIT | reading 7Z, RAR, ZIP, BZ2, XZ archives; writing 7Z |
-| [YamlDotNet](https://github.com/aaubry/YamlDotNet) 18.1.0 | MIT | reading YAML |
+| [YamlDotNet](https://github.com/aaubry/YamlDotNet) 18.1.2 | MIT | reading YAML |
+| [ACadSharp](https://github.com/DomCR/ACadSharp) 3.8.67 | MIT | reading and writing DWG / DXF |
+| [MimeKitLite](https://github.com/jstedfast/MimeKit) 4.18.1 | MIT | reading mail (EML, MBOX) |
+| [OpenMcdf](https://github.com/ironfede/openmcdf) 3.4.0 | MPL-2.0 | reading Outlook MSG containers (unmodified; source at the link) |
+| [RtfPipe](https://github.com/erdomke/RtfPipe) 2.0.7677 | MIT | reading RTF |
 | [Tomlyn](https://github.com/xoofx/Tomlyn) 2.10.1 | BSD-2-Clause | reading and writing TOML |
 | [MiniExcel](https://github.com/mini-software/MiniExcel) 1.46.0 | Apache-2.0 | reading and writing XLSX without an office suite |
 | [ZXing.Net](https://github.com/micjahn/ZXing.Net) 0.16.11 | Apache-2.0 | reading QR / Data Matrix / Aztec codes |
