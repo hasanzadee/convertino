@@ -69,6 +69,43 @@ public static class Fonts
         return new(fl, [.. Enumerable.Range(0, n).Select(i => (Encoding.ASCII.GetString(d, at + 12 + i * 16, 4), Cut(d, U32(d, at + 20 + i * 16), U32(d, at + 24 + i * 16))))]);
     }
 
+    internal static byte[] Assemble((string, byte[])[] tables) => Sfnt(new(0x00010000, [.. tables]));
+
+    /// <summary>One plain TrueType font out of a file (the first of a collection), or null when it's something else (CFF outlines, damaged).</summary>
+    internal static byte[]? TrueType(byte[] d)
+    {
+        try { return Read(d)[0] is { Flavor: not 0x4F54544F } f ? Sfnt(f) : null; }
+        catch (IOException) { return null; }
+    }
+
+    /// <summary>Does the font have a glyph for every character of the text?</summary>
+    internal static bool Covers(byte[] sfnt, string text)
+    {
+        var d = ReadSfnt(sfnt, 0).Tables.FirstOrDefault(t => t.Tag == "cmap").Data;
+        if (d == null) return false;
+        var maps = Enumerable.Range(0, U16(d, 2)).Select(i => (int)Math.Min(U32(d, 8 + i * 8), int.MaxValue)).Where(o => U16(d, o) is 4 or 12).ToList();
+        bool Has(int c) => maps.Any(o =>
+        {
+            if (U16(d, o) == 12)
+            {
+                for (long i = 0, n = U32(d, o + 12); i < n; i++)
+                    if (U32(d, (int)(o + 16 + i * 12)) is var a && a <= c && c <= U32(d, (int)(o + 20 + i * 12))) return U32(d, (int)(o + 24 + i * 12)) + (c - a) != 0;
+                return false;
+            }
+            int seg = U16(d, o + 6), ends = o + 14, starts = ends + seg + 2;
+            for (int i = 0; i < seg; i += 2)
+            {
+                if (c > U16(d, ends + i)) continue;
+                if (c < U16(d, starts + i)) return false;
+                int range = U16(d, starts + seg * 2 + i);
+                if (range == 0) return (c + U16(d, starts + seg + i) & 0xFFFF) != 0;
+                return U16(d, starts + seg * 2 + i + range + (c - U16(d, starts + i)) * 2) != 0;
+            }
+            return false;
+        });
+        return text.EnumerateRunes().Where(r => r.Value > 32 && r.Value != 0xA0).Distinct().All(r => Has(r.Value));
+    }
+
     static byte[] Unpack(Stream s, long size)
     {
         if (size is < 0 or > Max) throw Bad;

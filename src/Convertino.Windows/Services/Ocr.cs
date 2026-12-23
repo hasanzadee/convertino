@@ -30,7 +30,11 @@ public static class WinOcr
             bestScore = score;
             best = new OcrResult(text,
                 r.Lines.Select(l => Scale(Union(l.Words.Select(w => w.BoundingRect)), k)).ToList(),
-                r.Lines.SelectMany(l => l.Words).Select(w => Scale(ToRect(w.BoundingRect), k)).ToList());
+                r.Lines.SelectMany(l => l.Words).Select(w => Scale(ToRect(w.BoundingRect), k)).ToList())
+            {
+                Said = [.. r.Lines.SelectMany((l, i) => l.Words.Select(w => (w.Text, i)))],
+                Angle = r.TextAngle ?? 0,
+            };
         }
         return best!;
     }

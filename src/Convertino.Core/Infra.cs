@@ -182,6 +182,8 @@ public sealed class Settings
     public string SaveTo { get; set; } = "beside";
     public string SaveSubfolder { get; set; } = "Converted";
     public string SaveFolder { get; set; } = "";
+    /// <summary>The last watermark, so the next batch starts with it.</summary>
+    public Services.WatermarkLook Watermark { get; set; } = new();
     public List<RecentItem> Recent { get; set; } = [];
 
     [JsonIgnore] public static Settings Current { get; private set; } = new();

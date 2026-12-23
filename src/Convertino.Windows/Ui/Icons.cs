@@ -16,6 +16,8 @@ public static class Icons
         // image tools
         ["send"] = "", ["image"] = "", ["squareimg"] = "", ["rounded"] = "", ["palette"] = "",
         ["globe"] = "", ["qr"] = "", ["grid"] = "", ["slideshow"] = "", ["compare"] = "",
+        // PDF windows
+        ["sign"] = "\uE929", ["watermark"] = "\uEB42", ["lock"] = "\uE72E", ["unlock"] = "\uE785", ["form"] = "\uE9D5", ["searchable"] = "\uE773",
         // recipes and your own commands
         ["recipe"] = "\uE945", ["terminal"] = "\uE756",
         // drops out of a browser

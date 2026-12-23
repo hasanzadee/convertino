@@ -66,7 +66,7 @@ public static class Quartz
     const uint PremultipliedFirst = 2, ByteOrder32Little = 2 << 12;   // → BGRA in memory
 
     /// <summary>Render PDF pages to PNG with the system's own PDF engine (the one Preview uses).</summary>
-    public static List<byte[]> RenderPdf(string path, double dpi, CancellationToken ct, Action<double>? progress, int maxPages)
+    public static List<byte[]> RenderPdf(string path, double dpi, CancellationToken ct, Action<double>? progress, int maxPages, int first = 1)
     {
         var bytes = Encoding.UTF8.GetBytes(path);
         var url = CFURLCreateFromFileSystemRepresentation(IntPtr.Zero, bytes, bytes.Length, false);
@@ -79,9 +79,9 @@ public static class Quartz
         {
             if (CGPDFDocumentIsEncrypted(doc) && !CGPDFDocumentIsUnlocked(doc)) throw new IOException("This PDF is password-protected");
             int n = (int)Math.Min(CGPDFDocumentGetNumberOfPages(doc), maxPages);
-            var list = new List<byte[]>(n);
+            var list = new List<byte[]>();
             double scale = dpi / 72.0;
-            for (int i = 1; i <= n; i++)
+            for (int i = first; i <= n; i++)
             {
                 ct.ThrowIfCancellationRequested();
                 var page = CGPDFDocumentGetPage(doc, i);

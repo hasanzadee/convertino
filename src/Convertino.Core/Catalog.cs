@@ -79,6 +79,8 @@ public static class Catalog
     static PetalAction HashA => Tool("sha", "SHA-256", "hash", "Copy SHA-256 hash", Misc.Sha256, quick: true);
     static PetalAction B64A => Tool("b64", "Base64", "code", "Copy as data URI", Misc.Base64, quick: true);
     static PetalAction CopyA => Tool("copy", "Copy", "copy", "Copy to clipboard", Misc.CopyFiles, quick: true);
+    /// <summary>Exactly two documents with text in them, of the same kind or not.</summary>
+    static PetalAction? CompareA(IReadOnlyList<string> files) => DocDiff.Fits(files) ? Tool("comparedocs", "Compare", "compare", "Show what changed in the text", DocDiff.Run) : null;
     static PetalAction VerifyA => Tool("verify", "Verify", "check", "Verify checksum", FileTools.Verify);
     static PetalAction DupesA => Tool("dupes", "Duplicates", "search", "Find duplicate files", FileTools.Duplicates);
     static PetalAction SevenZA => Pack("7z", "7Z", "smallest", Archives.SevenZip);
@@ -140,13 +142,31 @@ public static class Catalog
         // mixed: images + PDFs can still become one PDF
         if (kinds.All(k => k is Kind.Image or Kind.Pdf))
             return new([Tool("merge", "Merge PDF", "merge", "Merge into one PDF", Pdfs.Merge), ZipA, PathA], [], title, badge);
-        return new([ZipA, SevenZA, TarGzA, DupesA, PathA, CopyA], [], title, badge);
+        List<PetalAction> any = [ZipA, SevenZA, TarGzA, DupesA, PathA, CopyA];
+        if (CompareA(files) is { } compare) any.Insert(0, compare);
+        return new(any, [], title, badge);
     }
 
     static PetalAction? Editor(string id, string label, string icon, string verb)
     {
         var run = Platform.Current.Editor(id);
         return run == null ? null : Tool(id, label, icon, verb, run, interactive: true);
+    }
+
+    /// <summary>Password, signature, form, watermark, text layer. A locked PDF starts with Unlock: nothing else works on it.</summary>
+    static IEnumerable<PetalAction> PdfWindows(IReadOnlyList<string> files)
+    {
+        bool single = files.Count == 1, locked = PdfLock.Locked(files);
+        PetalAction?[] list =
+        [
+            locked ? Editor("unlock", "Unlock", "unlock", "Remove the password") : null,
+            single && !locked ? Editor("sign", "Sign", "sign", "Put your signature or stamp on it") : null,
+            single && PdfFacts.Of(files[0]).Form ? Editor("fillform", "Fill in", "form", "Fill in the form") : null,
+            !locked && Searchable.Available ? Tool("searchable", "Searchable", "searchable", "Make a scan searchable", Searchable.Run) : null,
+            locked ? null : Editor("lock", "Password", "lock", "Set a password"),
+            locked ? null : Editor("watermark", "Watermark", "watermark", "Put a text or logo on it"),
+        ];
+        return list.OfType<PetalAction>();
     }
 
     static Pages ForKind(Kind kind, IReadOnlyList<string> files, string title, string badge)
@@ -206,6 +226,8 @@ public static class Catalog
                 more.Add(Tool("half", "Half", "half", "Half the size", Images.Half));
                 more.Add(Tool("fithd", "Full HD", "fithd", "Fit in 1920×1080", Images.FitFullHd));
                 more.Add(Tool("gray", "B&W", "gray", "Black & white", Images.Grayscale));
+                if (Editor("watermark", "Watermark", "watermark", "Put a text or logo on it") is { } mark) more.Add(mark);
+                if (Searchable.Available) more.Add(Tool("searchable", "Searchable PDF", "searchable", "Scan to a PDF you can search", Searchable.Run));
                 more.AddRange(ImageTools.Petals(files)); // Messenger, Square, Rounded, Palette, Favicon, Copy, QR; Compare/Contact/Slideshow for several
 
                 var cutout = Ai("cutout", "cutout", "Cut out", "cutout", "Remove background", Cutout.Run);
@@ -242,8 +264,10 @@ public static class Catalog
                 conv.Add(Fmt("jpg", "pages", j => Pdfs.ToImages(j, "jpg")));
                 conv.Add(Fmt("txt", "text", Pdfs.ToText));
                 conv.Add(Fmt("png", "pages", j => Pdfs.ToImages(j, "png")));
+                conv.Add(Fmt("xlsx", "tables", PdfTables.Run));
                 if (!single) tools.Add(Tool("merge", "Merge", "merge", L.T("Merge {0} PDFs", files.Count), Pdfs.Merge));
                 if (Pdfs.CanCompress) tools.Add(Tool("compress", "Compress", "compress", "Make the PDF smaller", Pdfs.Compress));
+                tools.AddRange(PdfWindows(files));
                 tools.Add(Tool("pdfimages", "Images", "picture", "Extract the images", Pdfs.ExtractImages));
                 tools.Add(Tool("pagenum", "Numbers", "hash", "Add page numbers", Pdfs.PageNumbers));
                 tools.Add(Tool("cover", "Cover", "camera", "First page as PNG", Pdfs.Cover));
@@ -504,6 +528,12 @@ public static class Catalog
             var ring = tools.Count > 0 ? tools : conv;
             ring.InsertRange(0, text);
             while (ring.Count > 8) ring.RemoveAt(ring.Count - 1);
+        }
+
+        if (CompareA(files) is { } compare)
+        {
+            var ring = tools.Count > 0 ? tools : conv;
+            ring.Insert(ring.Count > 0 && ring[0].Id == "merge" ? 1 : 0, compare);
         }
 
         if (conv.Count == 0) conv.AddRange([ZipA, PathA, HashA]);

@@ -148,7 +148,7 @@ public static class Pdfs
         job.Summary = Images.SizeSummary(job);
     }
 
-    static void WriteImagesPdf(IReadOnlyList<string> images, string dst, Job job)
+    internal static void WriteImagesPdf(IReadOnlyList<string> images, string dst, Job job)
     {
         using var doc = new PdfDocument();
         for (int i = 0; i < images.Count; i++)

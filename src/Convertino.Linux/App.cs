@@ -70,7 +70,7 @@ public sealed class App : Application
         _overlay = new OverlayController(_input);
         LinuxPlatform.ClipboardHost = _overlay.Host;
         Toasts.ScreensHost = _overlay.Host;
-        bool selftest = Environment.GetEnvironmentVariable("CONVERTINO_EDIT_SELFTEST") is { Length: > 0 };
+        bool selftest = (Environment.GetEnvironmentVariable("CONVERTINO_EDIT_SELFTEST") ?? Environment.GetEnvironmentVariable("CONVERTINO_PDF_SELFTEST")) is { Length: > 0 };
         if (!selftest)
         {
             // no drag needed: the clipboard's flower and an area capture, on global shortcuts (XGrabKey; under
@@ -106,6 +106,16 @@ public sealed class App : Application
         }
         Log.Info($"Convertino {Cli.Version} (Linux) started; session={Environment.GetEnvironmentVariable("XDG_SESSION_TYPE")} x11={x11}");
 
+        if (Environment.GetEnvironmentVariable("CONVERTINO_PDF_SELFTEST") is { Length: > 0 } pdfs)
+        {
+            Dispatcher.UIThread.Post(async () =>
+            {
+                Log.Info("DEV pdf windows: " + string.Join(" | ", await PdfEditors.DevShots(pdfs)));
+                (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+            });
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
         if (Environment.GetEnvironmentVariable("CONVERTINO_EDIT_SELFTEST") is { Length: > 0 } st)
         {
             Dispatcher.UIThread.Post(async () =>

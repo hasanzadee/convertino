@@ -50,6 +50,16 @@ public sealed class MacPlatform : IPlatform
         }
     }
 
+    public async Task<byte[]> RenderPdfPage(string path, int page, double dpi, CancellationToken ct)
+    {
+        try { return (await Task.Run(() => Quartz.RenderPdf(path, dpi, ct, null, page, page), ct))[0]; }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Error("CoreGraphics PDF page, trying poppler/Ghostscript", ex);
+            return await Poppler.Page(path, page, dpi, ct);
+        }
+    }
+
     public async Task<OcrResult> Ocr(byte[] image)
     {
         if (VisionOcr.Available)

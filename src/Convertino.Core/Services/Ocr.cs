@@ -5,7 +5,14 @@ using ImageMagick;
 
 namespace Convertino.Services;
 
-public sealed record OcrResult(string Text, List<RectD> Lines, List<RectD> Words);
+public sealed record OcrResult(string Text, List<RectD> Lines, List<RectD> Words)
+{
+    /// <summary>What each of <see cref="Words"/> says, and which of <see cref="Lines"/> it is on.</summary>
+    public List<(string Text, int Line)> Said { get; init; } = [];
+
+    /// <summary>Clockwise tilt of the text in degrees, when the engine straightened the picture: the boxes are then where the words are after turning it back around its centre.</summary>
+    public double Angle { get; init; }
+}
 
 public static class Ocr
 {
@@ -76,7 +83,11 @@ public static class Tesseract
                 .Where(l => !l.Contains(' ') && l != "osd" && l != "equ").ToList();
             // keep it to languages people actually type; all installed ones would slow recognition down a lot
             var wanted = new[] { "eng", "rus", "ukr", "deu", "fra", "spa", "ita", "por", "tur", "aze", "pol", "nld" };
-            var pick = wanted.Where(langs.Contains).Take(3).ToList();
+            // the computer's own language first, or it never makes the three (aze after eng, rus, ukr)
+            var own = CultureInfo.InstalledUICulture.ThreeLetterISOLanguageName;
+            var pick = wanted.OrderByDescending(l => l == own).Where(langs.Contains).Take(3).ToList();
+            // CONVERTINO_OCR_LANGS=aze+rus picks them by hand
+            if (Environment.GetEnvironmentVariable("CONVERTINO_OCR_LANGS") is { Length: > 0 } hand && hand.Split('+').Where(langs.Contains).ToList() is { Count: > 0 } mine) pick = mine;
             if (pick.Count == 0 && langs.Count > 0) pick.Add(langs[0]);
             _langs = string.Join('+', pick);
         }
@@ -117,14 +128,16 @@ public static class Tesseract
         }
         var sb = new StringBuilder();
         var lines = new List<RectD>();
+        var said = new List<(string, int)>();
         foreach (var g in words.GroupBy(w => (w.block, w.par, w.line)))
         {
             sb.AppendLine(string.Join(' ', g.Select(w => w.text)));
+            said.AddRange(g.Select(w => (w.text, lines.Count)));
             double x0 = g.Min(w => w.r.X), y0 = g.Min(w => w.r.Y);
             double x1 = g.Max(w => w.r.X + w.r.Width), y1 = g.Max(w => w.r.Y + w.r.Height);
             lines.Add(new RectD(x0, y0, x1 - x0, y1 - y0));
         }
-        return new OcrResult(sb.ToString().Trim(), lines, words.Select(w => w.r).ToList());
+        return new OcrResult(sb.ToString().Trim(), lines, words.GroupBy(w => (w.block, w.par, w.line)).SelectMany(g => g).Select(w => w.r).ToList()) { Said = said };
     }
 
     internal static (int code, string stdout, string stderr) Run(string exe, string args, string? cwd, int timeoutMs)

@@ -15,7 +15,7 @@ public static class Cli
     public static readonly string Version = typeof(Cli).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
     public static bool IsCommand(string[] args) =>
-        args.Length > 0 && args[0] is "convert" or "run" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "lang-check" or "update" or "--help" or "-h" or "help" or "--version" or "-v";
+        args.Length > 0 && args[0] is "convert" or "run" or "pdf" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "lang-check" or "update" or "--help" or "-h" or "help" or "--version" or "-v";
 
     public static async Task<int> Run(string[] args, TextWriter? output = null)
     {
@@ -25,7 +25,7 @@ public static class Cli
         {
             // --out <place> for convert, run and recipe run: where results go (default: next to the original)
             string? outPlace = null;
-            if (args[0] is "convert" or "run" || args is ["recipe", "run", ..])
+            if (args[0] is "convert" or "run" or "pdf" || args is ["recipe", "run", ..])
             {
                 int at = Array.IndexOf(args, "--out");
                 if (at > 0)
@@ -88,6 +88,8 @@ public static class Cli
                 case "run":
                     if (args.Length < 3) { o.WriteLine("usage: convertino run <action-id> <files…>"); return 2; }
                     return await RunAction(args[1], args.Skip(2), o, outPlace);
+                case "pdf":
+                    return await PdfCli.Run(args.Skip(1).ToArray(), o, p => Files(p, o), (action, files) => RunJob(action, files, o, outPlace));
                 case "watch":
                     return await Watch(args.Skip(1).ToArray(), o);
                 case "preview":
@@ -116,10 +118,11 @@ public static class Cli
         var action = Catalog.All(files).FirstOrDefault(a => a.Id == id);
         if (action == null)
         {
+            if (PdfCli.Instead(id) is { } instead) { o.WriteLine(instead); return 2; }
             o.WriteLine($"'{id}' isn't available for these files. Try: convertino actions {string.Join(' ', files.Select(Quote))}");
             return 2;
         }
-        if (action.Interactive) { o.WriteLine($"'{id}' opens an editor — use the desktop app (drag + Shift)."); return 2; }
+        if (action.Interactive) { o.WriteLine(PdfCli.Instead(id) ?? $"'{id}' opens an editor — use the desktop app (drag + Shift)."); return 2; }
         return await RunJob(action, files, o, outPlace);
     }
 
@@ -466,6 +469,7 @@ public static class Cli
             Command line:
               convertino convert <files…> --to <format>    e.g. convertino convert IMG_1234.HEIC --to jpg
               convertino run <action> <files…>             e.g. convertino run compress *.png
+              convertino pdf lock|unlock|sign|watermark|form …  passwords, signatures, watermarks and forms (see: convertino pdf --help)
               convertino actions <files…>                  list what's possible for these files
               convertino watch <folder> --to <format>      convert every new file in a folder (also: watch add|list|remove)
               convertino preview <images…> [--full]        what each petal would give: estimated, then exact sizes
