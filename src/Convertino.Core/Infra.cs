@@ -182,6 +182,8 @@ public sealed class Settings
     public string SaveTo { get; set; } = "beside";
     public string SaveSubfolder { get; set; } = "Converted";
     public string SaveFolder { get; set; } = "";
+    /// <summary>The user's own order, hidden and favourite petals, by kind of file ("image", "pdf", "mixed"): <see cref="Layouts"/>.</summary>
+    public Dictionary<string, PetalLayout> Petals { get; set; } = [];
     public List<RecentItem> Recent { get; set; } = [];
 
     [JsonIgnore] public static Settings Current { get; private set; } = new();

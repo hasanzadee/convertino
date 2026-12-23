@@ -36,6 +36,8 @@ public sealed class CustomCommand
     public string? Output { get; set; }
     /// <summary>Seconds before it's stopped.</summary>
     public int Timeout { get; set; } = 300;
+    /// <summary>It comes from an installed plugin, not from recipes.json (messages point elsewhere then).</summary>
+    [JsonIgnore] public bool Plugin { get; set; }
 }
 
 /// <summary>What recipes.json holds.</summary>
@@ -524,6 +526,17 @@ public static class Recipes
         var file = Load();
         return Samples.Where(s => s.Kind != Kind.Folder && s.Types.Any(t => StepsFor([Probe(t)], file).Any(a => !a.Interactive)))
             .Select(s => (s.Kind, L.T(s.Name))).ToList();
+    }
+
+    /// <summary>Kinds with a stand-in file, by name, for the petal editor.</summary>
+    internal static List<(Kind Kind, string Name)> SampleKinds() => Samples.Select(s => (s.Kind, L.T(s.Name))).ToList();
+
+    /// <summary>Stand-ins for files of a kind: each of its types alone, then two of the first.</summary>
+    internal static IEnumerable<IReadOnlyList<string>> Stand(Kind kind)
+    {
+        var types = Samples.FirstOrDefault(s => s.Kind == kind).Types ?? [];
+        foreach (var t in types) yield return [Probe(t)];
+        if (types.Length > 0 && types[0] != FolderType) yield return [Probe(types[0]), Path.Combine(Paths.Temp, "probe", "other." + types[0])];
     }
 
     /// <summary>For the builder: the petals that can come after these steps, for files of this kind (none after a clipboard step).</summary>

@@ -124,7 +124,7 @@ public static partial class Commands
         return found;
     }
 
-    static async Task Run(CustomCommand c, Job job)
+    internal static async Task Run(CustomCommand c, Job job)
     {
         if (Resolve(c.Program, out var problem, out bool script) is not { } exe)
         {
@@ -132,7 +132,7 @@ public static partial class Commands
             job.Title = problem;
             job.Summary = script
                 ? L.T("Batch files and scripts would go through cmd.exe, which reads & | ^ in file names as commands: point \"program\" at an .exe (powershell.exe -File …, python.exe …)")
-                : L.T("Install it, or give its full path in recipes.json ({0})", c.Name);
+                : c.Plugin ? L.T("{0} needs it: install it first", c.Name) : L.T("Install it, or give its full path in recipes.json ({0})", c.Name);
             return;
         }
         int n = job.Inputs.Count;
@@ -163,6 +163,7 @@ public static partial class Commands
                 RedirectStandardError = true,
             };
             foreach (var a in c.Args) psi.ArgumentList.Add(Expand(a, vars));
+            if (c.Plugin) psi.Environment["PYTHONDONTWRITEBYTECODE"] = "1"; // __pycache__ would land in the plugin and count as a change
             Log.Info($"cmd {c.Name}: {exe} [{string.Join("] [", psi.ArgumentList)}]");
 
             var (code, last) = await Execute(c, psi, job.Token, () =>
@@ -174,7 +175,7 @@ public static partial class Commands
             {
                 job.Failed = true;
                 job.Title = L.T("{0} took too long", c.Name);
-                job.Summary = where + L.T("stopped after {0} s (\"timeout\" in recipes.json)", c.Timeout);
+                job.Summary = where + (c.Plugin ? L.T("stopped after {0} s", c.Timeout) : L.T("stopped after {0} s (\"timeout\" in recipes.json)", c.Timeout));
                 return;
             }
             if (code != 0)
@@ -189,7 +190,7 @@ public static partial class Commands
             {
                 job.Failed = true;
                 job.Title = L.T("{0} made nothing", c.Name);
-                job.Summary = where + L.T("it finished, but {0} isn't there (check \"output\" in recipes.json)", Path.GetFileName(output));
+                job.Summary = where + (c.Plugin ? L.T("it finished, but {0} isn't there", Path.GetFileName(output)) : L.T("it finished, but {0} isn't there (check \"output\" in recipes.json)", Path.GetFileName(output)));
                 return;
             }
             job.Outputs.Add(output);

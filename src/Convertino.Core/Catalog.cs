@@ -24,11 +24,14 @@ public sealed record Pages(List<PetalAction> Convert, List<PetalAction> Tools, s
     /// <summary>Your recipes and commands that fit these files (<see cref="Convertino.Recipes"/>): one flip from Convert.</summary>
     public List<PetalAction> Recipes { get; init; } = [];
 
+    /// <summary>Petals of installed plugins (<see cref="Convertino.Plugins"/>), after the recipes.</summary>
+    public List<PetalAction> Plugins { get; init; } = [];
+
     /// <summary>What the first ring is called when it isn't plain conversions (a screenshot's "Quick" ring).</summary>
     public string FirstRing { get; init; } = "Convert";
 
-    /// <summary>The rings in flip order, Convert → Recipes → Tools → More tools → More formats, empty ones left out.</summary>
-    public IReadOnlyList<Ring> Rings => [.. Split(FirstRing, Convert), .. Split("Recipes", Recipes), .. Split("Tools", Tools), .. Split("More tools", More), .. Split("More formats", MoreFormats)];
+    /// <summary>The rings in flip order, Convert → Recipes → Plugins → Tools → More tools → More formats, empty ones left out.</summary>
+    public IReadOnlyList<Ring> Rings => [.. Split(FirstRing, Convert), .. Split("Recipes", Recipes), .. Split("Plugins", Plugins), .. Split("Tools", Tools), .. Split("More tools", More), .. Split("More formats", MoreFormats)];
 
     static IEnumerable<Ring> Split(string name, List<PetalAction> petals)
     {
@@ -103,12 +106,8 @@ public static class Catalog
             yield return Tool(id, label, "hash", L.T("Copy {0} hash", label), j => FileTools.CopyHash(j, label));
     }
 
-    /// <summary>Every action reachable for these files (all rings), for the CLI.</summary>
-    public static IEnumerable<PetalAction> All(IReadOnlyList<string> files)
-    {
-        var p = For(files);
-        return p.Convert.Concat(p.Recipes).Concat(p.Tools).Concat(p.More).Concat(p.MoreFormats);
-    }
+    /// <summary>Every action reachable for these files (all rings, hidden petals too), for the CLI.</summary>
+    public static IEnumerable<PetalAction> All(IReadOnlyList<string> files) => Layouts.All(Full(files));
 
     /// <summary>The built-in petals alone, without your recipes and commands: what a recipe's steps are made of.</summary>
     public static IEnumerable<PetalAction> Builtin(IReadOnlyList<string> files)
@@ -117,10 +116,14 @@ public static class Catalog
         return p.Convert.Concat(p.Tools).Concat(p.More).Concat(p.MoreFormats);
     }
 
-    public static Pages For(IReadOnlyList<string> files)
+    /// <summary>The flower for these files, in the user's own arrangement (<see cref="Layouts"/>).</summary>
+    public static Pages For(IReadOnlyList<string> files) => Layouts.Apply(files, Full(files));
+
+    /// <summary>All of it, before anything is hidden or moved.</summary>
+    public static Pages Full(IReadOnlyList<string> files)
     {
         var p = Base(files);
-        return Convertino.Recipes.Petals(files, p) is { Count: > 0 } mine ? p with { Recipes = mine } : p;
+        return p with { Recipes = Convertino.Recipes.Petals(files, p), Plugins = Convertino.Plugins.Petals(files), More = [.. p.More, .. Handy.Petals(files)] };
     }
 
     static Pages Base(IReadOnlyList<string> files)
