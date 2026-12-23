@@ -79,6 +79,8 @@ public static class Catalog
     static PetalAction HashA => Tool("sha", "SHA-256", "hash", "Copy SHA-256 hash", Misc.Sha256, quick: true);
     static PetalAction B64A => Tool("b64", "Base64", "code", "Copy as data URI", Misc.Base64, quick: true);
     static PetalAction CopyA => Tool("copy", "Copy", "copy", "Copy to clipboard", Misc.CopyFiles, quick: true);
+    /// <summary>Exactly two documents with text in them, of the same kind or not.</summary>
+    static PetalAction? CompareA(IReadOnlyList<string> files) => DocDiff.Fits(files) ? Tool("comparedocs", "Compare", "compare", "Show what changed in the text", DocDiff.Run) : null;
     static PetalAction VerifyA => Tool("verify", "Verify", "check", "Verify checksum", FileTools.Verify);
     static PetalAction DupesA => Tool("dupes", "Duplicates", "search", "Find duplicate files", FileTools.Duplicates);
     static PetalAction SevenZA => Pack("7z", "7Z", "smallest", Archives.SevenZip);
@@ -140,7 +142,9 @@ public static class Catalog
         // mixed: images + PDFs can still become one PDF
         if (kinds.All(k => k is Kind.Image or Kind.Pdf))
             return new([Tool("merge", "Merge PDF", "merge", "Merge into one PDF", Pdfs.Merge), ZipA, PathA], [], title, badge);
-        return new([ZipA, SevenZA, TarGzA, DupesA, PathA, CopyA], [], title, badge);
+        List<PetalAction> any = [ZipA, SevenZA, TarGzA, DupesA, PathA, CopyA];
+        if (CompareA(files) is { } compare) any.Insert(0, compare);
+        return new(any, [], title, badge);
     }
 
     static PetalAction? Editor(string id, string label, string icon, string verb)
@@ -524,6 +528,12 @@ public static class Catalog
             var ring = tools.Count > 0 ? tools : conv;
             ring.InsertRange(0, text);
             while (ring.Count > 8) ring.RemoveAt(ring.Count - 1);
+        }
+
+        if (CompareA(files) is { } compare)
+        {
+            var ring = tools.Count > 0 ? tools : conv;
+            ring.Insert(ring.Count > 0 && ring[0].Id == "merge" ? 1 : 0, compare);
         }
 
         if (conv.Count == 0) conv.AddRange([ZipA, PathA, HashA]);
