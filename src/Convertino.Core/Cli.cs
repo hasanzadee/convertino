@@ -15,7 +15,7 @@ public static class Cli
     public static readonly string Version = typeof(Cli).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
     public static bool IsCommand(string[] args) =>
-        args.Length > 0 && args[0] is "convert" or "run" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "lang-check" or "update" or "--help" or "-h" or "help" or "--version" or "-v";
+        args.Length > 0 && args[0] is "convert" or "run" or "pdf" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "rename" or "send" or "receive" or "plugin" or "petals" or "lang-check" or "media" or "photo-selftest" or "update" or "--help" or "-h" or "help" or "--version" or "-v";
 
     public static async Task<int> Run(string[] args, TextWriter? output = null)
     {
@@ -25,7 +25,7 @@ public static class Cli
         {
             // --out <place> for convert, run and recipe run: where results go (default: next to the original)
             string? outPlace = null;
-            if (args[0] is "convert" or "run" || args is ["recipe", "run", ..])
+            if (args[0] is "convert" or "run" or "pdf" || args is ["recipe", "run", ..])
             {
                 int at = Array.IndexOf(args, "--out");
                 if (at > 0)
@@ -55,6 +55,8 @@ public static class Cli
                 }
                 case "lang-check":
                     return LangCheck.Run(args.Length > 1 ? args[1] : null, o);
+                case "photo-selftest": // dev
+                    return await Services.PhotoSelfTest.Run(args.Length > 1 ? args[1] : Path.Combine(Paths.Temp, "photo-selftest"), o);
                 case "--version" or "-v":
                     o.WriteLine($"Convertino {Version}");
                     return 0;
@@ -69,6 +71,7 @@ public static class Cli
                     o.WriteLine($"{p.Title}");
                     o.WriteLine("  convert: " + string.Join("  ", p.Convert.Select(a => $"{a.Id}")));
                     if (p.Recipes.Count > 0) o.WriteLine("  recipes: " + string.Join("  ", p.Recipes.Select(a => a.Id)));
+                    if (p.Plugins.Count > 0) o.WriteLine("  plugins: " + string.Join("  ", p.Plugins.Select(a => a.Id)));
                     if (p.Tools.Count > 0) o.WriteLine("  tools:   " + string.Join("  ", p.Tools.Select(a => a.Interactive ? $"({a.Id})" : a.Id)));
                     if (p.More.Count > 0) o.WriteLine("  more:    " + string.Join("  ", p.More.Select(a => a.Interactive ? $"({a.Id})" : a.Id)));
                     if (p.MoreFormats.Count > 0) o.WriteLine("  formats: " + string.Join("  ", p.MoreFormats.Select(a => a.Id)));
@@ -84,30 +87,14 @@ public static class Cli
                     return await RunAction("to-" + fmt, rest, o, outPlace);
                 }
                 case "model":
-                {
-                    if (args.Length < 2 || args[1] is not ("install" or "status" or "remove"))
-                    {
-                        o.WriteLine("usage: convertino model install|status|remove   (the offline AI model behind Cut out)");
-                        return 2;
-                    }
-                    if (!Services.Cutout.Supported) { o.WriteLine("Cut out isn't available on this Mac (ONNX Runtime has no Intel-Mac build) - it needs Apple silicon."); return 2; }
-                    var path = Services.Cutout.ModelPath;
-                    if (args[1] == "status") { o.WriteLine(File.Exists(path) ? $"installed: {path}" : "not installed - run: convertino model install"); return 0; }
-                    if (args[1] == "remove") { if (File.Exists(path)) File.Delete(path); o.WriteLine("removed"); return 0; }
-                    if (File.Exists(path)) { o.WriteLine($"already installed: {path}"); return 0; }
-                    o.WriteLine($"Downloading BiRefNet-lite (MIT, {Paths.HumanSize(Services.Cutout.ModelBytes)}) from Hugging Face...");
-                    int last = -1;
-                    await Services.Cutout.Download((done, total) =>
-                    {
-                        int pct = (int)(done * 100 / Math.Max(1, total));
-                        if (pct != last && pct % 5 == 0) { last = pct; o.Write($"\r  {pct}%  "); }
-                    });
-                    o.WriteLine($"\rinstalled: {path}");
-                    return 0;
-                }
+                    return await Model(args.Skip(1).ToArray(), o);
                 case "run":
                     if (args.Length < 3) { o.WriteLine("usage: convertino run <action-id> <files…>"); return 2; }
                     return await RunAction(args[1], args.Skip(2), o, outPlace);
+                case "pdf":
+                    return await PdfCli.Run(args.Skip(1).ToArray(), o, p => Files(p, o), (action, files) => RunJob(action, files, o, outPlace));
+                case "media":
+                    return await MediaCli.Run(args.Skip(1).ToArray(), o);
                 case "watch":
                     return await Watch(args.Skip(1).ToArray(), o);
                 case "preview":
@@ -118,6 +105,14 @@ public static class Cli
                     return await FetchUrl(args.Skip(1).ToArray(), o);
                 case "clip":
                     return await Clip(args.Skip(1).ToArray(), o);
+                case "petals":
+                    return Layouts.Command(args[1..], o);
+                case "plugin":
+                    return Plugins.Command(args[1..], o);
+                case "send" or "receive":
+                    return await Services.PhoneShare.Command(args, o);
+                case "rename":
+                    return args is [_, "--selftest", var at] ? Services.Renames.SelfTest(at, o) : Services.Renames.Command(args[1..], o);
             }
         }
         catch (Exception ex)
@@ -133,20 +128,28 @@ public static class Cli
     {
         var files = Files(paths, o);
         if (files == null) return 2;
-        var action = Catalog.All(files).FirstOrDefault(a => a.Id == id);
+        var action = Catalog.All(files).FirstOrDefault(a => a.Id == id) ?? Services.FitSize.ById(id, files);
         if (action == null)
         {
+            if (PdfCli.Instead(id) is { } instead) { o.WriteLine(instead); return 2; }
             o.WriteLine($"'{id}' isn't available for these files. Try: convertino actions {string.Join(' ', files.Select(Quote))}");
             return 2;
         }
-        if (action.Interactive) { o.WriteLine($"'{id}' opens an editor — use the desktop app (drag + Shift)."); return 2; }
+        if (action.Interactive) { o.WriteLine(PdfCli.Instead(id) ?? $"'{id}' opens an editor — use the desktop app (drag + Shift)."); return 2; }
         return await RunJob(action, files, o, outPlace);
     }
 
     /// <summary>Results stay next to the original unless --out (or the recipe itself) says otherwise: the panel's "Save results" is for drops.</summary>
-    static async Task<int> RunJob(PetalAction action, List<string> files, TextWriter o, string? outPlace)
+    internal static async Task<int> RunJob(PetalAction action, List<string> files, TextWriter o, string? outPlace)
     {
-        var job = await Jobs.RunHeadless(action, files, place: Output.For(action, Output.Beside, outPlace));
+        // Ctrl+C cancels like the card's button does, so nothing half-made stays behind; a second one ends it at once
+        using var stop = new CancellationTokenSource();
+        ConsoleCancelEventHandler h = (_, e) => { e.Cancel = !stop.IsCancellationRequested; stop.Cancel(); };
+        Console.CancelKeyPress += h;
+        Job job;
+        try { job = await Jobs.RunHeadless(action, files, place: Output.For(action, Output.Beside, outPlace), ct: stop.Token); }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { return 130; }
+        finally { Console.CancelKeyPress -= h; }
         Output.Place(job); // what a run that failed half-way did make goes there too
         foreach (var f in job.Outputs) o.WriteLine(f);
         if (!string.IsNullOrEmpty(job.Title)) o.WriteLine(job.Title);
@@ -457,7 +460,7 @@ public static class Cli
         return job.Failed ? 1 : 0;
     }
 
-    static List<string>? Files(IEnumerable<string> paths, TextWriter o)
+    internal static List<string>? Files(IEnumerable<string> paths, TextWriter o)
     {
         var list = new List<string>();
         foreach (var raw in paths)
@@ -482,10 +485,12 @@ public static class Cli
               convertino menu <files…>         open the flower for these files (file-manager integration)
               convertino menu --clipboard      the flower for what's on the clipboard (bind it to a key on Wayland)
               convertino menu --capture        capture an area of the screen, then its flower
+              convertino menu --shelf [files…] open the shelf, and put these files on it
 
             Command line:
               convertino convert <files…> --to <format>    e.g. convertino convert IMG_1234.HEIC --to jpg
               convertino run <action> <files…>             e.g. convertino run compress *.png
+              convertino pdf lock|unlock|sign|watermark|form …  passwords, signatures, watermarks and forms (see: convertino pdf --help)
               convertino actions <files…>                  list what's possible for these files
               convertino watch <folder> --to <format>      convert every new file in a folder (also: watch add|list|remove)
               convertino preview <images…> [--full]        what each petal would give: estimated, then exact sizes
@@ -495,10 +500,51 @@ public static class Cli
               … --out <subfolder|full path>                convert, run, recipe run: put results there (default: next to the original)
               convertino fetch <url> [--to <format>]       download into Downloads (http, https, data:), then convert
               convertino clip [--to <format>] [--out <dir>] save what's on the clipboard (a picture, text or copied files)
+              convertino run fit-20 <files…>               make a video, photo or PDF fit into 20 MB (any number)
+              convertino media trim|speech|join …          cut, transcribe or join videos ("convertino media" for the options)
+              convertino rename <files…> --pattern "{"{taken}_{n:3}"}" new names for many files; shows them first, --apply does it, --undo takes it back
+              convertino send <files…>                     a QR code and address to fetch these files with a phone on the same Wi-Fi
+              convertino receive [--to <folder>]           the other way: an upload page for the phone, saved to Downloads/Convertino
+              convertino petals <kind> [hide|show|favourite|unfavourite|up|down <petal> | reset]   your own order of petals
+              convertino plugin list|install|enable|disable|remove   petals made by other people (docs/PLUGINS.md)
               convertino update [--check]                  install the latest release (--check: only look)
-              convertino model install                     download the offline AI model for Cut out (224 MB)
+              convertino model list|install|remove [id]    the optional offline AI models (Cut out is the default)
               convertino lang-check [checkout]             untranslated UI strings per language (run in a source checkout)
               convertino --version
             """);
+    }
+
+    static async Task<int> Model(string[] args, TextWriter o)
+    {
+        string verb = args.FirstOrDefault() ?? "list", id = args.ElementAtOrDefault(1) ?? "cutout";
+        if (verb == "list")
+        {
+            foreach (var x in Services.Models.All)
+                o.WriteLine($"{x.Id,-14} {(x.Installed ? "installed" : x.Supported ? "-" : "n/a here"),-10} {Paths.HumanSize(x.Size),9}  {x.For}: {x.Name}");
+            return 0;
+        }
+        if (verb is not ("install" or "status" or "remove")) { o.WriteLine("usage: convertino model list | install [id] | status [id] | remove [id]"); return 2; }
+        if (Services.Models.Find(id) is not { } m) { o.WriteLine($"no model called \"{id}\" - see: convertino model list"); return 2; }
+        if (!m.Supported) { o.WriteLine($"{m.For} isn't available on this Mac (ONNX Runtime has no Intel-Mac build) - it needs Apple silicon."); return 2; }
+        if (verb == "status") { o.WriteLine(m.Installed ? $"installed: {m.Path}" : $"not installed - run: convertino model install {m.Id}"); return 0; }
+        if (verb == "remove") { Services.Models.Remove(m); o.WriteLine("removed"); return 0; }
+        if (m.Installed) { o.WriteLine($"already installed: {m.Path}"); return 0; }
+        o.WriteLine($"Downloading {m.Name}, {Paths.HumanSize(m.Size)}...");
+        int last = -1;
+        using var stop = new CancellationTokenSource();
+        ConsoleCancelEventHandler h = (_, e) => { e.Cancel = true; stop.Cancel(); };
+        Console.CancelKeyPress += h;
+        try
+        {
+        await Services.Models.Download(m, (done, total) =>
+        {
+            int pct = (int)(done * 100 / Math.Max(1, total));
+            if (pct != last && pct % 5 == 0) { last = pct; o.Write($"\r  {pct}%  "); }
+        }, stop.Token);
+        }
+        catch (OperationCanceledException) { o.WriteLine("\rstopped, nothing was installed"); return 1; }
+        finally { Console.CancelKeyPress -= h; }
+        o.WriteLine($"\rinstalled: {m.Path}");
+        return 0;
     }
 }

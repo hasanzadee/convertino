@@ -27,6 +27,12 @@ static class Program
             if (Ipc.Send(verb, [])) return 0;
             App.StartupVerb = verb;
         }
+        else if (args is ["menu", "--shelf", ..])
+        {
+            var files = args.Skip(2).Select(Path.GetFullPath).Where(p => File.Exists(p) || Directory.Exists(p)).ToArray();
+            if (Ipc.Send("shelf", files)) return 0;
+            (App.StartupShelf, App.StartupMenu) = (true, files);
+        }
         else if (args.Length > 0 && args[0] == "menu")
         {
             var files = args.Skip(1).Select(Path.GetFullPath).Where(p => File.Exists(p) || Directory.Exists(p)).ToArray();
@@ -34,7 +40,7 @@ static class Program
             if (Ipc.Send("menu", files)) return 0;
             App.StartupMenu = files;
         }
-        else if (Environment.GetEnvironmentVariable("CONVERTINO_EDIT_SELFTEST") == null && Ipc.Send("ping", []))
+        else if ((Environment.GetEnvironmentVariable("CONVERTINO_EDIT_SELFTEST") ?? Environment.GetEnvironmentVariable("CONVERTINO_PDF_SELFTEST")) == null && Environment.GetEnvironmentVariable("CONVERTINO_HANDY_SELFTEST") == null && Ipc.Send("ping", []))
         {
             Console.WriteLine("Convertino is already running (look for the flower in your tray).");
             return 0;

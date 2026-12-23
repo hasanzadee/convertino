@@ -171,6 +171,8 @@ public sealed class Settings
     public int CompressQuality { get; set; } = 72;
     /// <summary>Work petals out ahead while the flower is open: a look at the result in the hub, real sizes on the petals, instant results on drop.</summary>
     public bool LivePreview { get; set; } = true;
+    /// <summary>Show petals whose AI model isn't downloaded yet (they ask before fetching it). Off: only the ones already here.</summary>
+    public bool AiPetals { get; set; } = true;
     /// <summary>Daily check for a newer release: null until the user answers the one-time card, and nothing goes out before.</summary>
     public bool? CheckForUpdates { get; set; }
     public DateTime LastUpdateCheck { get; set; }
@@ -180,6 +182,12 @@ public sealed class Settings
     public string SaveTo { get; set; } = "beside";
     public string SaveSubfolder { get; set; } = "Converted";
     public string SaveFolder { get; set; } = "";
+    /// <summary>The last watermark, so the next batch starts with it.</summary>
+    public Services.WatermarkLook Watermark { get; set; } = new();
+    /// <summary>The user's own order, hidden and favourite petals, by kind of file ("image", "pdf", "mixed"): <see cref="Layouts"/>.</summary>
+    public Dictionary<string, PetalLayout> Petals { get; set; } = [];
+    /// <summary>Windows: "Convertino" in Explorer's right-click menu.</summary>
+    public bool ExplorerMenu { get; set; }
     public List<RecentItem> Recent { get; set; } = [];
 
     [JsonIgnore] public static Settings Current { get; private set; } = new();

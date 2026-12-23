@@ -24,11 +24,22 @@ public abstract class Editor
     public abstract string Title { get; }
     public abstract Control Preview { get; }
     public abstract Control Controls { get; }
+    public virtual string SaveLabel => L.T("Save");
     public virtual void Reset() { }
+    /// <summary>More files Save made besides the one it returned.</summary>
+    public List<string> Extra { get; } = [];
+    /// <summary>What the card says afterwards; null = the title.</summary>
+    public virtual string? Summary => null;
+    /// <summary>The window is on screen / gone: where work in the background starts and stops.</summary>
+    public virtual void Opened() { }
+    public virtual void Closed() { }
     public abstract Task<string?> Save();
     public virtual void OnKey(KeyEventArgs e) { }
     /// <summary>Dev self-test: simulate a typical edit.</summary>
     internal virtual void DevPrepare() { }
+    internal virtual Task DevPrepareAsync() { DevPrepare(); return Task.CompletedTask; }
+    /// <summary>Dev snapshot: the editor's other state (its result, a filled background).</summary>
+    internal virtual void DevVariant() { }
     public EditorWindow? Shell { get; set; }
 
     /// <summary>The platform's shortcut modifier: ⌘ on macOS, Ctrl elsewhere.</summary>
@@ -66,7 +77,7 @@ public sealed class EditorWindow : Window
         cancel.Click += (_, _) => Close();
         _save = new Button
         {
-            Content = L.T("Save"), MinWidth = 110, FontWeight = FontWeight.SemiBold,
+            Content = editor.SaveLabel, MinWidth = 110, FontWeight = FontWeight.SemiBold,
             Background = t.AccentGradient(), Foreground = B(t.AccentText), HorizontalContentAlignment = HorizontalAlignment.Center,
         };
         _save.Click += async (_, _) => await DoSave();
@@ -88,7 +99,8 @@ public sealed class EditorWindow : Window
         grid.Children.Add(footer);
         Content = grid;
 
-        Closed += (_, _) => _done.TrySetResult(null);
+        Opened += (_, _) => editor.Opened();
+        Closed += (_, _) => { editor.Closed(); _done.TrySetResult(null); };
         KeyDown += async (_, e) =>
         {
             if (e.Key == Key.Escape && FocusManager?.GetFocusedElement() is not TextBox) { Close(); e.Handled = true; return; }
@@ -97,7 +109,10 @@ public sealed class EditorWindow : Window
         };
     }
 
-    async Task DoSave()
+    /// <summary>As if the accent button was pressed.</summary>
+    public void Confirm() => _ = DoSave();
+
+    internal async Task DoSave()
     {
         if (_saving) return;
         _saving = true;
@@ -113,7 +128,7 @@ public sealed class EditorWindow : Window
             Log.Error("editor save", ex);
             Title = L.T("Couldn't save: {0}", L.Saved(ex.Message));
         }
-        _save.Content = L.T("Save");
+        _save.Content = _editor.SaveLabel;
         _save.IsEnabled = true;
         _saving = false;
     }

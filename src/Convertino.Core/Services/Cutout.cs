@@ -12,14 +12,8 @@ namespace Convertino.Services;
 /// </summary>
 public static class Cutout
 {
-    public const string ModelFile = "birefnet-lite.onnx";
-    public const string ModelUrl = "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/main/onnx/model.onnx";
-    public const string ModelSha256 = "5600024376F572A557870A5EB0AFB1E5961636BEF4E1E22132025467D0F03333";
-    public const long ModelBytes = 224_005_088;
-    public static string ModelPath => Path.Combine(Paths.AppData, "models", ModelFile);
-    /// <summary>ONNX Runtime ships no native library for Intel Macs.</summary>
-    public static bool Supported => !OperatingSystem.IsMacOS() || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64;
-    public static bool Available => Supported && File.Exists(ModelPath);
+    static string ModelPath => Models.Get("cutout").Path;
+    public static bool Available => Models.Get("cutout").Installed;
 
     // one inference at a time (DirectML sessions don't take concurrent runs); the model unloads after a few idle minutes
     static readonly SemaphoreSlim Gate = new(1, 1);
@@ -54,11 +48,30 @@ public static class Cutout
         job.Summary = L.T("Transparent PNG") + $" · {_device} · " + L.T("{0:0.0} s", sw.Elapsed.TotalSeconds);
     }
 
+    /// <summary>A copy with its background made transparent, for other tools (ID photo).</summary>
+    public static async Task<MagickImage> Remove(MagickImage img, CancellationToken ct)
+    {
+        await Gate.WaitAsync(ct);
+        try { return await Task.Run(() => { using var c = (MagickImage)img.Clone(); return Cut(c, ct, _ => { }); }, ct); }
+        finally
+        {
+            Idle.Change(TimeSpan.FromMinutes(3), Timeout.InfiniteTimeSpan);
+            Gate.Release();
+        }
+    }
+
     static void CutOne(string src, string dst, CancellationToken ct, Action<double> report)
     {
         report(0.02);
-        var sw = Stopwatch.StartNew();
         using var img = Images.Load(src);
+        using var cut = Cut(img, ct, report);
+        cut.Quality = 50; // zlib level 5: half the save time of the default for ~4% more bytes
+        cut.Write(dst, MagickFormat.Png32);
+    }
+
+    static MagickImage Cut(MagickImage img, CancellationToken ct, Action<double> report)
+    {
+        var sw = Stopwatch.StartNew();
         var icc = img.ColorSpace == ColorSpace.CMYK ? null : img.GetColorProfile();
         if (img.ColorSpace != ColorSpace.sRGB) img.ColorSpace = ColorSpace.sRGB;
         img.Depth = 8;
@@ -113,52 +126,17 @@ public static class Cutout
         report(0.92);
         long tEdges = sw.ElapsedMilliseconds;
 
-        using var outImg = new MagickImage(rgba, new MagickReadSettings { Width = (uint)w, Height = (uint)h, Format = MagickFormat.Rgba });
+        var outImg = new MagickImage(rgba, new MagickReadSettings { Width = (uint)w, Height = (uint)h, Format = MagickFormat.Rgba });
         outImg.Density = img.Density;
         if (icc != null) outImg.SetProfile(icc);
-        outImg.Quality = 50; // zlib level 5: half the save time of the default for ~4% more bytes
-        outImg.Write(dst, MagickFormat.Png32);
-        Log.Info($"cutout: {w}×{h} load {tLoad} · mask {tMask - tLoad} · edges {tEdges - tMask} · save {sw.ElapsedMilliseconds - tEdges} ms");
+        Log.Info($"cutout: {w}×{h} mask {tMask - tLoad} · edges {tEdges - tMask} ms");
+        return outImg;
     }
 
     // Edge softness in mask pixels after upscaling, and the alpha clean-up curve: faint haze → 0, near-solid → 1.
     const double EdgeSoftness = 2;
     const float AlphaLo = 0.04f, AlphaHi = 0.96f;
     static float Remap(float q) => Math.Clamp((q - AlphaLo) / (AlphaHi - AlphaLo), 0f, 1f);
-
-    /// <summary>One-time model download (Hugging Face), verified against its SHA-256.</summary>
-    public static async Task Download(Action<long, long>? progress = null, CancellationToken ct = default)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(ModelPath)!);
-        var part = ModelPath + ".part";
-        using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMinutes(30) })
-        {
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("Convertino/" + Cli.Version);
-            using var resp = await http.GetAsync(ModelUrl, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ct);
-            resp.EnsureSuccessStatusCode();
-            long total = resp.Content.Headers.ContentLength ?? ModelBytes;
-            await using var input = await resp.Content.ReadAsStreamAsync(ct);
-            await using var output = File.Create(part);
-            var buf = new byte[1 << 16];
-            long done = 0;
-            int read;
-            while ((read = await input.ReadAsync(buf, ct)) > 0)
-            {
-                await output.WriteAsync(buf.AsMemory(0, read), ct);
-                done += read;
-                progress?.Invoke(done, total);
-            }
-        }
-        string hash;
-        await using (var fs = File.OpenRead(part))
-            hash = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(fs, ct));
-        if (!hash.Equals(ModelSha256, StringComparison.OrdinalIgnoreCase))
-        {
-            File.Delete(part);
-            throw new IOException(L.En("model download is corrupted (SHA-256 mismatch)"));
-        }
-        File.Move(part, ModelPath, overwrite: true);
-    }
 
     #region model
 

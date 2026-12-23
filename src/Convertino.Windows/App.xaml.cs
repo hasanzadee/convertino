@@ -93,6 +93,31 @@ public partial class App : Application
             return;
         }
 
+        // the setup's uninstaller takes the right-click menu out with this
+        if (e.Args is ["--explorer-menu", "remove" or "selftest"])
+        {
+            AttachConsole(-1);
+            int code = 0;
+            if (e.Args[1] == "selftest") code = ExplorerMenu.SelfTest(Console.Out);
+            else try { ExplorerMenu.Remove(); } catch (Exception ex) { Log.Error("explorer menu", ex); code = 1; }
+            Shutdown(code);
+            return;
+        }
+
+        if (e.Args.Length >= 2 && e.Args[0] == "--handy-selftest")
+        {
+            AttachConsole(-1);
+            Console.OutputEncoding = System.Text.Encoding.UTF8;
+            Settings.Load();
+            Theme.Apply(e.Args.Length > 2 ? e.Args[2] : "Mocha");
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            int code = 1;
+            try { code = await DevHandy.SelfTest(System.IO.Path.GetFullPath(e.Args[1])); }
+            catch (Exception ex) { Console.WriteLine("FAIL " + ex); }
+            Shutdown(code);
+            return;
+        }
+
         if (e.Args.Length >= 2 && e.Args[0] == "--snapshot")
         {
             Settings.Load();
@@ -108,7 +133,8 @@ public partial class App : Application
             Settings.Load();
             Theme.Apply(e.Args.Length > 2 ? e.Args[2] : Settings.Current.Theme);
             Flyout.Snapshot(e.Args[1], e.Args.Length > 3 && e.Args[3] == "demo" ? Stats.Demo() : Stats.Load(),
-                e.Args.FirstOrDefault(a => a is "recipes" or "builder"), langs: e.Args.Contains("langs"));
+                e.Args.FirstOrDefault(a => a is "recipes" or "builder" or "petals" or "plugins"), langs: e.Args.Contains("langs"),
+                plugin: e.Args.FirstOrDefault(a => a.StartsWith("plugin="))?["plugin=".Length..]);
             Shutdown();
             return;
         }
@@ -136,6 +162,48 @@ public partial class App : Application
             return;
         }
 
+        // --pdf-selftest <out folder> <pdf> <pdf with a form> <picture> <signature> [theme] [language] [width] [height]: the PDF windows, drawn but not shown
+        if (e.Args.Length >= 6 && e.Args[0] == "--pdf-selftest")
+        {
+            Settings.Load();
+            Theme.Apply(e.Args.Length > 6 ? e.Args[6] : Settings.Current.Theme);
+            if (e.Args.Length > 7) L.Use(e.Args[7]);
+            var size = e.Args.Length > 9 ? new Size(double.Parse(e.Args[8]), double.Parse(e.Args[9])) : new Size(1100, 700);
+            var shots = System.IO.Path.GetFullPath(e.Args[1]);
+            Convertino.Editors.PdfEditors.DevShots(shots, [.. e.Args[2..6].Select(System.IO.Path.GetFullPath)], size).ContinueWith(t =>
+            {
+                System.IO.File.WriteAllLines(System.IO.Path.Combine(shots, "log.txt"), t.IsFaulted ? [t.Exception!.ToString()] : t.Result);
+                Dispatcher.BeginInvoke(() => Shutdown());
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+            return;
+        }
+
+        if (e.Args.Length >= 4 && e.Args[0] == "--media-snapshot")
+        {
+            Settings.Load();
+            Theme.Apply(e.Args[2]);
+            Convertino.Editors.MediaWindows.Snapshot(System.IO.Path.GetFullPath(e.Args[1]), [.. e.Args.Skip(3).Select(System.IO.Path.GetFullPath)]).ContinueWith(t =>
+            {
+                if (t.Exception != null) Log.Error("DEV media", t.Exception);
+                Dispatcher.BeginInvoke(() => Shutdown());
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+            return;
+        }
+
+        if (e.Args.Length >= 4 && e.Args[0] == "--photo-snapshot")
+        {
+            string A(int i, string or) => e.Args.Length > i ? e.Args[i] : or;
+            Settings.Load();
+            Theme.Apply(A(4, Settings.Current.Theme));
+            Convertino.Editors.EditorHost.Snapshot(System.IO.Path.GetFullPath(e.Args[1]), System.IO.Path.GetFullPath(e.Args[2]), int.Parse(e.Args[3]),
+                double.Parse(A(5, "900")), double.Parse(A(6, "630")), A(7, "") == "v").ContinueWith(t =>
+            {
+                if (t.Exception != null) Log.Error("photo snapshot", t.Exception);
+                Dispatcher.BeginInvoke(() => Shutdown(t.Exception == null ? 0 : 1));
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+            return;
+        }
+
         if (e.Args.Length >= 3 && e.Args[0] == "--edit")
         {
             Settings.Load();
@@ -157,6 +225,9 @@ public partial class App : Application
             : [];
         // "Convertino.exe menu --clipboard" / "--capture": the same as the shortcuts, for launchers and mouse buttons
         if (e.Args is ["menu", "--clipboard" or "--capture"]) menuFiles = [e.Args[1]];
+        // "menu --shelf [files]" and, from Explorer's right-click menu, "menu --do <petal> <file>"
+        else if (e.Args is ["menu", "--shelf", ..]) menuFiles = ["--shelf", .. menuFiles];
+        else if (e.Args is ["menu", "--do", var petal, ..]) menuFiles = menuFiles.Length > 0 ? ["--do", petal, .. menuFiles] : [];
         if (!first && menuFiles.Length > 0)
         {
             MenuPipe.Send(menuFiles);
@@ -182,6 +253,7 @@ public partial class App : Application
         Theme.Apply(Settings.Current.Theme);
         Log.Info($"Convertino {Cli.Version} starting");
         Images.WarmUp();
+        Task.Run(Renames.Recover); // a rename the power cut in half
 
         _input = new GlobalInput(Dispatcher);
         _input.Start();
@@ -191,7 +263,10 @@ public partial class App : Application
         if (menuFiles.Length > 0) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => Menu(menuFiles));
         _tray = new TrayIcon();
         _tray.Attach(_input);
+        ShelfWindow.Flower = files => _overlay.Menu(files);
         Watches.StartAll();
+        Task.Run(ExplorerMenu.Sync); // the program may have moved, the most used conversions changed
+        L.Changed += () => Task.Run(ExplorerMenu.Sync);
         AutoStart.Apply(Settings.Current.LaunchAtStartup);
 
         var wakeThread = new Thread(() =>
@@ -219,7 +294,30 @@ public partial class App : Application
     {
         if (files is ["--clipboard"]) _shortcuts?.Clipboard();
         else if (files is ["--capture"]) _shortcuts?.Capture(delayMs: 0);
+        else if (files is ["--shelf", ..]) { Shelf.Add(files.Skip(1)); ShelfWindow.Open(); }
+        else if (files is ["--do", var id, ..]) Gather(id, files.Skip(2));
         else _overlay?.Menu(files);
+    }
+
+    readonly Dictionary<string, (List<string> Files, DispatcherTimer Timer)> _gathering = [];
+
+    /// <summary>Explorer starts one process per selected file: wait until no more come, then do it once for all of them.</summary>
+    void Gather(string id, IEnumerable<string> files)
+    {
+        if (!_gathering.TryGetValue(id, out var g))
+        {
+            g = _gathering[id] = ([], new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) });
+            g.Timer.Tick += (_, _) =>
+            {
+                g.Timer.Stop();
+                _gathering.Remove(id);
+                if (id != "flower" && MenuPicks.Find(id, g.Files) is { } petal) Jobs.Start(petal, g.Files, new ScreenPoint(Win32.Cursor.X, Win32.Cursor.Y));
+                else _overlay?.Menu(g.Files); // asked for, or that conversion doesn't fit all of them
+            };
+        }
+        g.Files.AddRange(files.Where(f => !g.Files.Contains(f)));
+        g.Timer.Stop();
+        g.Timer.Start();
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -241,7 +339,7 @@ static class MenuPipe
         try
         {
             using var c = new System.IO.Pipes.NamedPipeClientStream(".", Name, System.IO.Pipes.PipeDirection.Out);
-            c.Connect(1500);
+            c.Connect(files is ["--do", ..] ? 15_000 : 1500); // a whole selection queues up here, maybe while the app is still starting
             using var w = new System.IO.StreamWriter(c);
             foreach (var f in files) w.WriteLine(f);
         }

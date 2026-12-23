@@ -31,6 +31,11 @@ jobs:
       - name: Documents, books, mail, CAD, fonts, 3D
         shell: bash
         run: bash tools/formats-smoke.sh dist/win-x64/Convertino.exe
+      - name: ffmpeg
+        run: choco install ffmpeg -y --no-progress | Select-Object -Last 3
+      - name: PDF, photo, sound and handling
+        shell: bash
+        run: for t in docs photo media handy hostile; do echo "== $t"; bash tools/$t-smoke.sh dist/win-x64/Convertino.exe > $t.log 2>&1 || { tail -40 $t.log; echo "::error::$t $(grep -iE 'fail|error' $t.log | tail -3 | tr '\n' ' ')"; exit 1; }; tail -1 $t.log; done
       - name: Browser drop self-test
         shell: pwsh
         run: |
@@ -100,6 +105,10 @@ jobs:
         run: bash tools/recipes-smoke.sh dist/linux-x64/convertino
       - name: Documents, books, mail, CAD, fonts, 3D
         run: bash tools/formats-smoke.sh dist/linux-x64/convertino
+      - name: ffmpeg
+        run: command -v ffmpeg || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg > /dev/null; }
+      - name: PDF, photo, sound and handling
+        run: for t in docs photo media handy hostile; do echo "== $t"; bash tools/$t-smoke.sh dist/linux-x64/convertino > $t.log 2>&1 || { tail -40 $t.log; echo "::error::$t $(grep -iE 'fail|error' $t.log | tail -3 | tr '\n' ' ')"; exit 1; }; tail -1 $t.log; done
       - name: Browser drops (self-test, fetch)
         run: |
           ./dist/linux-x64/convertino --browser-drop-selftest webtest
@@ -147,6 +156,21 @@ jobs:
         run: tools/mac-smoke.sh dist/Convertino.app ${{ matrix.arch == 'arm64' && '--gui' || '' }}
       - name: Documents, books, mail, CAD, fonts, 3D
         run: bash tools/formats-smoke.sh dist/Convertino.app/Contents/MacOS/convertino
+      - name: ffmpeg
+        # Homebrew has no Intel builds any more and would compile it for an hour
+        run: |
+          command -v ffmpeg && exit 0
+          if [ "${{ matrix.arch }}" = arm64 ]; then brew install -q ffmpeg; exit; fi
+          mkdir -p "$HOME/ff"; cd "$HOME/ff"
+          curl -fsSL --remote-name-all https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/{ffmpeg,ffprobe}-darwin-x64.gz
+          shasum -a 256 -c <<'S'
+          929b375c1182d956c51f7ac25e0b2b0411fb01f6f407aa15c9758efeb4242106  ffmpeg-darwin-x64.gz
+          d4da574d6e2e197bd259b47d69cf262df9e312af24ad960444f6d806d3d4c186  ffprobe-darwin-x64.gz
+          S
+          for t in ffmpeg ffprobe; do gunzip -c $t-darwin-x64.gz > $t; chmod +x $t; done
+          ./ffmpeg -version | head -1; echo "$HOME/ff" >> "$GITHUB_PATH"
+      - name: PDF, photo, sound and handling
+        run: for t in docs photo media handy hostile; do echo "== $t"; bash tools/$t-smoke.sh dist/Convertino.app/Contents/MacOS/convertino > $t.log 2>&1 || { tail -40 $t.log; echo "::error::$t $(grep -iE 'fail|error' $t.log | tail -3 | tr '\n' ' ')"; exit 1; }; tail -1 $t.log; done
       - name: Zip the app
         if: always()
         run: ditto -c -k --keepParent dist/Convertino.app convertino-macos-${{ matrix.arch }}-ci.zip

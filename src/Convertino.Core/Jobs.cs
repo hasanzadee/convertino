@@ -10,23 +10,38 @@ public static class Jobs
         var cts = new CancellationTokenSource();
         IJobView? view = null;
         double lastProgress = 0;
-        bool finished = false;
+        bool finished = false, fetching = false;   // fetching: an editor said yes to a model download, which deserves a card
         bool notify = Settings.Current.Notifications;
         files = files.Select(Path.GetFullPath).ToList();
 
         void EnsureView()
         {
-            if (view != null || action.Interactive) return;
+            if (view != null || action.Interactive && !fetching && !finished) return; // an editor is its own window; what came out of it gets a card
             view = ui.Show(action, files, where);
             view.OnCancel = () => cts.Cancel();
             view.Progress(lastProgress);
         }
 
+        bool asking = false;
         var job = new Job
         {
             Inputs = files,
             Action = action,
             Where = where,
+            Ask = async (title, text, yes, no, tip) =>
+            {
+                var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                ui.Post(async () =>
+                {
+                    asking = true;
+                    try { answer.TrySetResult(await ui.Ask(where, title, text, action.Icon, yes, no, tip)); }
+                    catch (Exception ex) { answer.TrySetException(ex); }
+                    asking = false;
+                    if (answer.Task is { IsCompletedSuccessfully: true, Result: true } && !finished) { fetching = true; EnsureView(); }
+                });
+                return await answer.Task;
+            },
+            HideCard = () => ui.Post(() => { fetching = false; if (action.Interactive) { view?.Dismiss(); view = null; } }),
             Token = cts.Token,
             OnProgress = p => ui.Post(() => { lastProgress = p; view?.Progress(p); }),
             Place = Output.For(action),
@@ -34,7 +49,7 @@ public static class Jobs
 
         // only show a progress card if the work is noticeable
         if (!action.Quick && !action.Interactive)
-            _ = Task.Delay(450).ContinueWith(_ => ui.Post(() => { if (!finished) EnsureView(); }));
+            _ = Task.Delay(450).ContinueWith(_ => ui.Post(() => { if (!finished && !asking) EnsureView(); }));
 
         Exception? error = null;
         var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -57,7 +72,7 @@ public static class Jobs
             view?.Dismiss();
             return;
         }
-        if (job.Silent && error == null && job.Outputs.Count == 0) { view?.Dismiss(); return; }
+        if (error == null && job.Outputs.Count == 0 && (job.Silent || action.Interactive && !job.Failed && job.Summary == null && job.Title == null)) { view?.Dismiss(); return; }
 
         if (job.Outputs.Count > 0) Settings.Current.AddRecent(job.Outputs[0], action.EnglishVerb);
         if (error == null) _ = Task.Run(() => Stats.Record(job));
@@ -81,9 +96,9 @@ public static class Jobs
     }
 
     /// <summary>Headless run for the command line. Returns the job (outputs / summary) or throws.</summary>
-    public static async Task<Job> RunHeadless(PetalAction action, IReadOnlyList<string> files, Action<double>? progress = null, string? place = null)
+    public static async Task<Job> RunHeadless(PetalAction action, IReadOnlyList<string> files, Action<double>? progress = null, string? place = null, CancellationToken ct = default)
     {
-        var job = new Job { Inputs = files.Select(Path.GetFullPath).ToList(), Action = action, OnProgress = progress, Place = place };
+        var job = new Job { Inputs = files.Select(Path.GetFullPath).ToList(), Action = action, Token = ct, OnProgress = progress, Place = place };
         await Task.Run(() => action.Run(job));
         if (job.Summary == null && job.Outputs.Count > 0) job.Summary = Services.Images.SizeSummary(job);
         return job;

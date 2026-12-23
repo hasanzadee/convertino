@@ -20,7 +20,7 @@ public static class LangCheck
     /// </summary>
     static readonly Dictionary<string, int[]> Calls = new()
     {
-        ["L.T"] = [0], ["L.N"] = [1], ["L.En"] = [0], ["Tool"] = [1, 3], ["Catalog.Tool"] = [1, 3], ["Editor"] = [1, 3],
+        ["L.T"] = [0], ["L.N"] = [1], ["L.En"] = [0], ["Tool"] = [1, 3], ["Catalog.Tool"] = [1, 3], ["Editor"] = [1, 3], ["Window"] = [1, 3],
     };
 
     /// <summary>Catalog.cs's own helpers: the hints of Fmt and Pack, and its local F / D that hand a hint on to Fmt.</summary>
@@ -142,6 +142,15 @@ public static class LangCheck
     {
         var toks = Lex(code);
         foreach (var t in toks) if (t.Kind == K.Str) found.Literals.Add(t.Text);
+        // calls inside an interpolated string's {…}, which the lexer keeps as one token
+        foreach (Match m in Regex.Matches(code, @"\bL\.(T|N|En)\((?:[^""(){}]|\([^(){}]*\))*?""([^""\\]+)"""))
+        {
+            if (!uiText || file.EndsWith("/LangCheck.cs")) break;
+            var key = m.Groups[2].Value;
+            if (found.Wanted.Contains(key) || code[Math.Max(0, m.Index - 200)..m.Index].Split('\n')[^1].Contains("///")) continue;
+            found.Literals.Add(key); found.Wanted.Add(key);
+            if (m.Groups[1].Value == "N") found.Plurals.Add(key);
+        }
         bool catalog = file.EndsWith("/Catalog.cs");
         for (int i = 0; i < toks.Count; i++)
         {

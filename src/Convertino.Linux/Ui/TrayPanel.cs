@@ -105,6 +105,7 @@ public sealed partial class TrayPanel : Window
         _hiding = false;
         _thumbs.Clear();
         _stats = stats ?? Stats.Load();
+        _undoSaid = _petalSaid = null;
         _anchor = Pointer?.Invoke();
         _animate = true;
         Build();
@@ -302,7 +303,8 @@ public sealed partial class TrayPanel : Window
 
         // the tray menu's toggles
         stack.Children.Add(Label(L.T("Options")));
-        stack.Children.Add(Card(new StackPanel
+        var aiRow = ToggleRow(L.T("AI petals"), s.AiPetals, v => s.AiPetals = v);
+        var options = new StackPanel
         {
             Children =
             {
@@ -311,11 +313,15 @@ public sealed partial class TrayPanel : Window
                 LanguageRow(),
                 ToggleRow(L.T("Notifications"), s.Notifications, v => s.Notifications = v),
                 ToggleRow(L.T("Live preview"), s.LivePreview, v => s.LivePreview = v),
+                aiRow,
                 ToggleRow(L.T("Tell me about new versions"), s.CheckForUpdates == true, Updates.Answer),
                 ToggleRow(OperatingSystem.IsMacOS() ? L.T("Open at login") : L.T("Start at login"), s.LaunchAtStartup,
                     v => { s.LaunchAtStartup = v; Platform.Current.SetAutostart(v); }),
             },
-        }, new Thickness(0)));
+        };
+        int ai = 1 + options.Children.IndexOf(aiRow);
+        foreach (var row in ModelRows()) options.Children.Insert(ai++, row);
+        stack.Children.Add(Card(options, new Thickness(0)));
 
         // no drag needed: the clipboard's flower and an area of the screen, each on a global shortcut
         stack.Children.Add(Label(L.T("Clipboard & screenshots")));
@@ -337,6 +343,10 @@ public sealed partial class TrayPanel : Window
             () => { Platform.Current.Open(Captures.Folder); HideAnimated(); }));
         stack.Children.Add(Card(shots, new Thickness(0)));
 
+        // files as they are (TrayPanelHandy.cs)
+        stack.Children.Add(Label(L.T("Shelf & phone")));
+        stack.Children.Add(FilesCard());
+
         // folders whose new files convert by themselves
         stack.Children.Add(Label(L.T("Watch folders")));
         stack.Children.Add(WatchCard());
@@ -344,6 +354,10 @@ public sealed partial class TrayPanel : Window
         // your own chains of petals, and where results go (TrayPanelRecipes.cs)
         stack.Children.Add(Label(L.T("Recipes")));
         stack.Children.Add(RecipesCard());
+        stack.Children.Add(Label(L.T("Your petals")));
+        stack.Children.Add(PetalsCard());
+        stack.Children.Add(Label(L.T("Plugins")));
+        stack.Children.Add(PluginsCard());
         stack.Children.Add(Label(L.T("Save results")));
         stack.Children.Add(SaveCard());
 
@@ -881,7 +895,7 @@ public sealed partial class TrayPanel : Window
     {
         var sp = new StackPanel { Orientation = Orientation.Horizontal };
         sp.Children.Add(new IconView { Key = icon, Width = 13, Height = 13, Brush = B(T.SubText), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0) });
-        sp.Children.Add(new TextBlock { Text = text, FontSize = 12.5, Foreground = B(T.SubText), VerticalAlignment = VerticalAlignment.Center });
+        sp.Children.Add(new TextBlock { Text = text, FontSize = 12.5, Foreground = B(T.SubText), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 222 });
         var b = new Border { Child = sp, Padding = new Thickness(10, 6, 10, 6), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand) };
         b.PointerEntered += (_, _) => b.Background = B(T.IsDark ? A(Colors.White, .07) : A(Colors.White, .6));
         b.PointerExited += (_, _) => b.Background = Brushes.Transparent;

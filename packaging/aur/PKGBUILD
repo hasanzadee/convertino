@@ -1,0 +1,33 @@
+# Maintainer: hasanzadee <30472052+hasanzadee@users.noreply.github.com>
+pkgname=convertino-bin
+pkgver=1.5.0
+pkgrel=1
+pkgdesc="Radial file converter: drag a file, tap Shift, pick a petal"
+arch=('x86_64')
+url="https://hasanzadee.github.io/convertino/"
+license=('MIT')
+depends=('fontconfig' 'gcc-libs' 'glibc' 'icu' 'libice' 'libsm' 'libx11' 'libxi' 'libxrandr' 'libxcursor' 'libxext')
+optdepends=('ffmpeg: video and audio'
+            'poppler: PDF pages'
+            'ghostscript: PDF compression'
+            'tesseract: text recognition'
+            'libreoffice-fresh: Word, Excel and PowerPoint')
+provides=('convertino')
+conflicts=('convertino')
+options=('!strip')
+source=("convertino-$pkgver.tar.gz::https://github.com/hasanzadee/convertino/releases/download/v$pkgver/convertino-linux-x64.tar.gz")
+sha256sums=('f6e8275d4916315c82e82e7d4717d8a445c7ceecd4a3d9ce752dfe65693ad5c0')
+
+package() {
+  cd "$srcdir/convertino"
+  install -d "$pkgdir/opt" "$pkgdir/usr/bin"
+  cp -r app "$pkgdir/opt/convertino"
+  chmod -R a+rX "$pkgdir/opt/convertino"
+  ln -s /opt/convertino/convertino "$pkgdir/usr/bin/convertino"
+  install -Dm644 convertino.desktop "$pkgdir/usr/share/applications/convertino.desktop"
+  for i in icons/convertino-*.png; do
+    s="${i##*-}"; s="${s%.png}"
+    install -Dm644 "$i" "$pkgdir/usr/share/icons/hicolor/${s}x${s}/apps/convertino.png"
+  done
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE THIRD-PARTY-NOTICES.md
+}

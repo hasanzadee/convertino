@@ -105,6 +105,22 @@ public static class Qr
         }
     }
 
+    /// <summary>The code drawn in half blocks for a terminal: light modules drawn, dark ones left to the background.</summary>
+    public static string Text(string text)
+    {
+        using var gen = new QRCodeGenerator();
+        using var data = gen.CreateQrCode(text, QRCodeGenerator.ECCLevel.L);
+        var m = data.ModuleMatrix;
+        var sb = new StringBuilder();
+        for (int y = 0; y < m.Count; y += 2)
+        {
+            for (int x = 0; x < m.Count; x++)
+                sb.Append((m[y][x], y + 1 < m.Count && m[y + 1][x]) switch { (true, true) => ' ', (true, false) => '▄', (false, true) => '▀', _ => '█' });
+            sb.AppendLine();
+        }
+        return sb.ToString();
+    }
+
     /// <summary>What goes into the code: the link of a .url / .webloc shortcut, or the text of a .txt.</summary>
     public static string Content(string path)
     {

@@ -118,14 +118,14 @@ public static class HtmlPdf
         using var all = new PdfDocument();
         foreach (var (pdf, title) in parts)
         {
-            using var one = PdfReader.Open(pdf, PdfDocumentOpenMode.Import);
+            using var one = PdfSafe.Open(pdf, PdfDocumentOpenMode.Import);
             for (int i = 0; i < one.PageCount; i++)
             {
                 var page = all.AddPage(one.Pages[i]);
                 if (i == 0) all.Outlines.Add(title, page);
             }
         }
-        all.Save(dst);
+        all.Keep(dst);
     }
 
     /// <summary>Anything <see cref="Docs"/> can turn into HTML → a PDF beside it, or all of them as one PDF.</summary>
@@ -188,7 +188,7 @@ public static class HtmlPdf
         try
         {
             var html = Path.Combine(work, "doc.html");
-            await File.WriteAllTextAsync(html, await Task.Run(() => Docs.ToHtml(src), ct), new UTF8Encoding(false), ct);
+            await File.WriteAllTextAsync(html, await Task.Run(() => Docs.ToHtml(src, Browser != null), ct), new UTF8Encoding(false), ct);
             await Print(html, pdf, offline: true, ct);
         }
         finally { Drop(work); }

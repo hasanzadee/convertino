@@ -50,12 +50,14 @@
   </section>
 
   <section class="shots">
+    <figure><video src="erase.mp4" poster="erase.webp" muted loop playsinline controls preload="none" width="1280" height="800"></video><figcaption data-t="cap3">Type while the flower is open to find a petal. Here Erase paints an island out of a photo, on this computer. The wait is cut.</figcaption></figure>
+    <figure><video src="trim.mp4" poster="trim.webp" muted loop playsinline controls preload="none" width="1280" height="800"></video><figcaption data-t="cap4">Trim a video: drag the two ends, let go, done.</figcaption></figure>
     <figure><img src="live-preview.webp" alt="" loading="lazy" width="1560" height="520"><figcaption data-t="cap1">Hover a petal and the centre shows the result with its real size, before you let go.</figcaption></figure>
     <figure><img src="themes.webp" alt="" loading="lazy"><figcaption data-t="cap2">Four themes, eleven languages.</figcaption></figure>
   </section>
 
   <section class="facts">
-    <p><b data-t="f1b">Stays on your computer.</b> <span data-t="f1">Conversions, text recognition and AI run offline. No account, no upload, no telemetry.</span></p>
+    <p><b data-t="f1b">Stays on your computer.</b> <span data-t="f1">Conversions, text recognition and AI run offline; the AI models are optional and are downloaded only if you say yes. No account, no upload, no telemetry.</span></p>
     <p><b data-t="f2b">Never touches the original.</b> <span data-t="f2">The result lands beside it as a new file.</span></p>
     <p><b data-t="f3b">Free and open.</b> <span data-t="f3">MIT licence, the whole source is on GitHub.</span></p>
   </section>
@@ -68,9 +70,14 @@
     <div class="panel" data-os="win">
       <a class="big" href="https://github.com/hasanzadee/convertino/releases/latest/download/Convertino-Setup.exe" data-t="winBtn">Download for Windows 10 and 11</a>
       <p data-t="winP">Installs for your user, no administrator rights. The installer isn't signed yet, so Windows may show “Windows protected your PC”: choose More info, then Run anyway.</p>
+      <p data-t="orScoop">Or with Scoop:</p>
+      <pre><code>scoop bucket add hasanzadee https://github.com/hasanzadee/scoop-bucket
+scoop install hasanzadee/convertino</code></pre>
     </div>
     <div class="panel" data-os="mac">
       <pre><code>curl -fsSL https://raw.githubusercontent.com/hasanzadee/convertino/main/packaging/macos/get.sh | bash</code></pre>
+      <p data-t="orBrew">Or with Homebrew:</p>
+      <pre><code>brew install --cask hasanzadee/tap/convertino</code></pre>
       <p data-t="macP">Paste into Terminal. macOS 13 or newer, Apple silicon and Intel.</p>
     </div>
     <div class="panel" data-os="linux">
@@ -80,7 +87,7 @@
     </div>
   </section>
 </main>
-<footer><span>Convertino · MIT</span><a href="https://github.com/hasanzadee/convertino/releases" data-t="ftRel">All releases</a><a href="https://github.com/hasanzadee/convertino/issues" data-t="ftBug">Report a problem</a></footer>
+<footer><span>Convertino · MIT</span><a href="https://www.flickr.com/photos/danielbuechele/6061409035/">Photo: danielbuechele, CC BY 2.0</a><a href="https://github.com/hasanzadee/convertino/releases" data-t="ftRel">All releases</a><a href="https://github.com/hasanzadee/convertino/issues" data-t="ftBug">Report a problem</a></footer>
 <script src="text.js"></script>
 <script src="demo.js"></script>
 </body>

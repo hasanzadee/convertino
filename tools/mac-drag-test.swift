@@ -86,7 +86,17 @@ DispatchQueue.global().async {
     // Convertino logs "ring 2/4 Tools (wheel)" etc. with CONVERTINO_DEBUG=1; nothing here depends on it
     scroll(-3); usleep(500_000)          // next ring
     scroll(3); usleep(500_000)           // back to Convert
-    for _ in 0..<5 { tab(); usleep(400_000) } // an image has five rings: five Tabs come back round (Tab needs Input Monitoring)
+    // Tab all the way round, back to ring 1 (Tab needs Input Monitoring; without it nothing turns). CONVERTINO_LOG says where it is
+    let log = ProcessInfo.processInfo.environment["CONVERTINO_LOG"] ?? ""
+    func ring() -> Substring? {
+        ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").last { $0.contains("INF ring ") }?.components(separatedBy: "INF ring ").last.map { Substring($0) }
+    }
+    let was = ring()
+    for i in 0..<14 {
+        tab(); usleep(450_000)
+        let now = ring()
+        if now == was && i == 1 || now != was && now?.hasPrefix("1/") == true { break }
+    }
     print("paged with the wheel and Tab")
     // the first Convert petal sits straight above the centre, halfway across the ring (R1 64 … R2 170)
     let petal = CGPoint(x: held.x, y: held.y - 117)

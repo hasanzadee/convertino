@@ -36,6 +36,8 @@ public sealed class CustomCommand
     public string? Output { get; set; }
     /// <summary>Seconds before it's stopped.</summary>
     public int Timeout { get; set; } = 300;
+    /// <summary>It comes from an installed plugin, not from recipes.json (messages point elsewhere then).</summary>
+    [JsonIgnore] public bool Plugin { get; set; }
 }
 
 /// <summary>What recipes.json holds.</summary>
@@ -258,11 +260,11 @@ public static class Recipes
     /// <summary>Kinds a recipe can be for, each with stand-in extensions: the catalog says which petals a type gets without a real file.</summary>
     static readonly (Kind Kind, string Name, string[] Types)[] Samples =
     [
-        (Kind.Image, "images", ["jpg", "png"]), (Kind.Pdf, "PDFs", ["pdf"]), (Kind.Video, "videos", ["mp4", "mov"]),
-        (Kind.Audio, "audio", ["mp3", "wav"]), (Kind.Word, "documents", ["docx", "rtf"]), (Kind.Excel, "spreadsheets", ["xlsx", "csv"]),
-        (Kind.Slides, "slides", ["pptx"]), (Kind.Text, "text", ["txt"]), (Kind.Markdown, "Markdown", ["md"]), (Kind.Data, "data", ["json", "yaml"]),
-        (Kind.Subtitles, "subtitles", ["srt", "vtt"]), (Kind.Web, "web pages", ["html"]), (Kind.Book, "books", ["epub"]), (Kind.Mail, "mail", ["eml"]), (Kind.Drawing, "drawings", ["dxf", "dwg"]),
-        (Kind.Font, "fonts", ["ttf"]), (Kind.Model, "3D models", ["stl"]), (Kind.Archive, "archives", ["zip"]), (Kind.Folder, "folders", [FolderType]),
+        (Kind.Image, L.En("images"), ["jpg", "png"]), (Kind.Pdf, L.En("PDFs"), ["pdf"]), (Kind.Video, L.En("videos"), ["mp4", "mov"]),
+        (Kind.Audio, L.En("audio"), ["mp3", "wav"]), (Kind.Word, L.En("documents"), ["docx", "rtf"]), (Kind.Excel, L.En("spreadsheets"), ["xlsx", "csv"]),
+        (Kind.Slides, L.En("slides"), ["pptx"]), (Kind.Text, L.En("text"), ["txt"]), (Kind.Markdown, L.En("Markdown"), ["md"]), (Kind.Data, L.En("data"), ["json", "yaml"]),
+        (Kind.Subtitles, L.En("subtitles"), ["srt", "vtt"]), (Kind.Web, L.En("web pages"), ["html"]), (Kind.Book, L.En("books"), ["epub"]), (Kind.Mail, L.En("mail"), ["eml"]), (Kind.Drawing, L.En("drawings"), ["dxf", "dwg"]),
+        (Kind.Font, L.En("fonts"), ["ttf"]), (Kind.Model, L.En("3D models"), ["stl"]), (Kind.Archive, L.En("archives"), ["zip"]), (Kind.Folder, L.En("folders"), [FolderType]),
     ];
 
     static readonly Dictionary<string, Kind> Aliases = new(StringComparer.OrdinalIgnoreCase)
@@ -366,6 +368,7 @@ public static class Recipes
         {
             "compress" when type == "pdf" => "pdf",
             "compress" => Canon(type) switch { "jpg" => "jpg", "png" or "webp" or "avif" or "gif" or "heic" => Canon(type), _ => "jpg" },
+            "upscale2" or "upscale4" or "blurfaces" or "scanauto" => Services.EditOps.OutputExt("x." + type) is var e && e == "gif" ? "png" : e,
             "square" => type == "png" ? "png" : "jpg",
             _ => null,
         };
@@ -524,6 +527,17 @@ public static class Recipes
         var file = Load();
         return Samples.Where(s => s.Kind != Kind.Folder && s.Types.Any(t => StepsFor([Probe(t)], file).Any(a => !a.Interactive)))
             .Select(s => (s.Kind, L.T(s.Name))).ToList();
+    }
+
+    /// <summary>Kinds with a stand-in file, by name, for the petal editor.</summary>
+    internal static List<(Kind Kind, string Name)> SampleKinds() => Samples.Select(s => (s.Kind, L.T(s.Name))).ToList();
+
+    /// <summary>Stand-ins for files of a kind: each of its types alone, then two of the first.</summary>
+    internal static IEnumerable<IReadOnlyList<string>> Stand(Kind kind)
+    {
+        var types = Samples.FirstOrDefault(s => s.Kind == kind).Types ?? [];
+        foreach (var t in types) yield return [Probe(t)];
+        if (types.Length > 0 && types[0] != FolderType) yield return [Probe(types[0]), Path.Combine(Paths.Temp, "probe", "other." + types[0])];
     }
 
     /// <summary>For the builder: the petals that can come after these steps, for files of this kind (none after a clipboard step).</summary>

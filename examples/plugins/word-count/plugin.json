@@ -1,0 +1,28 @@
+{
+  "id": "word-count",
+  "name": "Word count",
+  "version": "1.0.0",
+  "author": "Convertino",
+  "licence": "MIT",
+  "description": "Counts lines, words and characters and lists the most used words.",
+  "petals": [
+    {
+      "id": "report",
+      "name": "Word count",
+      "icon": "hash",
+      "for": ["txt", "md", "log", "csv", "srt"],
+      "output": "txt",
+      "timeout": 60,
+      "run": {
+        "windows": {
+          "program": "powershell",
+          "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/count.ps1", "{in}", "{out}"]
+        },
+        "any": {
+          "program": "sh",
+          "args": ["{plugin}/count.sh", "{in}", "{out}"]
+        }
+      }
+    }
+  ]
+}

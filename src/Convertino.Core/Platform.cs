@@ -8,6 +8,9 @@ public interface IPlatform
     /// <summary>Render PDF pages to PNG bytes. dpi = output dots per inch.</summary>
     Task<List<byte[]>> RenderPdf(string path, double dpi, CancellationToken ct, Action<double>? progress = null, int maxPages = int.MaxValue);
 
+    /// <summary>One page (counted from 1) as PNG: its crop box, turned the way it's displayed.</summary>
+    Task<byte[]> RenderPdfPage(string path, int page, double dpi, CancellationToken ct);
+
     /// <summary>Text recognition on an encoded image (PNG/JPEG…).</summary>
     Task<OcrResult> Ocr(byte[] image);
 
@@ -21,7 +24,7 @@ public interface IPlatform
     /// <summary>Document converter (Microsoft Office on Windows, LibreOffice anywhere) or null.</summary>
     IOffice? Office { get; }
 
-    /// <summary>Interactive image editor by id (crop, adjust, annotate, addbg, redact) or null if this UI has none.</summary>
+    /// <summary>Interactive image window by id (crop, adjust, annotate, addbg, redact; erase, pickfaces, idphoto, scan; sign, watermark, lock, unlock, fillform) or null if this UI has none.</summary>
     Func<Job, Task>? Editor(string id);
 
     void Reveal(string path);
@@ -46,6 +49,8 @@ public interface IJobUi
     /// <summary>Run on the UI thread.</summary>
     void Post(Action a);
     IJobView Show(PetalAction action, IReadOnlyList<string> files, ScreenPoint where);
+    /// <summary>A card with two buttons that stays until answered.</summary>
+    Task<bool> Ask(ScreenPoint where, string title, string text, string? icon, string yes, string no, string? tip) => Task.FromResult(false);
 }
 
 public static class Platform

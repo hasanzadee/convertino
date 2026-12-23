@@ -59,6 +59,12 @@ public sealed class Job
     /// <summary>Overrides the "space saved" tally when the outputs aren't smaller copies of the inputs (e.g. a report).</summary>
     public long? Saved { get; set; }
 
+    /// <summary>Ask the person something and wait: (title, text, yes, no, tip) → the answer. Null where nobody can answer (command line, watch folders, previews).</summary>
+    public Func<string, string, string, string, string?, Task<bool>>? Ask { get; init; }
+
+    /// <summary>An editor's window is up: the progress card its model download may have shown goes away.</summary>
+    public Action? HideCard { get; init; }
+
     public void Report(double p) => OnProgress?.Invoke(p);
 
     /// <summary>Progress for item i of n, with fraction f inside that item.</summary>
@@ -109,6 +115,9 @@ public static class Kinds
         [".sha256sum"] = Kind.Checksum, [".sha1sum"] = Kind.Checksum, [".md5sum"] = Kind.Checksum, [".sha512sum"] = Kind.Checksum,
         [".srt"] = Kind.Subtitles, [".vtt"] = Kind.Subtitles, [".ass"] = Kind.Subtitles, [".ssa"] = Kind.Subtitles, [".lrc"] = Kind.Subtitles,
     };
+
+    /// <summary>Every known extension, with its dot.</summary>
+    public static IReadOnlyCollection<string> Extensions => Map.Keys;
 
     public static Kind Of(string path)
     {

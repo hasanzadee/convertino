@@ -32,6 +32,8 @@ public sealed class LinuxPlatform : IPlatform
     public Task<List<byte[]>> RenderPdf(string path, double dpi, CancellationToken ct, Action<double>? progress = null, int maxPages = int.MaxValue)
         => Poppler.Render(path, dpi, ct, progress, maxPages);
 
+    public Task<byte[]> RenderPdfPage(string path, int page, double dpi, CancellationToken ct) => Poppler.Page(path, page, dpi, ct);
+
     public Task<OcrResult> Ocr(byte[] image) => Tesseract.Recognize(image);
 
     public void SetClipboardText(string text)

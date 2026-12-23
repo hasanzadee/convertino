@@ -24,11 +24,14 @@ public sealed record Pages(List<PetalAction> Convert, List<PetalAction> Tools, s
     /// <summary>Your recipes and commands that fit these files (<see cref="Convertino.Recipes"/>): one flip from Convert.</summary>
     public List<PetalAction> Recipes { get; init; } = [];
 
+    /// <summary>Petals of installed plugins (<see cref="Convertino.Plugins"/>), after the recipes.</summary>
+    public List<PetalAction> Plugins { get; init; } = [];
+
     /// <summary>What the first ring is called when it isn't plain conversions (a screenshot's "Quick" ring).</summary>
     public string FirstRing { get; init; } = "Convert";
 
-    /// <summary>The rings in flip order, Convert → Recipes → Tools → More tools → More formats, empty ones left out.</summary>
-    public IReadOnlyList<Ring> Rings => [.. Split(FirstRing, Convert), .. Split("Recipes", Recipes), .. Split("Tools", Tools), .. Split("More tools", More), .. Split("More formats", MoreFormats)];
+    /// <summary>The rings in flip order, Convert → Recipes → Plugins → Tools → More tools → More formats, empty ones left out.</summary>
+    public IReadOnlyList<Ring> Rings => [.. Split(FirstRing, Convert), .. Split("Recipes", Recipes), .. Split("Plugins", Plugins), .. Split("Tools", Tools), .. Split("More tools", More), .. Split("More formats", MoreFormats)];
 
     static IEnumerable<Ring> Split(string name, List<PetalAction> petals)
     {
@@ -63,6 +66,10 @@ public static class Catalog
         Id = id, Label = L.T(label), Icon = icon, Verb = L.T(verb), Short = L.T(label), Run = run, Interactive = interactive, Quick = quick,
     };
 
+    /// <summary>A tool that needs an optional AI model (<see cref="Models"/>): fetched on the first use, after asking. Null when it isn't offered here.</summary>
+    static PetalAction? Ai(string model, string id, string label, string icon, string verb, Func<Job, Task> run) => !Models.Offered(model) ? null
+        : Tool(id, label, icon, verb, async j => { await Models.Require(j, model); await run(j); });
+
     static PetalAction ZipA => Tool("zip", "Zip", "zip", "Compress to .zip", Misc.Zip);
     /// <summary>Word / Excel / PowerPoint with no office suite: the download page of the free one.</summary>
     static PetalAction GetOfficeA => Tool("getoffice", "LibreOffice", "download", "Get LibreOffice to convert documents", j =>
@@ -75,6 +82,8 @@ public static class Catalog
     static PetalAction HashA => Tool("sha", "SHA-256", "hash", "Copy SHA-256 hash", Misc.Sha256, quick: true);
     static PetalAction B64A => Tool("b64", "Base64", "code", "Copy as data URI", Misc.Base64, quick: true);
     static PetalAction CopyA => Tool("copy", "Copy", "copy", "Copy to clipboard", Misc.CopyFiles, quick: true);
+    /// <summary>Exactly two documents with text in them, of the same kind or not.</summary>
+    static PetalAction? CompareA(IReadOnlyList<string> files) => DocDiff.Fits(files) ? Tool("comparedocs", "Compare", "compare", "Show what changed in the text", DocDiff.Run) : null;
     static PetalAction VerifyA => Tool("verify", "Verify", "check", "Verify checksum", FileTools.Verify);
     static PetalAction DupesA => Tool("dupes", "Duplicates", "search", "Find duplicate files", FileTools.Duplicates);
     static PetalAction SevenZA => Pack("7z", "7Z", "smallest", Archives.SevenZip);
@@ -99,12 +108,8 @@ public static class Catalog
             yield return Tool(id, label, "hash", L.T("Copy {0} hash", label), j => FileTools.CopyHash(j, label));
     }
 
-    /// <summary>Every action reachable for these files (all rings), for the CLI.</summary>
-    public static IEnumerable<PetalAction> All(IReadOnlyList<string> files)
-    {
-        var p = For(files);
-        return p.Convert.Concat(p.Recipes).Concat(p.Tools).Concat(p.More).Concat(p.MoreFormats);
-    }
+    /// <summary>Every action reachable for these files (all rings, hidden petals too), for the CLI.</summary>
+    public static IEnumerable<PetalAction> All(IReadOnlyList<string> files) => Layouts.All(Full(files));
 
     /// <summary>The built-in petals alone, without your recipes and commands: what a recipe's steps are made of.</summary>
     public static IEnumerable<PetalAction> Builtin(IReadOnlyList<string> files)
@@ -113,10 +118,14 @@ public static class Catalog
         return p.Convert.Concat(p.Tools).Concat(p.More).Concat(p.MoreFormats);
     }
 
-    public static Pages For(IReadOnlyList<string> files)
+    /// <summary>The flower for these files, in the user's own arrangement (<see cref="Layouts"/>).</summary>
+    public static Pages For(IReadOnlyList<string> files) => Layouts.Apply(files, Full(files));
+
+    /// <summary>All of it, before anything is hidden or moved.</summary>
+    public static Pages Full(IReadOnlyList<string> files)
     {
         var p = Base(files);
-        return Convertino.Recipes.Petals(files, p) is { Count: > 0 } mine ? p with { Recipes = mine } : p;
+        return p with { Recipes = Convertino.Recipes.Petals(files, p), Plugins = Convertino.Plugins.Petals(files), More = [.. p.More, .. Handy.Petals(files)] };
     }
 
     static Pages Base(IReadOnlyList<string> files)
@@ -133,16 +142,37 @@ public static class Catalog
         if (lists.Count == 1 && FileTools.Covers(lists[0], files.Where(f => f != lists[0]).ToList()))
             return new([VerifyA, ZipA, PathA], [], title, badge);
 
+        // a video and its subtitles
+        if (n == 2 && MediaPetals.Burn(files) is { } burn) return new([burn, ZipA, PathA, CopyA], [], title, badge);
+
         // mixed: images + PDFs can still become one PDF
         if (kinds.All(k => k is Kind.Image or Kind.Pdf))
             return new([Tool("merge", "Merge PDF", "merge", "Merge into one PDF", Pdfs.Merge), ZipA, PathA], [], title, badge);
-        return new([ZipA, SevenZA, TarGzA, DupesA, PathA, CopyA], [], title, badge);
+        List<PetalAction> any = [ZipA, SevenZA, TarGzA, DupesA, PathA, CopyA];
+        if (CompareA(files) is { } compare) any.Insert(0, compare);
+        return new(any, [], title, badge);
     }
 
     static PetalAction? Editor(string id, string label, string icon, string verb)
     {
         var run = Platform.Current.Editor(id);
         return run == null ? null : Tool(id, label, icon, verb, run, interactive: true);
+    }
+
+    /// <summary>Password, signature, form, watermark, text layer. A locked PDF starts with Unlock: nothing else works on it.</summary>
+    static IEnumerable<PetalAction> PdfWindows(IReadOnlyList<string> files)
+    {
+        bool single = files.Count == 1, locked = PdfLock.Locked(files);
+        PetalAction?[] list =
+        [
+            locked ? Editor("unlock", "Unlock", "unlock", "Remove the password") : null,
+            single && !locked ? Editor("sign", "Sign", "sign", "Put your signature or stamp on it") : null,
+            single && PdfFacts.Of(files[0]).Form ? Editor("fillform", "Fill in", "form", "Fill in the form") : null,
+            !locked && Searchable.Available ? Tool("searchable", "Searchable", "searchable", "Make a scan searchable", Searchable.Run) : null,
+            locked ? null : Editor("lock", "Password", "lock", "Set a password"),
+            locked ? null : Editor("watermark", "Watermark", "watermark", "Put a text or logo on it"),
+        ];
+        return list.OfType<PetalAction>();
     }
 
     static Pages ForKind(Kind kind, IReadOnlyList<string> files, string title, string badge)
@@ -202,10 +232,12 @@ public static class Catalog
                 more.Add(Tool("half", "Half", "half", "Half the size", Images.Half));
                 more.Add(Tool("fithd", "Full HD", "fithd", "Fit in 1920×1080", Images.FitFullHd));
                 more.Add(Tool("gray", "B&W", "gray", "Black & white", Images.Grayscale));
+                if (Editor("watermark", "Watermark", "watermark", "Put a text or logo on it") is { } mark) more.Add(mark);
+                if (Searchable.Available) more.Add(Tool("searchable", "Searchable PDF", "searchable", "Scan to a PDF you can search", Searchable.Run));
                 more.AddRange(ImageTools.Petals(files)); // Messenger, Square, Rounded, Palette, Favicon, Copy, QR; Compare/Contact/Slideshow for several
+                more.AddRange(MediaPetals.Sizes());
 
-                // AI background removal only when its model is installed (convertino model install)
-                var cutout = Cutout.Available ? Tool("cutout", "Cut out", "cutout", "Remove background", Cutout.Run) : null;
+                var cutout = Ai("cutout", "cutout", "Cut out", "cutout", "Remove background", Cutout.Run);
                 if (single)
                 {
                     if (cutout != null) tools.Add(cutout);
@@ -221,6 +253,7 @@ public static class Catalog
                     })
                         if (e != null) tools.Add(e);
                     tools.Add(Tool("ocr", "Text", "ocr", "Copy text (OCR)", OcrToClipboard));
+                    tools.AddRange(PhotoPetals.For(single: true)); // ID photo, Scan, Erase, Upscale, Blur faces: the second Tools ring
                 }
                 else
                 {
@@ -228,6 +261,7 @@ public static class Catalog
                     tools.Add(Tool("meta", "Clean", "tag", "Strip metadata & GPS", Images.StripMetadata));
                     if (cutout != null) tools.Add(cutout);
                     tools.Add(Tool("ocr", "Text", "ocr", "Copy text (OCR)", OcrToClipboard));
+                    tools.AddRange(PhotoPetals.For(single: false));
                     tools.Add(Tool("cbz", "Comic", "picture", "Bind into a comic (CBZ)", Docs.ToCbz));
                     tools.Add(ZipA);
                 }
@@ -239,8 +273,10 @@ public static class Catalog
                 conv.Add(Fmt("jpg", "pages", j => Pdfs.ToImages(j, "jpg")));
                 conv.Add(Fmt("txt", "text", Pdfs.ToText));
                 conv.Add(Fmt("png", "pages", j => Pdfs.ToImages(j, "png")));
+                conv.Add(Fmt("xlsx", "tables", PdfTables.Run));
                 if (!single) tools.Add(Tool("merge", "Merge", "merge", L.T("Merge {0} PDFs", files.Count), Pdfs.Merge));
                 if (Pdfs.CanCompress) tools.Add(Tool("compress", "Compress", "compress", "Make the PDF smaller", Pdfs.Compress));
+                tools.AddRange(PdfWindows(files));
                 tools.Add(Tool("pdfimages", "Images", "picture", "Extract the images", Pdfs.ExtractImages));
                 tools.Add(Tool("pagenum", "Numbers", "hash", "Add page numbers", Pdfs.PageNumbers));
                 tools.Add(Tool("cover", "Cover", "camera", "First page as PNG", Pdfs.Cover));
@@ -249,6 +285,7 @@ public static class Catalog
                 tools.Add(Tool("rotate", "Rotate", "rotate", "Rotate 90°", Pdfs.Rotate));
                 tools.Add(Tool("clean", "Clean", "tag", "Strip metadata", Pdfs.Clean));
                 if (single) tools.Add(ZipA);
+                more.AddRange(MediaPetals.Sizes());
                 break;
             case Kind.Word when hasOffice(Kind.Word):
                 conv.Add(Fmt("pdf", "print", j => office!.Convert(j, "pdf")));
@@ -332,16 +369,21 @@ public static class Catalog
                 conv.Add(Fmt("avi", "old players", j => Media.Convert(j, "avi")));
                 conv.RemoveAll(a => a.Id == "to-" + ext);
                 tools.Add(Tool("vcompress", "Compress", "compress", "Smaller video", Media.Compress));
+                tools.AddRange(MediaPetals.VideoTools(files));
                 tools.Add(Tool("720p", "720p", "resize", "Downscale to 720p", Media.To720));
                 tools.Add(Tool("mute", "Mute", "mute", "Remove audio", Media.Mute));
                 tools.Add(Tool("frame", "Frame", "camera", "Grab a still", Media.Snapshot));
                 tools.Add(Tool("subtitles", "Subtitles", "subtitles", "Save subtitles as SRT", Subtitles.FromVideo));
+                more.AddRange(MediaPetals.VideoMore());
+                formats.AddRange(MediaPetals.Transcripts());
                 break;
             case Kind.Audio when Media.Available:
                 foreach (var (e, h) in new[] { ("mp3", "universal"), ("m4a", "AAC"), ("wav", "raw"), ("flac", "lossless"), ("ogg", "Vorbis"), ("opus", "tiny"), ("aiff", "Apple") })
                     if (e != ext) conv.Add(Fmt(e, h, j => Media.Convert(j, e)));
                 tools.Add(Tool("normalize", "Loudness", "volume", "Normalize volume", Media.Normalize));
                 tools.Add(Tool("trim", "Trim", "cut", "Trim silence", Media.TrimSilence));
+                tools.AddRange(MediaPetals.AudioTools());
+                formats.AddRange(MediaPetals.Transcripts());
                 tools.AddRange([ZipA, PathA]);
                 break;
             case Kind.Data:
@@ -501,6 +543,12 @@ public static class Catalog
             var ring = tools.Count > 0 ? tools : conv;
             ring.InsertRange(0, text);
             while (ring.Count > 8) ring.RemoveAt(ring.Count - 1);
+        }
+
+        if (CompareA(files) is { } compare)
+        {
+            var ring = tools.Count > 0 ? tools : conv;
+            ring.Insert(ring.Count > 0 && ring[0].Id == "merge" ? 1 : 0, compare);
         }
 
         if (conv.Count == 0) conv.AddRange([ZipA, PathA, HashA]);

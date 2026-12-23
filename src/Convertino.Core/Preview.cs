@@ -246,7 +246,7 @@ public sealed class Preview : IDisposable
 
     /// <summary>Petals that are safe to run ahead: a new file beside the source, nothing else touched (no clipboard, no window).</summary>
     static bool Works(PetalAction a) => !a.Interactive && !a.Quick
-        && (Quick(a) || a.Id is "fithd" or "messenger" or "meta" or "cutout" or "to-pdf");
+        && (Quick(a) || a.Id is "fithd" or "messenger" or "meta" or "to-pdf" || a.Id == "cutout" && Services.Cutout.Available);
 
     // the AI cut-out costs seconds of CPU/GPU: only for a petal the cursor rests on
     static bool Heavy(PetalAction a) => a.Id == "cutout";

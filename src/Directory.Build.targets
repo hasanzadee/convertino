@@ -1,0 +1,16 @@
+<Project>
+  <!--
+    Whisper.net.Runtime copies its natives for every system it knows (23 MB). Each app keeps the folder of its own.
+    The Metal kernels are only of use on an Apple-silicon Mac.
+  -->
+  <Target Name="OwnWhisperNativesOnly" BeforeTargets="AssignTargetPaths">
+    <PropertyGroup>
+      <WhisperNatives>$(RuntimeIdentifier.Replace('osx-', 'macos-'))</WhisperNatives>
+      <WhisperNatives Condition="'$(WhisperNatives)' == ''">none</WhisperNatives>
+    </PropertyGroup>
+    <ItemGroup>
+      <WhisperFile Include="@(None)" Condition="$([System.String]::Copy('%(FullPath)').ToLowerInvariant().Contains('whisper.net.runtime'))" />
+      <None Remove="@(WhisperFile)" Condition="!$([System.String]::Copy('%(FullPath)').Contains('$(WhisperNatives)')) and !('$(RuntimeIdentifier)' == 'osx-arm64' and $([System.String]::Copy('%(FullPath)').ToLowerInvariant().Contains('runtime.metal')))" />
+    </ItemGroup>
+  </Target>
+</Project>

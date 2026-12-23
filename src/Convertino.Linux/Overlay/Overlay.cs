@@ -79,6 +79,12 @@ public sealed class OverlayController
         _win.PointerWheelChanged += (_, e) => { Flip(_pager.Wheel(-e.Delta.Y), "wheel"); e.Handled = true; };
         _win.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
+            if (_input == null && Visible && !e.Handled && Ui.PetalKeys.Of(e) is { } key)
+            {
+                Search(key.Latin == '\b' ? _pager.Erase : () => _pager.Type(key.Latin, key.Local));
+                e.Handled = true;
+                return;
+            }
             if (e.Key != Key.Tab || !Visible) return;
             Flip(_pager.Tab(e.KeyModifiers.HasFlag(KeyModifiers.Shift)), "tab");
             e.Handled = true; // no focus traversal
@@ -93,6 +99,8 @@ public sealed class OverlayController
             input.TriggerDown += OnTriggerDown;
             input.TriggerUp += () => Flip(_pager.TriggerUp(), "key");
             input.Tab += back => Flip(_pager.Tab(back), "tab");
+            input.Letter += (latin, local) => Search(() => _pager.Type(latin, local));
+            input.Erase += () => Search(_pager.Erase);
             input.ButtonUp += _ => { if (_state is State.Seed or State.Drag && !_pinned) _releaseTimer.Start(); };
             input.Wheel += (d, p) => { if (Contains(p)) Flip(_pager.Wheel(d), "wheel"); };
             input.ButtonDown += p => { if (_state == State.Click && !Contains(p)) Hide(); };
@@ -297,6 +305,24 @@ public sealed class OverlayController
         if (Diag) Log.Info($"ring {_pager.Page + 1}/{_pager.Count} {_pager.Key} ({why})");
         _win.View.SetPages(_pager.Count, _pager.Page, _pager.Name);
         _win.View.SetPetals(_pager.Current, dir);
+        _ahead?.Show(_pager.Current);
+        SyncAhead();
+    }
+
+    string _title = "", _sub = "";
+
+    /// <summary>A letter typed or taken back: only the petals of that name, or all of them again.</summary>
+    void Search(Func<bool> key)
+    {
+        if (_pages == null || _state is not (State.Drag or State.Click)) return;
+        var v = _win.View;
+        bool before = _pager.Searching;
+        if (!key()) { if (before || _pager.Count > 0) v.Nudge(); return; }
+        if (!before) (_title, _sub) = (v.HubTitle, v.HubSub);
+        int found = _pager.Found;
+        (v.HubTitle, v.HubSub) = _pager.Searching ? ($"“{_pager.Query}”", L.N(found, "{0} petal", "{0} petals")) : (_title, _sub);
+        v.SetPages(_pager.Count, _pager.Page, "");
+        v.SetPetals(_pager.Current, +1);
         _ahead?.Show(_pager.Current);
         SyncAhead();
     }

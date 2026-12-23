@@ -42,6 +42,14 @@ public static class Images
         _ => MagickFormat.Png,
     };
 
+    /// <summary>A TIFF with pages or a moving picture, of which <see cref="Load"/> takes one.</summary>
+    public static bool Several(string path)
+    {
+        if (Kinds.Ext(path) is not ("tif" or "tiff" or "gif" or "webp" or "png" or "apng")) return false;
+        try { using var c = new MagickImageCollection(); c.Ping(path); return c.Count > 1; }
+        catch (MagickException) { return false; }
+    }
+
     public static MagickImage Load(string path)
     {
         var ext = Kinds.Ext(path);
@@ -359,7 +367,7 @@ public static class Images
         job.Summary = job.Outputs.Count == 1 && suffix is "half" or "fit" ? sizes : SizeSummary(job);
     }
 
-    static (string? path, string sizes) EditOne(string src, string suffix, Func<MagickImage, bool> edit)
+    internal static (string? path, string sizes) EditOne(string src, string suffix, Func<MagickImage, bool> edit)
     {
         var ext = EditExt(src);
         bool resize = suffix is "half" or "fit";

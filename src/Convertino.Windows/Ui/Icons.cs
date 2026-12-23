@@ -16,10 +16,18 @@ public static class Icons
         // image tools
         ["send"] = "", ["image"] = "", ["squareimg"] = "", ["rounded"] = "", ["palette"] = "",
         ["globe"] = "", ["qr"] = "", ["grid"] = "", ["slideshow"] = "", ["compare"] = "",
+        // PDF windows
+        ["sign"] = "\uE929", ["watermark"] = "\uEB42", ["lock"] = "\uE72E", ["unlock"] = "\uE785", ["form"] = "\uE9D5", ["searchable"] = "\uE773",
+        // photo tools
+        ["idphoto"] = "\uE779", ["scan"] = "\uE8FE", ["scanauto"] = "\uE9F5", ["erase"] = "\uE75C", ["upscale"] = "\uE8A3", ["blurfaces"] = "\uE716", ["pickfaces"] = "\uE8B3",
         // recipes and your own commands
         ["recipe"] = "\uE945", ["terminal"] = "\uE756",
+        // files as they are: rename, to the phone, the shelf; plugins
+        ["rename"] = "\uE8AC", ["phone"] = "\uE8EA", ["shelf"] = "\uE7B8", ["plugin"] = "\uEA86",
         // drops out of a browser
         ["download"] = "\uE896",
+        // size targets, speech and sound
+        ["fit"] = "\uE9A6", ["speech"] = "\uE720", ["denoise"] = "\uE9E9", ["voice"] = "\uE77B", ["vocals"] = "\uEC4F", ["reels"] = "\uE8EA", ["reelsblur"] = "\uE8EA", ["burn"] = "\uECAD",
         // clipboard + screen capture
         ["clipboard"] = "", ["capture"] = "", ["keyboard"] = "",
     };
