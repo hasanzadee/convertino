@@ -13,6 +13,8 @@
 
 A machine wrote these translations: have someone read a contract before you sign it.
 
+**Also**: `--help` after any command explains that command and does nothing else (`convertino update --help` used to start the update).
+
 ## 1.6.0 — 2026-12-23
 
 The things you'd otherwise open another program for: sign, unlock, trim, transcribe, erase, straighten, rename, send to the phone.
