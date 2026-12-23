@@ -13,12 +13,15 @@ public sealed class OnnxModel
     readonly SemaphoreSlim _gate = new(1, 1);
     readonly Timer _idle;
     InferenceSession? _session;
+    readonly double _minutes;
     bool _cpuOnly;
 
-    /// <param name="gpu">False for small models, where moving the data costs more than the work.</param>
-    public OnnxModel(string id, bool gpu = true)
+    /// <param name="gpu">False for small models, where moving the data costs more than the work, or that the GPU can't run.</param>
+    /// <param name="minutes">How long it stays open unused.</param>
+    public OnnxModel(string id, bool gpu = true, double minutes = 3)
     {
         _id = id;
+        _minutes = minutes;
         _cpuOnly = !gpu || !OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("CONVERTINO_CUTOUT_CPU") == "1";
         _idle = new(_ => Unload());
     }
@@ -30,7 +33,7 @@ public sealed class OnnxModel
     {
         public void Dispose()
         {
-            m._idle.Change(TimeSpan.FromMinutes(3), Timeout.InfiniteTimeSpan);
+            m._idle.Change(TimeSpan.FromMinutes(m._minutes), Timeout.InfiniteTimeSpan);
             m._gate.Release();
         }
     }
@@ -39,6 +42,13 @@ public sealed class OnnxModel
     {
         await _gate.WaitAsync(ct);
         return new Lease(this);
+    }
+
+    /// <summary>Open it ahead of the first run (a window that will need it is up).</summary>
+    public async Task Load(CancellationToken ct)
+    {
+        using var lease = await Enter(ct);
+        await Task.Run(Open, ct);
     }
 
     /// <summary>Every output by name. A GPU that fails, or answers with NaN, is given up for the CPU.</summary>

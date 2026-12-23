@@ -135,6 +135,8 @@ sealed class EraseEditor : PhotoEditor
         Refresh();
     }
 
+    public override void Opened() => Guard(EraseSession.WarmUp);
+
     /// <summary>In image pixels: from a hair to a fifth of the picture.</summary>
     double Radius => Math.Max(_s.W, _s.H) * (0.002 + 0.09 * _size.Value * _size.Value / 10000);
 

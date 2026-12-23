@@ -8,7 +8,7 @@ namespace Convertino.Services;
 /// </summary>
 public sealed class EraseSession
 {
-    static readonly OnnxModel Net = new("erase");
+    static readonly OnnxModel Net = new("erase", gpu: false, minutes: 10); // DirectML can't run its Fourier layers; a CPU needs 1–3 s
     const int Side = 512; // the model's only size
     const int MaxUndo = 30;
 
@@ -23,6 +23,9 @@ public sealed class EraseSession
     public bool Painted { get; private set; }
     public bool Changed { get; private set; }
     public bool CanUndo => _undo.Count > 0;
+
+    /// <summary>Opening the model takes about ten seconds: begun while the person is still painting.</summary>
+    public static Task WarmUp(CancellationToken ct) => Net.Load(ct);
 
     public EraseSession(MagickImage img)
     {
@@ -96,7 +99,7 @@ public sealed class EraseSession
                 var old = new byte[w * h * 4];
                 for (int r = 0; r < h; r++) Buffer.BlockCopy(_p.Rgba, ((y + r) * W + x) * 4, old, r * w * 4, w * 4);
                 patches.Add((x, y, w, h, old));
-                FillOne(work, left, x, y, w, h, ct);
+                foreach (var (px, py, pw, ph) in Parts(x, y, w, h)) FillOne(work, left, px, py, pw, ph, ct);
             }
             ct.ThrowIfCancellationRequested();
             Push((Compress(_mask), patches));
@@ -148,6 +151,18 @@ public sealed class EraseSession
                 }
         }
         return [.. boxes.Select(b => (b.L, b.T, b.R - b.L, b.B - b.T))];
+    }
+
+    /// <summary>A long thin place (a wire, a pole) goes piece by piece: whole, it would be shrunk to the model's size and come back blurred.</summary>
+    static IEnumerable<(int X, int Y, int W, int H)> Parts(int x, int y, int w, int h)
+    {
+        int len = Math.Max(w, h), thick = Math.Min(w, h), piece = Math.Max(Math.Max(Side / 2, thick * 3 / 2), len / 12);
+        int n = Math.Max(1, (int)Math.Round(len / (double)piece));
+        for (int i = 0; i < n; i++)
+        {
+            int a = len * i / n, b = len * (i + 1) / n;
+            yield return w >= h ? (x + a, y, b - a, h) : (x, y + a, w, b - a);
+        }
     }
 
     /// <summary>One box: a square around it with as much surroundings again, at 512² through the model, its painted pixels put back.</summary>
