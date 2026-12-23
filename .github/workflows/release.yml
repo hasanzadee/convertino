@@ -23,8 +23,24 @@ jobs:
           Copy-Item packaging/windows/*.ps1 out/convertino/
           Copy-Item README.md, LICENSE, THIRD-PARTY-NOTICES.md out/convertino/
           Compress-Archive -Path out/convertino/* -DestinationPath convertino-win-x64.zip
+      - name: Setup.exe
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { throw 'no Inno Setup' } }
+          $v = ([xml](Get-Content src/Directory.Build.props)).Project.PropertyGroup.Version
+          & $iscc /Q "/DVersion=$v" "/DSource=$PWD\out\convertino\app" packaging\windows\setup.iss
+          if ($LASTEXITCODE -ne 0) { throw 'setup failed' }
+          # it installs silently, runs, and uninstalls without leaving the program behind
+          Start-Process .\Convertino-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          $app = "$env:LOCALAPPDATA\Programs\Convertino"
+          $got = (Get-Item "$app\Convertino.exe").VersionInfo.ProductVersion
+          if (-not $got.StartsWith($v)) { throw "installed $got, expected $v" }
+          Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
+          Start-Sleep 3
+          if (Test-Path "$app\Convertino.exe") { throw 'uninstall left the app' }
       - uses: actions/upload-artifact@v7
-        with: { name: windows, path: convertino-win-x64.zip }
+        with: { name: windows, path: "convertino-win-x64.zip\nConvertino-Setup.exe" }
 
   linux:
     runs-on: ubuntu-latest
@@ -76,6 +92,7 @@ jobs:
       - uses: softprops/action-gh-release@v3
         with:
           files: |
+            Convertino-Setup.exe
             convertino-win-x64.zip
             convertino-linux-x64.tar.gz
             convertino-macos-arm64.zip

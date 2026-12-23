@@ -71,8 +71,84 @@ public static partial class Data
         "yaml" => ParseYaml(File.ReadAllText(path)),
         "toml" => ParseToml(File.ReadAllText(path)),
         "xml" => ParseXml(path),
+        "ini" or "env" or "properties" => ParseIni(File.ReadAllText(path), format),
+        "plist" => ParsePlist(File.ReadAllBytes(path)),
         _ => throw new NotSupportedException(format),
     };
+
+    // ---------- INI, .env, .properties and Apple property lists (read only) ----------
+
+    static JsonNode ParseIni(string text, string format)
+    {
+        var root = new JsonObject();
+        var at = root;
+        foreach (var raw in text.Replace("\\\r\n", "").Replace("\\\n", "").Split('\n'))
+        {
+            var l = raw.Trim().TrimStart('\uFEFF');
+            if (l.Length == 0 || l[0] is '#' or ';' || format == "properties" && l[0] == '!') continue;
+            if (format == "ini" && l[0] == '[' && l.EndsWith(']')) { var s = l[1..^1].Trim(); at = root[s] as JsonObject ?? new JsonObject(); root[s] ??= at; continue; }
+            if (format == "env" && l.StartsWith("export ", StringComparison.Ordinal)) l = l[7..].TrimStart();
+            int e = l.IndexOf('=');
+            if (e < 0 && format != "env") e = l.IndexOf(':');
+            var k = (e < 0 ? l : l[..e]).Trim();
+            var v = e < 0 ? "" : l[(e + 1)..].Trim();
+            if (v.Length > 1 && v[0] is '"' or '\'' && v[^1] == v[0]) at[k] = v[0] == '"' ? v[1..^1].Replace("\\n", "\n").Replace("\\\"", "\"") : v[1..^1];
+            else at[k] = Infer(v);
+        }
+        return root;
+    }
+
+    static JsonNode? ParsePlist(byte[] d)
+    {
+        if (d.Length > 40 && System.Text.Encoding.ASCII.GetString(d, 0, 6) == "bplist") return BinaryPlist(d);
+        static JsonNode? V(System.Xml.Linq.XElement e) => e.Name.LocalName switch
+        {
+            "dict" => Dict(e),
+            "array" => new JsonArray([.. e.Elements().Select(V)]),
+            "true" => true, "false" => false,
+            "integer" => long.TryParse(e.Value, NumberStyles.Integer, Inv, out var i) ? i : e.Value,
+            "real" => double.TryParse(e.Value, NumberStyles.Float, Inv, out var r) && double.IsFinite(r) ? r : e.Value,
+            _ => e.Value.Trim(),
+        };
+        static JsonObject Dict(System.Xml.Linq.XElement e)
+        {
+            var o = new JsonObject();
+            string? key = null;
+            foreach (var c in e.Elements()) if (c.Name.LocalName == "key") key = c.Value; else if (key != null) { o[key] = V(c); key = null; }
+            return o;
+        }
+        return Docs.Xml(d)?.Elements().FirstOrDefault() is { } first ? V(first) : throw new InvalidDataException(L.En("This isn't a property list"));
+    }
+
+    static JsonNode? BinaryPlist(byte[] d)
+    {
+        long Int(long o, int n) { if (o < 0 || o + n > d.Length) throw new InvalidDataException(L.En("This isn't a property list")); long v = 0; for (int i = 0; i < n; i++) v = v << 8 | d[o + i]; return v; }
+        int t = d.Length - 32, os = d[t + 6], rs = d[t + 7], made = 0;
+        long top = Int(t + 16, 8), table = Int(t + 24, 8);
+        JsonNode? Obj(long i, int depth)
+        {
+            if (depth > 60 || ++made > 2_000_000) throw new InvalidDataException(L.En("The document is nested too deeply"));
+            long o = Int(table + i * os, os);
+            int m = (int)Int(o++, 1), kind = m >> 4, low = m & 15;
+            long n = low;
+            if (kind is 4 or 5 or 6 or 10 or 13 && low == 15) { int b = 1 << (int)(Int(o, 1) & 15); n = Int(o + 1, b); o += 1 + b; }
+            switch (kind)
+            {
+                case 0: return low switch { 8 => false, 9 => true, _ => null };
+                case 1: return Int(o, 1 << low);
+                case 2: { var b = low == 2 ? BitConverter.Int32BitsToSingle((int)Int(o, 4)) : BitConverter.Int64BitsToDouble(Int(o, 8)); return double.IsFinite(b) ? b : null; }
+                case 3: return new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(BitConverter.Int64BitsToDouble(Int(o, 8))).ToString("yyyy-MM-ddTHH:mm:ssZ", Inv);
+                case 4: Int(o, 0); return System.Convert.ToBase64String(d.AsSpan((int)o, checked((int)n)));
+                case 5: return System.Text.Encoding.ASCII.GetString(d, (int)o, checked((int)n));
+                case 6: return System.Text.Encoding.BigEndianUnicode.GetString(d, (int)o, checked((int)n * 2));
+                case 8: return Int(o, low + 1);
+                case 10: { var a = new JsonArray(); for (long k = 0; k < n; k++) a.Add(Obj(Int(o + k * rs, rs), depth + 1)); return a; }
+                case 13: { var j = new JsonObject(); for (long k = 0; k < n; k++) j[Obj(Int(o + k * rs, rs), depth + 1)?.ToString() ?? ""] = Obj(Int(o + (n + k) * rs, rs), depth + 1); return j; }
+                default: return null;
+            }
+        }
+        return Obj(top, 0);
+    }
 
     // ---------- values shared by every format ----------
 

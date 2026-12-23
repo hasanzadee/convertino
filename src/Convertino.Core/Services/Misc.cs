@@ -98,7 +98,7 @@ public static class Misc
 
     static readonly MarkdownPipeline Md = new MarkdownPipelineBuilder().UseAdvancedExtensions().Build();
 
-    const string Css = """
+    internal const string Css = """
         body{font-family:'Segoe UI',Calibri,sans-serif;max-width:820px;margin:40px auto;padding:0 24px;color:#1f2328;line-height:1.6;font-size:15px}
         h1,h2,h3{line-height:1.25;margin-top:1.6em}h1{font-size:2em;border-bottom:1px solid #eaecef;padding-bottom:.3em}
         h2{font-size:1.5em;border-bottom:1px solid #eaecef;padding-bottom:.3em}

@@ -7,7 +7,7 @@ public readonly record struct RectD(double X, double Y, double Width, double Hei
     public bool IsEmpty => Width <= 0 || Height <= 0;
 }
 
-public enum Kind { Image, Pdf, Word, Excel, Slides, Text, Markdown, Video, Audio, Archive, Folder, Subtitles, Part, Checksum, Data, Other }
+public enum Kind { Image, Pdf, Word, Excel, Slides, Text, Markdown, Video, Audio, Archive, Folder, Subtitles, Part, Checksum, Data, Web, Book, Comic, Mail, Font, Drawing, Model, Map, Contact, Notebook, Code, Other }
 
 /// <summary>One petal of the flower: a conversion ("PNG") or a tool ("Crop").</summary>
 public sealed class PetalAction
@@ -73,7 +73,22 @@ public static class Kinds
         [".heic"] = Kind.Image, [".heif"] = Kind.Image, [".avif"] = Kind.Image, [".bmp"] = Kind.Image, [".tif"] = Kind.Image,
         [".tiff"] = Kind.Image, [".gif"] = Kind.Image, [".ico"] = Kind.Image, [".tga"] = Kind.Image, [".psd"] = Kind.Image,
         [".svg"] = Kind.Image, [".jxl"] = Kind.Image, [".qoi"] = Kind.Image, [".dng"] = Kind.Image, [".cr2"] = Kind.Image, [".nef"] = Kind.Image, [".arw"] = Kind.Image,
+        // more pictures ImageMagick reads: camera RAW, HDR, game and scientific formats
+        [".cr3"] = Kind.Image, [".raf"] = Kind.Image, [".orf"] = Kind.Image, [".rw2"] = Kind.Image, [".pef"] = Kind.Image, [".srw"] = Kind.Image, [".crw"] = Kind.Image, [".mrw"] = Kind.Image, [".jp2"] = Kind.Image, [".j2k"] = Kind.Image, [".jpx"] = Kind.Image, [".exr"] = Kind.Image, [".hdr"] = Kind.Image, [".dds"] = Kind.Image, [".pcx"] = Kind.Image, [".ppm"] = Kind.Image, [".pgm"] = Kind.Image, [".pbm"] = Kind.Image, [".pnm"] = Kind.Image, [".icns"] = Kind.Image, [".cur"] = Kind.Image, [".dcm"] = Kind.Image, [".sgi"] = Kind.Image, [".xcf"] = Kind.Image, [".psb"] = Kind.Image, [".fits"] = Kind.Image, [".mng"] = Kind.Image, [".wbmp"] = Kind.Image, [".pict"] = Kind.Image,
         [".pdf"] = Kind.Pdf,
+        [".dotx"] = Kind.Word, [".dotm"] = Kind.Word, [".ott"] = Kind.Word, [".fodt"] = Kind.Word, [".xltx"] = Kind.Excel, [".tsv"] = Kind.Excel, [".ots"] = Kind.Excel, [".fods"] = Kind.Excel,
+        [".pptm"] = Kind.Slides, [".potx"] = Kind.Slides, [".otp"] = Kind.Slides,
+        [".html"] = Kind.Web, [".htm"] = Kind.Web, [".xhtml"] = Kind.Web, [".mht"] = Kind.Web, [".mhtml"] = Kind.Web,
+        [".epub"] = Kind.Book, [".fb2"] = Kind.Book, [".mobi"] = Kind.Book, [".azw"] = Kind.Book, [".azw3"] = Kind.Book, [".prc"] = Kind.Book, [".cbz"] = Kind.Comic, [".cbr"] = Kind.Comic, [".cb7"] = Kind.Comic, [".cbt"] = Kind.Comic,
+        [".eml"] = Kind.Mail, [".msg"] = Kind.Mail, [".mbox"] = Kind.Mail, [".ttf"] = Kind.Font, [".otf"] = Kind.Font, [".woff"] = Kind.Font, [".woff2"] = Kind.Font, [".ttc"] = Kind.Font,
+        [".dwg"] = Kind.Drawing, [".dxf"] = Kind.Drawing, [".svgz"] = Kind.Drawing, [".stl"] = Kind.Model, [".obj"] = Kind.Model, [".ply"] = Kind.Model, [".off"] = Kind.Model, [".3mf"] = Kind.Model, [".glb"] = Kind.Model, [".gltf"] = Kind.Model,
+        [".gpx"] = Kind.Map, [".kml"] = Kind.Map, [".kmz"] = Kind.Map, [".geojson"] = Kind.Map, [".vcf"] = Kind.Contact, [".vcard"] = Kind.Contact, [".ics"] = Kind.Contact, [".ical"] = Kind.Contact, [".ipynb"] = Kind.Notebook,
+        [".ini"] = Kind.Data, [".env"] = Kind.Data, [".properties"] = Kind.Data, [".plist"] = Kind.Data,
+        [".vob"] = Kind.Video, [".ogv"] = Kind.Video, [".m2ts"] = Kind.Video, [".asf"] = Kind.Video, [".f4v"] = Kind.Video, [".mxf"] = Kind.Video, [".rm"] = Kind.Video, [".rmvb"] = Kind.Video, [".divx"] = Kind.Video, [".dv"] = Kind.Video,
+        [".mka"] = Kind.Audio, [".ac3"] = Kind.Audio, [".dts"] = Kind.Audio, [".caf"] = Kind.Audio, [".ape"] = Kind.Audio, [".wv"] = Kind.Audio, [".au"] = Kind.Audio, [".mp2"] = Kind.Audio, [".tta"] = Kind.Audio, [".spx"] = Kind.Audio, [".m4b"] = Kind.Audio, [".aif"] = Kind.Audio,
+        // packages that are ZIP inside
+        [".jar"] = Kind.Archive, [".apk"] = Kind.Archive, [".war"] = Kind.Archive, [".ear"] = Kind.Archive, [".xpi"] = Kind.Archive, [".vsix"] = Kind.Archive, [".whl"] = Kind.Archive, [".nupkg"] = Kind.Archive,
+        [".py"] = Kind.Code, [".js"] = Kind.Code, [".jsx"] = Kind.Code, [".tsx"] = Kind.Code, [".cs"] = Kind.Code, [".java"] = Kind.Code, [".c"] = Kind.Code, [".h"] = Kind.Code, [".cpp"] = Kind.Code, [".hpp"] = Kind.Code, [".go"] = Kind.Code, [".rs"] = Kind.Code, [".rb"] = Kind.Code, [".php"] = Kind.Code, [".swift"] = Kind.Code, [".kt"] = Kind.Code, [".lua"] = Kind.Code, [".r"] = Kind.Code, [".sql"] = Kind.Code, [".sh"] = Kind.Code, [".bash"] = Kind.Code, [".ps1"] = Kind.Code, [".bat"] = Kind.Code, [".cmd"] = Kind.Code, [".pl"] = Kind.Code, [".scala"] = Kind.Code, [".dart"] = Kind.Code, [".vue"] = Kind.Code, [".cfg"] = Kind.Code, [".conf"] = Kind.Code, [".diff"] = Kind.Code, [".patch"] = Kind.Code, [".tex"] = Kind.Code, [".asm"] = Kind.Code, [".vb"] = Kind.Code, [".gradle"] = Kind.Code, [".cmake"] = Kind.Code,
         [".docx"] = Kind.Word, [".doc"] = Kind.Word, [".rtf"] = Kind.Word, [".odt"] = Kind.Word, [".docm"] = Kind.Word,
         [".xlsx"] = Kind.Excel, [".xls"] = Kind.Excel, [".xlsm"] = Kind.Excel, [".ods"] = Kind.Excel, [".csv"] = Kind.Excel,
         [".pptx"] = Kind.Slides, [".ppt"] = Kind.Slides, [".odp"] = Kind.Slides, [".pps"] = Kind.Slides, [".ppsx"] = Kind.Slides,

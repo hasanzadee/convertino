@@ -40,10 +40,15 @@
     <PackageReference Include="PdfPig" Version="0.1.16" />
     <PackageReference Include="SharpCompress" Version="0.50.7" />
     <PackageReference Include="Tomlyn" Version="2.10.1" />
-    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <PackageReference Include="ZXing.Net" Version="0.16.11" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
     <PackageReference Include="PDFsharp" Version="6.2.4" />
+    <!-- DWG / DXF, mail and Outlook .msg, RTF: all MIT but OpenMcdf (MPL-2.0) -->
+    <PackageReference Include="ACadSharp" Version="3.8.67" />
+    <PackageReference Include="MimeKitLite" Version="4.18.1" />
+    <PackageReference Include="OpenMcdf" Version="3.4.0" />
+    <PackageReference Include="RtfPipe" Version="2.0.7677.4303" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
   </ItemGroup>
 
