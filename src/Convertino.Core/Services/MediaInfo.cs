@@ -39,7 +39,10 @@ public sealed record MediaInfo(double Duration, double Start, VideoTrack? Video,
                     double fps = Ratio(Str(s, "avg_frame_rate"));
                     if (fps is <= 0 or > 1000) fps = Ratio(Str(s, "r_frame_rate"));
                     video = new(w, h, fps is > 0 and <= 1000 ? fps : 30, Str(s, "codec_name"),
-                        string.Join('|', Str(s, "codec_name"), Str(s, "profile"), Str(s, "width"), Str(s, "height"), Str(s, "pix_fmt"), Str(s, "sample_aspect_ratio"), turn, Str(s, "time_base"), Math.Round(fps, 2).ToString(CultureInfo.InvariantCulture), Str(s, "extradata_hash")));
+                        string.Join('|', Str(s, "codec_name"), Str(s, "profile"), Str(s, "width"), Str(s, "height"), Str(s, "pix_fmt"), Str(s, "sample_aspect_ratio"), turn, Str(s, "time_base"), Math.Round(fps, 2).ToString(CultureInfo.InvariantCulture), Str(s, "extradata_hash")))
+                    {
+                        Hdr = (Str(s, "color_transfer") is "smpte2084" or "arib-std-b67") && Str(s, "color_primaries") == "bt2020" && (Str(s, "color_space") is "bt2020nc" or "bt2020c"),
+                    };
                 }
                 if (type == "audio" && audio == null)
                     audio = new(Str(s, "codec_name"), (int)Num(s, "sample_rate"), Math.Max(1, (int)Num(s, "channels")),
@@ -92,5 +95,9 @@ public sealed record MediaInfo(double Duration, double Start, VideoTrack? Video,
 }
 
 /// <param name="Key">Equal for two tracks that can follow each other in one file without re-encoding.</param>
-public sealed record VideoTrack(int Width, int Height, double Fps, string Codec, string Key);
+public sealed record VideoTrack(int Width, int Height, double Fps, string Codec, string Key)
+{
+    /// <summary>Colours for bright screens (PQ or HLG, what iPhones record): in ordinary 8-bit video they'd look washed out.</summary>
+    public bool Hdr { get; init; }
+}
 public sealed record AudioTrack(string Codec, int Rate, int Channels, string Key);

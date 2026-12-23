@@ -291,10 +291,13 @@ sealed class PickFacesEditor : PhotoEditor
         Refresh();
     }
 
+    bool _looking;
+
     public override void Opened() => Guard(async ct =>
     {
         Say(L.T("Looking for faces and plates…"));
-        _found = await Hide.Find(Img, ct);
+        _looking = true;
+        try { _found = await Hide.Find(Img, ct); } finally { _looking = false; }
         _boxes.InsertRange(0, _found);
         _sel = -1;
         Refresh();
@@ -375,6 +378,8 @@ sealed class PickFacesEditor : PhotoEditor
 
     public override async Task<string?> Save()
     {
+        // half a result would look like all of it
+        if (_looking) { Say(L.T("Looking for faces and plates…"), warn: true); return null; }
         if (_boxes.Count == 0) { Say(L.T("Nothing is marked: drag over what to hide"), warn: true); return null; }
         var boxes = _boxes.ToList();
         return await Task.Run(() => Hide.Save(Src, Img, boxes));

@@ -13,14 +13,21 @@ public static class Reframe
     /// <summary>Old camcorder and DVD video has pixels that aren't square: made square before anything is measured against the frame.</summary>
     internal const string Square = "scale='trunc(iw*if(sar,sar,1)/2)*2':ih,setsar=1";
 
+    /// <summary>HDR → ordinary colours, for filters that end in 8-bit video; empty when it isn't HDR (or ffmpeg can't).</summary>
+    internal static string Tone(VideoTrack v) => v.Hdr && HasFilter("zscale") && HasFilter("tonemap")
+        ? "zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p," : "";
+
+    /// <summary>Ordinary colours, square pixels.</summary>
+    internal static string Clean(VideoTrack v) => Tone(v) + Square;
+
     /// <summary>1080×1920: the middle of the picture fills the screen, or all of it sits on a blurred copy of itself.</summary>
     public static async Task Vertical(Job job, bool blur)
     {
         // the backdrop is blurred small and blown up: the same look for a fraction of the work
-        var filter = blur
-            ? $"[0:v:0]{Square},split[a][b];[a]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,gblur=sigma=10,eq=brightness=-0.06,scale=1080:1920:flags=bicubic[bg];"
+        string Filter(VideoTrack t) => blur
+            ? $"[0:v:0]{Clean(t)},split[a][b];[a]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,gblur=sigma=10,eq=brightness=-0.06,scale=1080:1920:flags=bicubic[bg];"
               + "[b]scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1[v]"
-            : $"[0:v:0]{Square},scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[v]";
+            : $"[0:v:0]{Clean(t)},scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[v]";
         int n = job.Inputs.Count;
         for (int i = 0; i < n; i++)
         {
@@ -30,7 +37,7 @@ public static class Reframe
             var dst = Paths.Beside(src, "mp4", "(9x16)");
             try
             {
-                await Media.Run(["-i", src, "-filter_complex", filter, "-map", "[v]", "-map", "0:a:0?", .. Encode, "-r", Math.Min(60, info.Video!.Fps).ToString("0.###", CultureInfo.InvariantCulture),
+                await Media.Run(["-i", src, "-filter_complex", Filter(info.Video!), "-map", "[v]", "-map", "0:a:0?", .. Encode, "-r", Math.Min(60, info.Video!.Fps).ToString("0.###", CultureInfo.InvariantCulture),
                     "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", dst], info.Duration, p => job.Report(k, n, p), job.Token);
             }
             catch { Media.TryDelete(dst); throw; }
@@ -50,7 +57,9 @@ public static class Reframe
     static readonly string[] SubExts = ["ass", "ssa", "srt", "vtt"];
 
     /// <summary>Some builds of ffmpeg come without libass (Homebrew's plain one).</summary>
-    static readonly Lazy<bool> Libass = new(() =>
+    static bool HasFilter(string name) => Regex.IsMatch(Filters.Value, @"^\s*\S+\s+" + name + @"\s", RegexOptions.Multiline);
+
+    static readonly Lazy<string> Filters = new(() =>
     {
         try
         {
@@ -61,9 +70,9 @@ public static class Reframe
             p.BeginErrorReadLine();
             var text = p.StandardOutput.ReadToEnd();
             p.WaitForExit(5000);
-            return Regex.IsMatch(text, @"^\s*\S+\s+ass\s", RegexOptions.Multiline);
+            return text;
         }
-        catch { return false; }
+        catch { return ""; }
     });
 
     /// <summary>
@@ -92,7 +101,7 @@ public static class Reframe
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
-        return video != null && subs != null && Media.Available && Media.FFprobe != null && Libass.Value ? (video, subs) : null;
+        return video != null && subs != null && Media.Available && Media.FFprobe != null && HasFilter("ass") ? (video, subs) : null;
     }
 
     public static async Task Burn(Job job, string video, string subs)
@@ -113,7 +122,7 @@ public static class Reframe
         try
         {
             await File.WriteAllTextAsync(Path.Combine(dir, "subs.ass"), text, new UTF8Encoding(false), job.Token);
-            await Media.Run(["-i", Path.GetFullPath(video), "-map", "0:v:0", "-map", "0:a:0?", "-vf", "ass=subs.ass", .. Encode, "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", dst],
+            await Media.Run(["-i", Path.GetFullPath(video), "-map", "0:v:0", "-map", "0:a:0?", "-vf", Tone(info.Video!) + "ass=subs.ass", .. Encode, "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", dst],
                 info.Duration, job.Report, job.Token, dir);
         }
         catch { Media.TryDelete(dst); throw; }

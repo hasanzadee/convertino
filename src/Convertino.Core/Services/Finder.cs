@@ -22,17 +22,20 @@ public static class Finder
 
     public static bool FacesReady => FaceNet.Installed;
 
-    public static async Task<List<Found>> Faces(MagickImage img, CancellationToken ct, Action<double>? report = null)
+    public static async Task<List<Found>> Faces(MagickImage img, CancellationToken ct, Action<double>? report = null, bool thorough = false)
     {
         using var lease = await FaceNet.Enter(ct);
-        return await Task.Run(() => Scan(img, FaceSide, FaceSide, [0.5, 1], 2560, 1, FaceTile, ct, report), ct);
+        return await Task.Run(() => Scan(img, FaceSide, FaceSide, [0.5, 1], thorough ? Most(img) : 2560, 1, FaceTile, ct, report), ct);
     }
+
+    /// <summary>Up to the picture's own size: scaled down to 2560, a face in the crowd of a panorama is too small to be seen, though people would know it.</summary>
+    static int Most(MagickImage img) => Math.Clamp((int)Math.Max(img.Width, img.Height), 2560, 20000);
 
     public static async Task<List<Found>> Plates(MagickImage img, CancellationToken ct, Action<double>? report = null)
     {
         using var lease = await PlateNet.Enter(ct);
         double w = img.Width, h = img.Height;
-        var all = await Task.Run(() => Scan(img, PlateW, PlateH, [1], 2560, 2, PlateTile, ct, report), ct);
+        var all = await Task.Run(() => Scan(img, PlateW, PlateH, [1], Most(img), 2, PlateTile, ct, report), ct);
         // it was taught on photos of traffic: lettering across half the picture isn't a plate
         return [.. all.Where(f => f.Box.Width / f.Box.Height is > 1.0 and < 9 && f.Box.Width < w * 0.4 && f.Box.Height < h * 0.25)];
     }

@@ -23,6 +23,14 @@ static class Pcm
         return p;
     }
 
+    /// <summary>Waits until it is really gone: until then Windows won't let go of the half-made file.</summary>
+    static void End(Process p)
+    {
+        try { if (!p.HasExited) p.Kill(true); } catch { }
+        try { p.WaitForExit(3000); } catch { }
+        p.Dispose();
+    }
+
     static IOException Failed(StringBuilder err) { lock (err) return new(L.En("ffmpeg failed: {0}", err.ToString().Trim())); }
 
     /// <summary>The first sound track as interleaved floats.</summary>
@@ -55,7 +63,7 @@ static class Pcm
             return got / 4;
         }
 
-        public void Dispose() { _reg.Dispose(); try { if (!_p.HasExited) _p.Kill(true); } catch { } _p.Dispose(); }
+        public void Dispose() { _reg.Dispose(); End(_p); }
     }
 
     /// <summary>Interleaved floats into a file. The arguments given come after the "-i pipe:0" input.</summary>
@@ -87,7 +95,7 @@ static class Pcm
             if (_p.ExitCode != 0) throw Failed(_err);
         }
 
-        public void Dispose() { _reg.Dispose(); try { if (!_p.HasExited) _p.Kill(true); } catch { } _p.Dispose(); }
+        public void Dispose() { _reg.Dispose(); End(_p); }
     }
 
     /// <summary>
@@ -102,11 +110,13 @@ static class Pcm
             // a format we have no encoder for becomes FLAC
             if (Media.AudioCodecFor(ext).Length == 0) ext = "flac";
             var a = Paths.Beside(src, ext, suffix);
-            return (a, ["-i", src, "-map", "0:a", "-map_metadata", "1", .. Media.AudioCodecFor(ext).Split(' '), a]);
+            return (a, ["-i", src, "-map", "0:a:0", "-map_metadata", "1", .. Media.AudioCodecFor(ext).Split(' '), a]);
         }
         if (ext is not ("mp4" or "mov" or "m4v" or "mkv" or "webm")) ext = "mkv";
         var v = Paths.Beside(src, ext, suffix);
-        string[] codec = ext == "webm" ? ["-c:a", "libopus", "-b:a", "160k"] : ["-c:a", "aac", "-b:a", "192k"];
-        return (v, ["-i", src, "-map", "1:v:0", "-map", "0:a", "-map_metadata", "1", "-c:v", "copy", .. codec, .. Cuts.FastStart(v), v]);
+        string[] codec = ext == "webm" ? ["-c:a:0", "libopus", "-b:a:0", "160k"] : ["-c:a:0", "aac", "-b:a:0", "192k"];
+        // other languages and subtitles come along as they are; another container may not take the subtitles
+        string[] subs = ext == Kinds.Ext(src) ? ["-map", "1:s?", "-c:s", "copy"] : [];
+        return (v, ["-i", src, "-map", "1:v:0", "-map", "0:a:0", "-map", "1:a", "-map", "-1:a:0", .. subs, "-map_metadata", "1", "-c:v", "copy", "-c:a", "copy", .. codec, .. Cuts.FastStart(v), v]);
     }
 }

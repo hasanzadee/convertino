@@ -42,10 +42,11 @@ public sealed class Pixels
     public string Save(string src, string suffix, string? ext = null)
     {
         ext ??= EditOps.OutputExt(src);
-        if (ext == "gif" || ext == "webp" && Math.Max(W, H) > 16383) ext = "png";
+        if (ext == "gif" || ext == "webp" && Math.Max(W, H) > 16383 || ext is "jpg" or "jpeg" && Math.Max(W, H) > 65500) ext = "png"; // more than those can hold
         var dst = Paths.Beside(src, ext, suffix);
         using var img = ToImage();
-        EditOps.Write(img, dst, ext);
+        try { EditOps.Write(img, dst, ext); }
+        catch { Media.TryDelete(dst); throw; }
         return dst;
     }
 

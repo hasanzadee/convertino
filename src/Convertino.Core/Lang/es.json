@@ -1128,5 +1128,7 @@
   "{0:N0} files at most in one go": "{0:N0} archivos como máximo a la vez",
   "The drive or folder with these files isn't there right now": "La unidad o carpeta de estos archivos no está disponible ahora",
   "This PDF is damaged, or made to crash programs: it wasn't opened": "Este PDF está dañado o hecho para bloquear programas: no se ha abierto",
-  "{0} isn't there any more": "{0} ya no está"
+  "{0} isn't there any more": "{0} ya no está",
+  "only one page or frame is kept": "solo queda una página o fotograma",
+  "{0} has several pages: only one of them would be left": "{0} tiene varias páginas: solo quedaría una"
 }

@@ -1128,5 +1128,7 @@
   "{0:N0} files at most in one go": "一度に {0:N0} ファイルまで",
   "The drive or folder with these files isn't there right now": "これらのファイルのドライブまたはフォルダーに今はアクセスできません",
   "This PDF is damaged, or made to crash programs: it wasn't opened": "この PDF は壊れているか、プログラムを落とすために作られたものです。開きませんでした",
-  "{0} isn't there any more": "{0} はもうありません"
+  "{0} isn't there any more": "{0} はもうありません",
+  "only one page or frame is kept": "残るのは 1 ページまたは 1 フレームのみ",
+  "{0} has several pages: only one of them would be left": "{0} には複数のページがあり、1 ページしか残りません"
 }

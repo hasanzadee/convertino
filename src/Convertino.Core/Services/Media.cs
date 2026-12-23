@@ -185,7 +185,13 @@ public static class Media
         try { return new FileInfo(path).Length > 1024 && Duration(path) > 0; } catch { return false; }
     }
 
-    internal static void TryDelete(string p) { try { if (File.Exists(p)) File.Delete(p); } catch { } }
+    internal static void TryDelete(string p)
+    {
+        // a process that was just stopped can hold on to its file for a moment
+        for (int i = 0; i < 6; i++)
+            try { if (File.Exists(p)) File.Delete(p); return; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Thread.Sleep(60); }
+    }
 
     public static Task Compress(Job job) => Each(job, "(compressed)", src => $"-i {Q(src)} -vf \"scale='if(gt(iw,ih),min(1920,iw),-2)':'if(gt(iw,ih),-2,min(1920,ih))'\" -c:v libx264 -preset medium -crf 28 -pix_fmt yuv420p -c:a aac -b:a 96k -movflags +faststart", "mp4", sizeSummary: true);
 

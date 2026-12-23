@@ -1128,5 +1128,7 @@
   "{0:N0} files at most in one go": "не більше {0:N0} файлів за раз",
   "The drive or folder with these files isn't there right now": "Диск або папка з цими файлами зараз недоступні",
   "This PDF is damaged, or made to crash programs: it wasn't opened": "Цей PDF пошкоджений або створений, щоб валити програми: його не відкрито",
-  "{0} isn't there any more": "Файлу {0} більше немає"
+  "{0} isn't there any more": "Файлу {0} більше немає",
+  "only one page or frame is kept": "лишається тільки одна сторінка або кадр",
+  "{0} has several pages: only one of them would be left": "У {0} кілька сторінок: лишилася б тільки одна"
 }

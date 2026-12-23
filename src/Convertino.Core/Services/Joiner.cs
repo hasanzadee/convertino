@@ -59,7 +59,7 @@ public static class Joiner
         for (int i = 0; i < files.Count; i++)
         {
             var len = Cuts.S(infos[i].Duration);
-            g.Append($"[{i}:v:0]{Reframe.Square},scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p[v{i}];");
+            g.Append($"[{i}:v:0]{Reframe.Clean(infos[i].Video!)},scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p[v{i}];");
             if (!sound) continue;
             // sound that is missing or shorter than its picture is silence, so the next file's stays in step
             g.Append(infos[i].Audio != null
@@ -85,13 +85,15 @@ public static class Joiner
     }
 
     /// <summary>Stream copy through ffmpeg's concat list. Names in <paramref name="files"/> may be relative to <paramref name="dir"/>.</summary>
-    internal static async Task Glue(IReadOnlyList<string> files, string? dir, string dst, double seconds, Action<double>? report, CancellationToken ct)
+    internal static async Task Glue(IReadOnlyList<string> files, string? dir, string dst, double seconds, Action<double>? report, CancellationToken ct, string codec = "")
     {
+        // Apple's players only know HEVC under this name, and it doesn't survive a trip through MKV
+        string[] tag = codec == "hevc" && Kinds.Ext(dst) is ("mp4" or "mov" or "m4v") ? ["-tag:v", "hvc1"] : [];
         var list = Path.Combine(dir ?? Paths.Temp, "list-" + Guid.NewGuid().ToString("N")[..8] + ".txt");
         // in the list a quote closes, \' is a quote, and it opens again; a line break can't be written at all
-        if (files.Any(f => f.Contains('\n'))) throw new IOException("line break in a file name");
+        if (files.Any(f => f.AsSpan().ContainsAny('\n', '\r'))) throw new IOException("line break in a file name");
         await File.WriteAllLinesAsync(list, files.Select(f => $"file '{f.Replace("'", @"'\''")}'"), new UTF8Encoding(false), ct);
-        try { await Media.Run(["-f", "concat", "-safe", "0", "-i", list, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", .. Cuts.FastStart(dst), dst], seconds, report, ct); }
+        try { await Media.Run(["-f", "concat", "-safe", "0", "-i", list, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", .. tag, .. Cuts.FastStart(dst), dst], seconds, report, ct); }
         finally { Media.TryDelete(list); }
     }
 }

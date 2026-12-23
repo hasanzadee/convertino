@@ -22,7 +22,7 @@ public static class Voice
             try
             {
                 // the same arguments as for the model's sound, except that input 0 is the original's own track, filtered
-                await Media.Run(["-vn", "-i", src, .. back[..^1], "-af", filters, back[^1]], Media.Duration(src), p => job.Report(k, n, p), job.Token);
+                await Media.Run(["-vn", "-i", src, .. back[..^1], "-filter:a:0", filters, back[^1]], Media.Duration(src), p => job.Report(k, n, p), job.Token);
             }
             catch { Media.TryDelete(dst); throw; }
             job.Outputs.Add(dst);
@@ -65,7 +65,8 @@ public static class Voice
                 seen.Add((power, b));
             }
         // the denoiser hands everything over 25 ms late: enough to see on lips
-        const string Rumble = "highpass=f=75", InStep = ",apad=pad_dur=0.025,atrim=start=0.025,asetpts=PTS-STARTPTS";
+        // A track that starts later than the picture gets silence there first, or the cut below would pull all of it forward.
+        const string Rumble = "aresample=async=1:first_pts=0,highpass=f=75", InStep = ",apad=pad_dur=0.025,atrim=start=0.025,asetpts=PTS-STARTPTS";
         if (seen.Count < 8) return Rumble + ",afftdn=nr=12" + InStep;
         double all = seen.Average(s => s.Power);
         var quiet = seen.OrderBy(s => s.Power).Take(Math.Max(4, seen.Count / 10)).ToList();

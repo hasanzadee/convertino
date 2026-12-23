@@ -28,7 +28,11 @@ public static class Speech
     /// <summary>The largest one already downloaded, or null.</summary>
     public static string? Installed => Sizes.Reverse().Select(s => s.Id).FirstOrDefault(id => Models.Get(id).Installed);
 
-    public static bool Offered => Sizes.Any(s => Models.Offered(s.Id));
+    /// <summary>What whisper.cpp was built for; older processors can't run it at all.</summary>
+    static bool Able => System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.X64
+        || System.Runtime.Intrinsics.X86.Avx2.IsSupported && System.Runtime.Intrinsics.X86.Fma.IsSupported;
+
+    public static bool Offered => Able && Sizes.Any(s => Models.Offered(s.Id));
 
     /// <summary>In the language itself. Georgian has no capitals in running text, and fonts lack them.</summary>
     public static string LanguageName(string code)
@@ -67,7 +71,7 @@ public static class Speech
     {
         await Gate.WaitAsync(job.Token);
         try { await Task.Run(() => All(job, Models.Get(model).Path, formats, language), job.Token); }
-        catch (Exception ex) when (ex is DllNotFoundException or FileNotFoundException or BadImageFormatException || ex.Message.Contains("Native Library", StringComparison.OrdinalIgnoreCase))
+        catch (Exception ex) when (ex is DllNotFoundException or FileNotFoundException or BadImageFormatException || ex.Message.Contains("Native Library", StringComparison.OrdinalIgnoreCase) || ex.Message.Contains("AVX", StringComparison.Ordinal))
         {
             throw new NotSupportedException(L.En("Speech recognition couldn't start on this computer. It needs a processor with AVX2 and, on Linux, the library libgomp"), ex);
         }

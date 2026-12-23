@@ -132,6 +132,10 @@ public static class Models
     static async Task Fetch(Part m, string path, Action<long>? progress, CancellationToken ct)
     {
         // own name per run: the app and the command line may fetch the same model at once
+        // what an interrupted download left behind; a younger one may still be running
+        foreach (var old in Directory.GetFiles(Folder, "*.part"))
+            try { if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddMinutes(-10)) File.Delete(old); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         var part = path + "." + Guid.NewGuid().ToString("N")[..8] + ".part";
         try
         {
@@ -145,7 +149,15 @@ public static class Models
                 var buf = new byte[1 << 16];
                 long done = 0;
                 int read;
-                while ((read = await input.ReadAsync(buf, ct)) > 0)
+                const int Quiet = 60;
+                using var still = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                async Task<int> Next()
+                {
+                    still.CancelAfter(TimeSpan.FromSeconds(Quiet));
+                    try { return await input.ReadAsync(buf, still.Token); }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IOException(L.En("{0} stopped sending for {1:0} s", new Uri(m.Url).Host, Quiet)); }
+                }
+                while ((read = await Next()) > 0)
                 {
                     done += read;
                     if (done > m.Bytes) break;   // not the file we pinned

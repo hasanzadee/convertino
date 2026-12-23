@@ -531,11 +531,19 @@ public static class Cli
         if (m.Installed) { o.WriteLine($"already installed: {m.Path}"); return 0; }
         o.WriteLine($"Downloading {m.Name}, {Paths.HumanSize(m.Size)}...");
         int last = -1;
+        using var stop = new CancellationTokenSource();
+        ConsoleCancelEventHandler h = (_, e) => { e.Cancel = true; stop.Cancel(); };
+        Console.CancelKeyPress += h;
+        try
+        {
         await Services.Models.Download(m, (done, total) =>
         {
             int pct = (int)(done * 100 / Math.Max(1, total));
             if (pct != last && pct % 5 == 0) { last = pct; o.Write($"\r  {pct}%  "); }
-        });
+        }, stop.Token);
+        }
+        catch (OperationCanceledException) { o.WriteLine("\rstopped, nothing was installed"); return 1; }
+        finally { Console.CancelKeyPress -= h; }
         o.WriteLine($"\rinstalled: {m.Path}");
         return 0;
     }

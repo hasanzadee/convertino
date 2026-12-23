@@ -115,7 +115,7 @@ public static class FitSize
                 string scale = v.Width >= v.Height ? $"scale=-2:{p.Short / 2 * 2}" : $"scale={p.Short / 2 * 2}:-2";
                 List<string> Args(int pass) =>
                 [
-                    "-i", src, "-map", "0:v:0", "-vf", $"{Reframe.Square},{scale}:flags=lanczos,setsar=1" + (p.Fps < v.Fps - 0.5 ? $",fps={N(p.Fps)}" : ""),
+                    "-i", src, "-map", "0:v:0", "-vf", $"{Reframe.Clean(v)},{scale}:flags=lanczos,setsar=1" + (p.Fps < v.Fps - 0.5 ? $",fps={N(p.Fps)}" : ""),
                     "-c:v", "libx264", "-preset", "medium", "-b:v", p.VideoKbps + "k", "-pix_fmt", "yuv420p", "-pass", pass.ToString(), "-passlogfile", log,
                 ];
                 int tt = t;
@@ -156,10 +156,11 @@ public static class FitSize
             col.Ping(src);
             if (col.Count > 1)
             {
-                if (col.Sum(f => (double)f.Page.Width * f.Page.Height) > 1.5e9) throw new InvalidDataException(L.En("This animation is too big to shrink"));
+                if (col.Sum(f => (double)f.Page.Width * f.Page.Height) > 6e8) throw new InvalidDataException(L.En("This animation is too big to shrink"));
                 return Animation(src, ext, limit, report, ct);
             }
         }
+        if (Images.Several(src)) throw new InvalidDataException(L.En("{0} has several pages: only one of them would be left", Path.GetFileName(src)));
         using var img = Images.Load(src);
         var icc = img.GetColorProfile();
         img.Strip();

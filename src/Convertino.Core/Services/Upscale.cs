@@ -39,6 +39,7 @@ public static class Upscale
         var sw = Stopwatch.StartNew();
         int n = job.Inputs.Count, tooBig = 0;
         string dims = "", why = "";
+        bool several = false;
         using var lease = ai ? await Net.Enter(job.Token) : null;
         for (int i = 0; i < n; i++)
         {
@@ -61,11 +62,13 @@ public static class Upscale
                 var big = ai ? Enlarge(p, k, job.Token, f => job.Report(at, n, f * 0.95)) : Plain(p, k);
                 job.Token.ThrowIfCancellationRequested();
                 job.Outputs.Add(big.Save(src, $"(x{k})"));
+                several |= Images.Several(src);
             }, job.Token);
         }
         if (job.Outputs.Count == 0) throw new InvalidOperationException(why);
         job.Summary = (n == 1 ? dims : L.N(job.Outputs.Count, "{0} image", "{0} images"))
             + " · " + (ai ? $"{Net.Device} · " + L.T("{0:0.0} s", sw.Elapsed.TotalSeconds) : L.T("plain resize, no AI"))
+            + (several ? " · " + L.T("only one page or frame is kept") : "")
             + (tooBig > 0 ? " · " + L.N(tooBig, "{0} too big, skipped", "{0} too big, skipped") : "");
     }
 

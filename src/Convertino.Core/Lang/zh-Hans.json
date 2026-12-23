@@ -1128,5 +1128,7 @@
   "{0:N0} files at most in one go": "一次最多 {0:N0} 个文件",
   "The drive or folder with these files isn't there right now": "这些文件所在的磁盘或文件夹当前不可用",
   "This PDF is damaged, or made to crash programs: it wasn't opened": "此 PDF 已损坏或专门用于使程序崩溃，未打开",
-  "{0} isn't there any more": "{0} 已不存在"
+  "{0} isn't there any more": "{0} 已不存在",
+  "only one page or frame is kept": "仅保留一页或一帧",
+  "{0} has several pages: only one of them would be left": "{0} 有多页：只会留下其中一页"
 }

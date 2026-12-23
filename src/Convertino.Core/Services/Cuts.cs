@@ -92,11 +92,12 @@ public static class Cuts
     {
         List<string> args = [];
         foreach (var (a, b) in keep) args.AddRange(["-ss", S(a), "-t", S(b - a), "-i", src]);
-        if (keep.Count == 1) args.AddRange(["-map", "0:v:0", "-map", "0:a?"]);
+        string tone = Reframe.Tone(info.Video!);
+        if (keep.Count == 1) args.AddRange(["-map", "0:v:0", "-map", "0:a?", .. tone.Length > 0 ? new[] { "-vf", tone.TrimEnd(',') } : []]);
         else
         {
             bool sound = info.Audio != null;
-            args.AddRange(["-filter_complex", string.Concat(keep.Select((_, i) => $"[{i}:v:0]" + (sound ? $"[{i}:a:0]" : ""))) + $"concat=n={keep.Count}:v=1:a={(sound ? 1 : 0)}[v]" + (sound ? "[a]" : ""), "-map", "[v]"]);
+            args.AddRange(["-filter_complex", string.Concat(keep.Select((_, i) => tone.Length > 0 ? $"[{i}:v:0]{tone.TrimEnd(',')}[t{i}];" : "")) + string.Concat(keep.Select((_, i) => (tone.Length > 0 ? $"[t{i}]" : $"[{i}:v:0]") + (sound ? $"[{i}:a:0]" : ""))) + $"concat=n={keep.Count}:v=1:a={(sound ? 1 : 0)}[v]" + (sound ? "[a]" : ""), "-map", "[v]"]);
             if (sound) args.AddRange(["-map", "[a]"]);
         }
         return Media.Run([.. args, .. Encode, .. FastStart(dst), dst], keep.Sum(k => k.To - k.From), job.Report, job.Token);
@@ -116,15 +117,15 @@ public static class Cuts
                 if (a > 0 && keep.Count > 1)
                     a = await MediaInfo.KeyframeFrom(src, from, info.Start, job.Token) is { } k && k < to - 0.04 ? k
                         : throw new InvalidOperationException(L.En("There is no key frame after the cut. Use the exact mode"));
-                bool only = keep.Count == 1;
-                var part = only ? dst : Path.Combine(dir, $"{parts.Count}.{Kinds.Ext(dst)}");
+                bool only = keep.Count == 1; // pieces are MKV: MP4 ones come out of step by some 70 ms when glued
+                var part = only ? dst : Path.Combine(dir, $"{parts.Count}.mkv");
                 double before = done;
                 await Media.Run(["-ss", S(a), "-t", S(to - a), "-i", src, "-map", "0:v:0", "-map", only ? "0:a?" : "0:a:0?", "-c", "copy",
                     "-avoid_negative_ts", "make_zero", .. only ? FastStart(dst) : [], part], to - a, p => job.Report((before + p * (to - from)) / total), job.Token);
                 done += to - from;
                 parts.Add(part);
             }
-            if (parts.Count > 1) await Joiner.Glue(parts.Select(p => Path.GetFileName(p)).ToList(), dir, dst, total, null, job.Token);
+            if (parts.Count > 1) await Joiner.Glue(parts.Select(p => Path.GetFileName(p)).ToList(), dir, dst, total, null, job.Token, info.Video!.Codec);
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }
