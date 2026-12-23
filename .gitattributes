@@ -6,3 +6,5 @@
 *.gif binary
 *.ico binary
 *.mp4 binary
+PKGBUILD text eol=lf
+*.webp binary

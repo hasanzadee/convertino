@@ -70,7 +70,8 @@ for f in ('deep.pdf', 'deepdict.pdf', 'packed.pdf'):
         check(f'{f} is refused, not a crash ({how[0]} {how[1]})', 'made to crash' in said and 'overflow' not in said.lower(), f'{code} {said[:300]}')
 pdf('word.pdf', b'BT /F 12 Tf 60 700 Td (the /Encrypt word) Tj ET')
 said = run('actions', 'word.pdf')[1]
-check('the word /Encrypt on a page is only text', 'watermark' in said and 'unlock' not in said, said[:500])
+# off Windows the command line only lists what needs no window: there "searchable" (when there is OCR) tells the same
+check('the word /Encrypt on a page is only text', 'unlock' not in said and ('watermark' in said or 'searchable' in said or os.name != 'nt'), said[:500])
 pdf('ribbon.pdf', box=b'0 0 2 1000000')
 t = time.time(); code, said = run('pdf', 'watermark', 'ribbon.pdf', '--text', 'X', '--place', 'tiled')
 check(f'a tiled watermark on a ribbon of a page ({time.time() - t:.1f} s)', code == 0 and time.time() - t < 30, said)

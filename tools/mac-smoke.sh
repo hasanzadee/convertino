@@ -296,7 +296,7 @@ CONVERTINO_DEBUG=1 "$D" >> "$OUT/app-stdout.txt" 2>&1 &
 sleep 6
 cp smoke.png drag.png
 swiftc -O "$ROOT/tools/mac-drag-test.swift" -o "$WORK/dragtest"
-limit 60 "$WORK/dragtest" "$WORK/drag.png" "$OUT/4-drag-over-petal.png" || echo "::warning::dragtest exited with $?"
+CONVERTINO_LOG="$LOG" limit 60 "$WORK/dragtest" "$WORK/drag.png" "$OUT/4-drag-over-petal.png" || echo "::warning::dragtest exited with $?"
 sleep 2
 shot 5-after-drop
 grep -E "INF ring [0-9]" "$LOG" | tail -8 || true
@@ -363,7 +363,7 @@ sleep 5
 
 step "installed app (launched by macOS, $(grep -o 'input-monitoring=[A-Za-z]*' "$LOG" | tail -1)): drag + Shift + drop"
 cp smoke.png drag2.png
-limit 60 "$WORK/dragtest" "$WORK/drag2.png" "$OUT/6-installed-drag-over-petal.png" || echo "::warning::dragtest exited with $?"
+CONVERTINO_LOG="$LOG" limit 60 "$WORK/dragtest" "$WORK/drag2.png" "$OUT/6-installed-drag-over-petal.png" || echo "::warning::dragtest exited with $?"
 sleep 2
 if [ -s "$WORK/drag2.jpg" ]; then echo "drop on the first petal converted drag2.png → drag2.jpg"
 else echo "::warning::the installed app didn't take the synthetic drop"; fi

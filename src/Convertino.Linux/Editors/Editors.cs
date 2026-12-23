@@ -67,6 +67,7 @@ public static class EditorHost
         {
             using var img = Images.Load(src);
             var ed = make(src, img);
+            if (ed is EraseEditor && !Models.Get("erase").Installed) { made.Add($"{ed.Title}: skipped, its model isn't here"); continue; }
             await ed.DevPrepareAsync();
             try { made.Add(await ed.Save() ?? "(null)"); made.AddRange(ed.Extra); }
             catch (Exception ex) { made.Add($"{ed.Title} FAILED: {ex.Message}"); Log.Error("dev save " + ed.Title, ex); }

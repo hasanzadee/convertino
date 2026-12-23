@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>convertino</id>
+    <version>1.6.0</version>
+    <title>Convertino</title>
+    <authors>hasanzadee</authors>
+    <owners>hasanzadee</owners>
+    <projectUrl>https://hasanzadee.github.io/convertino/</projectUrl>
+    <projectSourceUrl>https://github.com/hasanzadee/convertino</projectSourceUrl>
+    <packageSourceUrl>https://github.com/hasanzadee/convertino/tree/main/packaging/chocolatey</packageSourceUrl>
+    <bugTrackerUrl>https://github.com/hasanzadee/convertino/issues</bugTrackerUrl>
+    <licenseUrl>https://github.com/hasanzadee/convertino/blob/main/LICENSE</licenseUrl>
+    <iconUrl>https://hasanzadee.github.io/convertino/icon.png</iconUrl>
+    <releaseNotes>https://github.com/hasanzadee/convertino/blob/main/CHANGELOG.md</releaseNotes>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <tags>convertino converter image pdf video ocr drag-and-drop productivity foss</tags>
+    <summary>Drag a file, tap Shift, pick a petal: a radial file converter</summary>
+    <description>Convertino converts and edits files in the gesture you already make: drag a file, tap Shift, and a flower of formats and tools opens under the cursor.
+
+Pictures, PDF, Word, Excel and PowerPoint, video and audio, e-books, drawings, archives and more. Everything runs on your computer. Video and audio need ffmpeg (`choco install ffmpeg`).
+
+Installs for the user who runs Chocolatey, not for the whole machine.</description>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

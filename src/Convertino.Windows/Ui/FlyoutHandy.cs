@@ -31,7 +31,7 @@ public sealed partial class Flyout
         var chevron = new TextBlock { Text = open ? GlyphUp : GlyphDown, FontFamily = Icons, FontSize = 11, Foreground = B(T.SubText), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 2, 0) };
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(new TextBlock { Text = title, FontFamily = TextF, FontWeight = FontWeights.SemiBold, FontSize = 12.5, Foreground = B(T.Text), TextWrapping = TextWrapping.Wrap });
-        text.Children.Add(new TextBlock { Text = sub, FontFamily = TextF, FontSize = 11, Foreground = B(T.SubText), TextTrimming = TextTrimming.CharacterEllipsis });
+        text.Children.Add(new TextBlock { Text = sub, FontFamily = TextF, FontSize = 11, Foreground = B(T.SubText), TextWrapping = TextWrapping.Wrap });
         var head = new DockPanel { Background = Brushes.Transparent, Cursor = Cursors.Hand, Margin = new Thickness(0, 4, 0, 4) };
         DockPanel.SetDock(chevron, Dock.Right);
         head.Children.Add(chevron);
@@ -229,7 +229,7 @@ public sealed partial class Flyout
         {
             var text = new StackPanel();
             text.Children.Add(new TextBlock { Text = L.T(m.For), FontFamily = TextF, FontSize = 12, Foreground = B(T.Text) });
-            text.Children.Add(new TextBlock { Text = $"{m.Name} · {Paths.HumanSize(Paths.SizeOf(m.Path))}", FontFamily = TextF, FontSize = 11, Foreground = B(T.SubText), TextTrimming = TextTrimming.CharacterEllipsis });
+            text.Children.Add(new TextBlock { Text = $"{m.Name} · {Paths.HumanSize(Paths.SizeOf(m.Path))}", FontFamily = TextF, FontSize = 11, Foreground = B(T.SubText), TextWrapping = TextWrapping.Wrap });
             var row = (FrameworkElement)Removable(text, L.T("Delete the model (it can be downloaded again)"), () => { Models.Remove(m); return true; });
             row.Margin = new Thickness(12, 0, 0, 4);
             yield return row;

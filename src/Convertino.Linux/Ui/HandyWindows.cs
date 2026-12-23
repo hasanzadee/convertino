@@ -319,7 +319,7 @@ public sealed class RenameWindow : HandyWindow
     void ShowUndo()
     {
         var text = HandyText.Undo();
-        _undo.Content = new TextBlock { Text = text ?? "", TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 330 };
+        _undo.Content = new TextBlock { Text = text ?? "", TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 440 };
         ToolTip.SetTip(_undo, text);
         _undo.IsVisible = text != null;
     }

@@ -60,7 +60,7 @@ section p{margin:0 0 16px}
 .answer .tools{font-size:17px;font-weight:400;letter-spacing:0;color:var(--sub);gap:2px 16px}
 .answer p{margin:0 0 4px}
 .shots{padding-top:104px;display:grid;gap:44px}
-figure{margin:0}figure img{display:block;width:100%;height:auto;border-radius:16px}
+figure{margin:0}figure img,figure video{display:block;width:100%;height:auto;border-radius:16px}
 figcaption{color:var(--sub);margin-top:12px}
 .facts{padding-top:84px;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px 40px}
 .facts b{display:block;font-size:19px;font-weight:620}.facts span{color:var(--sub)}

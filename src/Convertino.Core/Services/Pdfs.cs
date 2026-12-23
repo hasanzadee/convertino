@@ -90,12 +90,15 @@ public static class Pdfs
             catch (Exception ex) { Log.Error("pdfpig", ex); }
             if (text.Length < 25 * pageCount)
             {
-                // scanned PDF — read it with Windows OCR instead
-                var pages = await RenderPages(src, 220, job.Token, p => job.Report(i, n, p * 0.5));
-                var sb = new StringBuilder();
-                foreach (var png in pages) sb.AppendLine((await Platform.Current.Ocr(png)).Text).AppendLine();
-                text = sb.ToString().Trim();
-                ocrUsed = true;
+                // hardly any text: most likely a scan, so read it with OCR. When that can't run or finds less, a short text is what it is
+                try
+                {
+                    var pages = await RenderPages(src, 220, job.Token, p => job.Report(i, n, p * 0.5));
+                    var sb = new StringBuilder();
+                    foreach (var png in pages) sb.AppendLine((await Platform.Current.Ocr(png)).Text).AppendLine();
+                    if (sb.ToString().Trim() is var seen && seen.Length > text.Length) { text = seen; ocrUsed = true; }
+                }
+                catch (Exception ex) when (text.Length > 0 && ex is not OperationCanceledException) { Log.Error("ocr of a short pdf", ex); }
             }
             var dst = Paths.Beside(src, "txt");
             await File.WriteAllTextAsync(dst, text, new UTF8Encoding(true), job.Token);

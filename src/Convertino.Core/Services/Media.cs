@@ -21,6 +21,8 @@ public static class Media
         _searched = true;
         string exe = OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
         var candidates = new List<string> { Path.Combine(AppContext.BaseDirectory, "ffmpeg", exe) };
+        // Homebrew keeps its complete build (burning subtitles in, HDR) off the PATH
+        if (OperatingSystem.IsMacOS()) candidates.AddRange(["/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg", "/usr/local/opt/ffmpeg-full/bin/ffmpeg"]);
         if (Paths.Which("ffmpeg") is { } onPath) candidates.Add(onPath);
         if (OperatingSystem.IsWindows())
         {

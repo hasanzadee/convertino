@@ -260,11 +260,11 @@ public static class Recipes
     /// <summary>Kinds a recipe can be for, each with stand-in extensions: the catalog says which petals a type gets without a real file.</summary>
     static readonly (Kind Kind, string Name, string[] Types)[] Samples =
     [
-        (Kind.Image, "images", ["jpg", "png"]), (Kind.Pdf, "PDFs", ["pdf"]), (Kind.Video, "videos", ["mp4", "mov"]),
-        (Kind.Audio, "audio", ["mp3", "wav"]), (Kind.Word, "documents", ["docx", "rtf"]), (Kind.Excel, "spreadsheets", ["xlsx", "csv"]),
-        (Kind.Slides, "slides", ["pptx"]), (Kind.Text, "text", ["txt"]), (Kind.Markdown, "Markdown", ["md"]), (Kind.Data, "data", ["json", "yaml"]),
-        (Kind.Subtitles, "subtitles", ["srt", "vtt"]), (Kind.Web, "web pages", ["html"]), (Kind.Book, "books", ["epub"]), (Kind.Mail, "mail", ["eml"]), (Kind.Drawing, "drawings", ["dxf", "dwg"]),
-        (Kind.Font, "fonts", ["ttf"]), (Kind.Model, "3D models", ["stl"]), (Kind.Archive, "archives", ["zip"]), (Kind.Folder, "folders", [FolderType]),
+        (Kind.Image, L.En("images"), ["jpg", "png"]), (Kind.Pdf, L.En("PDFs"), ["pdf"]), (Kind.Video, L.En("videos"), ["mp4", "mov"]),
+        (Kind.Audio, L.En("audio"), ["mp3", "wav"]), (Kind.Word, L.En("documents"), ["docx", "rtf"]), (Kind.Excel, L.En("spreadsheets"), ["xlsx", "csv"]),
+        (Kind.Slides, L.En("slides"), ["pptx"]), (Kind.Text, L.En("text"), ["txt"]), (Kind.Markdown, L.En("Markdown"), ["md"]), (Kind.Data, L.En("data"), ["json", "yaml"]),
+        (Kind.Subtitles, L.En("subtitles"), ["srt", "vtt"]), (Kind.Web, L.En("web pages"), ["html"]), (Kind.Book, L.En("books"), ["epub"]), (Kind.Mail, L.En("mail"), ["eml"]), (Kind.Drawing, L.En("drawings"), ["dxf", "dwg"]),
+        (Kind.Font, L.En("fonts"), ["ttf"]), (Kind.Model, L.En("3D models"), ["stl"]), (Kind.Archive, L.En("archives"), ["zip"]), (Kind.Folder, L.En("folders"), [FolderType]),
     ];
 
     static readonly Dictionary<string, Kind> Aliases = new(StringComparer.OrdinalIgnoreCase)
