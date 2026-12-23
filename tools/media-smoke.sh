@@ -76,12 +76,14 @@ near "$(dur 'rgb (9x16) (2).mp4')" 6 0.1 "all of it"
 echo "== subtitles into the picture"
 D="Kinolar [1], it's; 100%"; mkdir "$D"; cp rgb.mp4 "$D/Film, bölüm 1.mp4"
 printf '1\n00:00:00,500 --> 00:00:03,000\nПривет, мир!\nSalam dünya, əla şəkil ığöüç\n' > "$D/Film, bölüm 1.srt"
+if ! ffmpeg -hide_banner -filters 2>/dev/null | grep -q " ass "; then echo "this ffmpeg has no libass, skipped"; else
 run burnsubs "$D/Film, bölüm 1.mp4"
 O="$D/Film, bölüm 1 (subtitled).mp4"
 white() { ff -ss "$2" -i "$1" -frames:v 1 -vf "crop=iw:ih/3:0:ih*2/3,format=gray" -f rawvideo fr.bin; "$PY" -c "d = open('fr.bin','rb').read(); print(sum(b > 225 for b in d))"; }
 [ "$(white "$O" 1)" -gt 500 ] || fail "no letters in the picture"; is "$(white "$O" 5)" 0 "none after the cue"
 cp "$D/Film, bölüm 1.srt" other.srt
 run burnsubs rgb.mp4 other.srt; [ "$(white 'rgb (subtitled).mp4' 1)" -gt 500 ] || fail "dropped together: no letters"
+fi
 
 echo "== noise"
 "$PY" - <<'P'

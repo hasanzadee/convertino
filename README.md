@@ -164,7 +164,7 @@ Or by hand: download **`convertino-macos-arm64.zip`** (Apple silicon: M1 and lat
 The installer copies `Convertino.app` to `~/Applications`, adds the `convertino` command (`~/.local/bin`) and a **Quick Actions → Convertino** entry to Finder's right-click menu, and starts Convertino in the menu bar; it opens at login (toggle it in the panel). Click the menu-bar icon for the panel: activity, theme, options, recent files; right-click (or Control-click) it for the menu. `./install.sh --uninstall` removes it again. Optional helpers:
 
 ```bash
-brew install ffmpeg                  # video & audio petals
+brew install ffmpeg-full             # video & audio petals (plain ffmpeg works too, without Burn in and HDR colours)
 brew install ghostscript             # PDF compression
 brew install --cask libreoffice      # Excel / PowerPoint petals (Word works without it, via macOS's own text system)
 ```
