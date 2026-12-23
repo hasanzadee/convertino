@@ -13,7 +13,9 @@ A radial converter & quick editor for Windows, Linux and macOS. Start dragging a
 [![License: MIT](https://img.shields.io/badge/license-MIT-f5c2e7.svg)](LICENSE)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%2010%2F11%20%C2%B7%20Linux%20(X11)%20%C2%B7%20macOS%2013%2B-89b4fa)
 
-<img src="docs/demo.gif" width="860" alt="Dragging an image, tapping Shift: the Convertino flower opens, Shift flips to the Tools ring, dropping on WEBP converts it" />
+<img src="docs/demo.gif" width="860" alt="Dragging a photo and tapping Shift: the Convertino flower opens, Shift turns to the tools, typing finds Erase, and an island is painted out of the photo" />
+
+<sub>The wait while it erases is cut. Photo: <a href="https://www.flickr.com/photos/danielbuechele/6061409035/">danielbuechele</a>, CC BY 2.0</sub>
 
 </div>
 
