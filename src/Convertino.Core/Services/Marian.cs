@@ -142,7 +142,7 @@ sealed class Marian
             var (text, ends) = _out.Decode(s.Words);
             var links = new List<Link>(ends.Count);
             for (int k = 0, at = 0; k < ends.Count; at = ends[k++]) if (ends[k] > at) links.Add(new(at, ends[k], s.Source[s.From[k]].At, s.Source[s.From[k]].End));
-            return new Result(text, links) { Lost = Lost(s) };
+            return new Result(text, links) { Lost = Lost(s) || Skipped(texts[Array.IndexOf(all, s)], text, links) };
         })];
     }
 
@@ -150,12 +150,35 @@ sealed class Marian
     static bool Lost(State s)
     {
         int n = s.N - 1, gap = 0, at = -1;
+        if (Repeats(s.Words, 6) && !Repeats([.. s.Source.Select(x => x.Id)], 3)) return true;
         if (n < 16) return false;
         if (s.Words.Count >= 3 * s.N + 10) return true;
         foreach (int k in s.From.Order().Append(n)) { gap = Math.Max(gap, k - at - 1); at = Math.Max(at, k); }
         // the full stop at the end is always there, whatever is missing before it
         int last = s.From.Where(k => k < n - 1).DefaultIfEmpty(-1).Max();
         return n - 2 - last > 3 || gap > Math.Max(8, n / 5) || s.Words.Count * 3 < n;
+    }
+
+    /// <summary>A name in the middle of a Japanese or Chinese list that no word came from.</summary>
+    static bool Skipped(string text, string said, List<Link> links)
+    {
+        if (text.Count(c => c is '、' or '，') < 3) return false;
+        int at = 0;
+        foreach (var item in text.Split('、', '，'))
+        {
+            int e = at + item.Length;
+            if (item.Length > 1 && !links.Any(l => l.To > at && l.From < e && said.AsSpan(l.At, l.End - l.At).Trim() is { Length: > 1 } w && char.IsLetter(w[0]))) return true;
+            at = e + 1;
+        }
+        return false;
+    }
+
+    /// <summary>Do so many pieces in a row come twice?</summary>
+    static bool Repeats(List<int> w, int n)
+    {
+        var seen = new HashSet<(int, int, int, int, int, int)>();
+        for (int i = 0; i + n <= w.Count; i++) if (!seen.Add((w[i], w[i + 1], w[i + 2], n > 3 ? w[i + 3] : 0, n > 4 ? w[i + 4] : 0, n > 5 ? w[i + 5] : 0))) return true;
+        return false;
     }
 
     void Embed(float[] table, int word, Span<float> to)

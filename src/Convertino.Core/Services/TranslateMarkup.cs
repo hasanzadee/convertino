@@ -410,8 +410,16 @@ sealed class MarkdownText : Translatable
                 Segments.AddRange(m.Segments);
                 _changes.Add((at.Start, at.End + 1, to => m.Finish(to, false)));
             }
-            else if (block.Inline?.FirstChild is { } first) Paragraph(block, first, block.Inline.LastChild!);
+            else if (block.Inline?.FirstChild is { } first)
+            {
+                // the arrow back from a footnote is Markdig's own and nowhere in the text
+                var last = block.Inline.LastChild!;
+                while (Back(last) && last.PreviousSibling is { } l) last = l;
+                Paragraph(block, first, last);
+            }
         }
+
+        static bool Back(Inline i) => i is Markdig.Extensions.Footnotes.FootnoteLink { IsBackLink: true };
 
         bool Within(Block b)
         {
@@ -425,7 +433,10 @@ sealed class MarkdownText : Translatable
         int from = first.Span.Start, end = last.Span.End + 1;
         if (from < 0 || end <= from || end > _s.Length) return;
         var pieces = new List<Piece>();
-        if (!Walk(block.Inline!, [], from, end) || pieces.Count == 0) return;
+        // "## Heading {#its-name}": what other places refer to
+        if (block is HeadingBlock && Regex.Match(_s[from..end], @"\s*(?<!\\)\{:?\s*[#.][^{}\n]*\}\s*$") is { Success: true, Index: > 0 } name) end = from + name.Index;
+        int stop = end;
+        if (!Walk(block.Inline!, [], from, last.Span.End + 1) || pieces.Count == 0) return;
         // the spaces around a table cell are in its span but not in its text
         while (from < end && _s[from] == ' ') from++;
         while (end > from && _s[end - 1] == ' ') end--;
@@ -442,10 +453,18 @@ sealed class MarkdownText : Translatable
             foreach (var i in box)
             {
                 int s = i.Span.Start, e = i.Span.End + 1;
+                if (i is Markdig.Extensions.Footnotes.FootnoteLink { IsBackLink: true }) continue;
                 if (s < a || e < s || e > z) return false; // Markdig lost its place: leave the paragraph alone
+                if (s >= stop) break;
                 switch (i)
                 {
-                    case LiteralInline l: pieces.Add(new(l.Content.ToString(), look)); break;
+                    case LiteralInline l:
+                        var words = l.Content.ToString();
+                        if (e > stop) words = words[..Math.Max(0, words.Length - (e - stop))];
+                        int at = 0;
+                        foreach (Match m in Regex.Matches(words, @"\{:?\s*[#.][\w-][^{}\n]*\}")) { pieces.Add(new(words[at..m.Index], look)); pieces.Add(new("", look, m.Value)); at = m.Index + m.Length; }
+                        pieces.Add(new(words[at..], look));
+                        break;
                     case HtmlEntityInline h: pieces.Add(new(h.Transcoded.ToString(), look)); break;
                     case LineBreakInline { IsHard: false }: pieces.Add(new(" ", look)); break;
                     case LineBreakInline: pieces.Add(new("", look, _s[s..e].Contains('\\') ? "\\\n" : "  \n")); break;

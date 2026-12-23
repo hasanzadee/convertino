@@ -9,6 +9,7 @@
 - **Convert and translate at once**: PDF → translated DOCX, DOCX → translated PDF, and the other conversions you already have.
 - **On your computer**: Mozilla's Firefox translation models, 57 languages and English, 26 to 69 MB for each language, downloaded once after you agree. No account, nothing sent, and they run on Intel Macs too. Between two languages other than English the text goes through English, which costs some accuracy.
 - **Or online with your own key**: Google Cloud Translation or DeepL; or your own LibreTranslate, Ollama or LM Studio server. Convertino asks before text goes to a company for the first time. Keys are kept encrypted by Windows, in the macOS keychain or the Linux secret service (without one: in a file only you can read), never in the settings.
+- **Numbers are checked**: addresses, account numbers and codes are carried over as they are, and a paragraph whose numbers come back different stays as it was, with a note.
 - Command line: `convertino translate report.docx --to ru`.
 
 A machine wrote these translations: have someone read a contract before you sign it.

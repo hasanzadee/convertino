@@ -1205,6 +1205,7 @@
   "{0} scanned page left as it was": "{0} 个扫描页保持原样",
   "{0} sends to another address, which Convertino doesn't follow": "{0} 要跳转到另一个地址，Convertino 不会跟随",
   "{0} text had no room and is very small": "{0} 处文字空间不足，字号非常小",
-  "{0} paragraph came back empty and stayed as it was": "{0} 个段落的译文为空，保持原样",
-  "{0} table drawn with + and - left as it was": "用 + 和 - 画成的 {0} 个表格保持原样"
+  "{0} table drawn with + and - left as it was": "用 + 和 - 画成的 {0} 个表格保持原样",
+  "{0} paragraph couldn't be translated and stayed as it was": "{0} 个段落无法翻译，保持原样",
+  "{0} paragraph may have lost some words: compare it with the original": "{0} 个段落可能缺了一些字词：请与原文对照"
 }

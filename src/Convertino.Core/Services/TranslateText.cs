@@ -29,6 +29,10 @@ public interface ITranslator
     string Key => Id;
     /// <summary>What has to be asked of the server before the first text. Opening an engine sends nothing yet: the user may still say no.</summary>
     Task Ready(CancellationToken ct) => Task.CompletedTask;
+    /// <summary>Repeats addresses, codes and numbers by itself; for the others they are marked.</summary>
+    bool Careful => false;
+    /// <summary>It answered, but some of this text may be missing in the answer.</summary>
+    bool Doubts(string text) => false;
     /// <param name="from">Null: the engine finds out.</param>
     Task<(IReadOnlyList<string> Texts, string? From)> Translate(IReadOnlyList<string> texts, string? from, string to, CancellationToken ct);
     Task<IReadOnlyList<Tongue>> Languages(CancellationToken ct);
@@ -75,6 +79,28 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
     public int Done { get; private set; }
     /// <summary>Paragraphs the engine had no words for, left as they were.</summary>
     public int Kept { get; private set; }
+    /// <summary>Paragraphs that came back, but maybe not all of them.</summary>
+    public int Doubtful { get; private set; }
+
+    /// <summary>An address or a code in the text: an atom on the way, text again in the end.</summary>
+    sealed record Verbatim(string Text);
+
+    static List<Piece> Marked(IEnumerable<Piece> pieces, bool numbers) => [.. pieces.SelectMany(x =>
+    {
+        var found = x.Atom == null ? Exact.Find(x.Text, numbers) : [];
+        if (found.Count == 0) return (IEnumerable<Piece>)[x];
+        var r = new List<Piece>();
+        int at = 0;
+        foreach (var (from, n) in found)
+        {
+            if (from > at) r.Add(x with { Text = x.Text[at..from] });
+            r.Add(new("", x.Look, new Verbatim(x.Text.Substring(from, n)), x.Text.Substring(from, n)));
+            at = from + n;
+        }
+        if (at < x.Text.Length) r.Add(x with { Text = x.Text[at..] });
+        return r;
+    })];
+    static string Words(IEnumerable<Piece> pieces) => string.Concat(pieces.Select(x => x.Atom is Verbatim v ? v.Text : x.Atom != null ? " " : x.Text));
 
     /// <summary>One request's worth of a paragraph, and what its tags stand for.</summary>
     sealed class Part
@@ -93,14 +119,17 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
 
     static readonly Regex Address = new(@"^\S*(://|www\.|@)\S*$|^\S+\.(com|net|org|io|az|ru|tr|uk|de|eu|info|biz)(/\S*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    // Japanese goes on right after an address
+    static bool Link(string w) => Address.IsMatch(w) && !w.Any(Languages.Wide);
+
     /// <summary>Anything to translate here? Not in numbers, codes like "AB-123", web and mail addresses.</summary>
     public static bool Worth(string s)
     {
         s = s.Trim();
         int letters = s.Count(char.IsLetter);
         if (letters == 0) return false;
-        if (s.Contains(' ')) return !s.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(w => !w.Any(char.IsLetter) || Address.IsMatch(w));
-        return !Address.IsMatch(s) && !(s.Any(char.IsDigit) && letters <= 6 && s.All(c => c < 128)) && (letters > 1 || s.Length == 1 && s[0] > 0x2E80);
+        if (s.Contains(' ')) return !s.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(w => !w.Any(char.IsLetter) || Link(w));
+        return !Link(s) && !(s.Any(char.IsDigit) && letters <= 6 && s.All(c => c < 128)) && (letters > 1 || s.Length == 1 && s[0] > 0x2E80);
     }
 
     Func<string, bool> _leave = _ => false;
@@ -128,7 +157,7 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
             var text = s.Text;
             if (!Worth(text) || _leave(text)) { s.Put(s.Pieces); continue; }
             var (head, core, tail) = Trim(Joined(s.Pieces));
-            var parts = Split(core, 1800).Select(p => new Part { Pieces = p.Pieces, Torn = p.Torn }).ToList();
+            var parts = Split(core, 1800).Select(p => new Part { Pieces = engine.Careful ? p.Pieces : Marked(p.Pieces, false), Torn = p.Torn }).ToList();
             foreach (var p in parts) Mark(p);
             work.Add((s, head, parts, tail));
         }
@@ -150,6 +179,16 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
                     return x with { Text = x.Text[..(x.Text.Length - x.Text.TrimStart().Length)] + Clean(TagRx().Replace(a, ""), p).Trim() + x.Text[x.Text.TrimEnd().Length..] };
                 })];
         }
+        // a number that came back as another one: asked again with the numbers marked, and if that doesn't help left alone
+        var wrong = asked.Where(p => !p.Kept && !Exact.Same(Words(p.Pieces), Words(p.Result!))).Select(p => (Old: p, New: new Part { Pieces = Marked(p.Pieces, true) })).ToList();
+        if (wrong.Count > 0)
+        {
+            foreach (var (_, p) in wrong) Mark(p);
+            await Ask([.. wrong.Select(w => w.New.Markup)], _ => { }, ct);
+            foreach (var (old, p) in wrong)
+                if (Cached(p.Markup) is { } answer && Read(p, answer) is { } r && Exact.Same(Words(p.Pieces), Words(r))) old.Result = r;
+                else (old.Result, old.Kept) = (old.Pieces, true);
+        }
         foreach (var (s, head, parts, tail) in work)
         {
             ct.ThrowIfCancellationRequested();
@@ -160,8 +199,9 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
                 r.AddRange(parts[i].Result!);
             }
             r.AddRange(tail);
-            s.Put(Joined(r));
+            s.Put(Joined([.. r.Select(x => x.Atom is Verbatim v ? new Piece(v.Text, x.Look) : x)]));
             if (parts.Any(p => p.Kept)) Kept++;
+            else if (parts.Any(p => engine.Doubts(p.Markup))) Doubtful++;
             Done++;
         }
         report(1);
@@ -230,7 +270,7 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
         {
             var (answer, found) = await engine.Translate(b, From, to, token);
             if (answer.Count != b.Count) throw new InvalidDataException(L.En("{0} answered with something else than a translation", engine.Company));
-            for (int i = 0; i < b.Count; i++) if (!Blank(answer[i])) Cache[CacheKey(b[i])] = _answers[b[i]] = answer[i];
+            for (int i = 0; i < b.Count; i++) if (!Blank(answer[i])) { _answers[b[i]] = answer[i]; if (!engine.Doubts(b[i])) Cache[CacheKey(b[i])] = answer[i]; }
             if (found != null) lock (Detected) Detected[found] = Detected.GetValueOrDefault(found) + b.Sum(x => x.Length);
             report((double)Interlocked.Add(ref done, b.Sum(x => (long)x.Length)) / total);
         });
@@ -368,13 +408,13 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
         var open = new List<int>();
         var used = new HashSet<int>();
         var atoms = p.Atoms;
-        var said = new Dictionary<int, int>();
-        int at = 0, over = 0;
+        var said = new Dictionary<int, string>();
+        int at = 0;
         void Text(string s)
         {
             s = Clean(s, p);
             if (s.Length == 0) return;
-            if (open.FirstOrDefault(atoms.ContainsKey) is > 0 and var shown) { over = Math.Max(over, (said[shown] = said.GetValueOrDefault(shown) + s.Length) - 2 * atoms[shown].Show!.Length - 20); return; }
+            if (open.FirstOrDefault(atoms.ContainsKey) is > 0 and var shown) { said[shown] = said.GetValueOrDefault(shown) + s; return; }
             var look = open.Count > 0 ? p.Looks[open[^1] - 1] : p.Base;
             if (open.Count > 0) used.Add(open[^1]);
             r.Add(new(s, look));
@@ -395,8 +435,21 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
             else if (n > 0 && n <= p.Looks.Count && m.Groups["e"].Length == 0) open.Add(n);
         }
         Text(answer[at..]);
-        // the end of a code word got lost: what follows would go with it
-        if (over > 0 || open.Any(atoms.ContainsKey)) return null;
+        // the tags around a code word moved, or its end got lost: what else is inside is text
+        foreach (var (n, inside) in said)
+        {
+            var show = atoms[n].Show!.Trim();
+            int i = inside.IndexOf(show, StringComparison.OrdinalIgnoreCase), e = i + show.Length;
+            if (i < 0 || i > 0 && char.IsLetterOrDigit(inside[i - 1]) && char.IsLetterOrDigit(show[0]) || e < inside.Length && char.IsLetterOrDigit(inside[e]) && char.IsLetterOrDigit(show[^1]))
+            {
+                if (open.Contains(n) || Count(inside) > Count(show)) return null;
+                continue;
+            }
+            int k = r.FindIndex(x => ReferenceEquals(x.Atom, atoms[n].Atom));
+            if (inside[e..].Trim().Length > 0) r.Insert(k + 1, new(inside[e..], p.Base));
+            if (inside[..i].Trim().Length > 0) r.Insert(k, new(inside[..i], p.Base));
+        }
+        static int Count(string s) => s.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
         for (int n = 1; n <= p.Looks.Count; n++) if (!atoms.ContainsKey(n) && !used.Contains(n) && p.Looks[n - 1].Must) return null;
         if (r.All(x => x.Atom != null)) return null;
         Space(p, r);
@@ -408,8 +461,10 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
                 if (a.Path.Count > r[i].Look.Path.Count && a.Path.Zip(b.Path).All(p => ReferenceEquals(p.First.Source, p.Second.Source))) r[i] = r[i] with { Look = a };
             }
         foreach (var (n, atom) in atoms) if (!used.Contains(n)) Place(p, r, atom);
+        Around(p, r);
         var (head, core, tail) = Trim(Joined(r));
-        return [.. head.Where(x => x.Atom != null), .. core, .. tail.Where(x => x.Atom != null)];
+        // a space between a code word at the edge and the text stays, one outside of both goes
+        return [.. head.SkipWhile(x => x.Atom == null), .. core, .. tail.Take(tail.FindLastIndex(x => x.Atom != null) + 1)];
     }
 
     /// <summary>Engines swallow the space beside a tag: "the<1>red</1>car". Put it back where the original had one at every tag.</summary>
@@ -423,6 +478,23 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
         if (glued || From != null && Languages.Unspaced(From)) return;
         for (int i = 1; i < r.Count; i++)
             if (Touch(r[i - 1], r[i])) r[i - 1] = r[i - 1] with { Text = r[i - 1].Text + " " };
+    }
+
+    /// <summary>The same beside a code word, an address or a picture, wherever it is now: a space where it stood apart from the words.</summary>
+    void Around(Part p, List<Piece> r)
+    {
+        if (Languages.Unspaced(to)) return;
+        for (int i = 0; i < r.Count; i++)
+        {
+            if (r[i].Atom is not { } a) continue;
+            int was = p.Pieces.FindIndex(x => ReferenceEquals(x.Atom, a));
+            if (was < 0) continue;
+            // at either end of the text a word stands apart, a picture or a line break needn't
+            bool word = p.Pieces[was].Show is { Length: > 0 } || a is Verbatim;
+            bool Apart(int k, bool end) => k < 0 || k >= p.Pieces.Count ? word : p.Pieces[k].Atom == null && p.Pieces[k].Text is { Length: > 0 } t && (end ? t[^1] : t[0]) is var c && (char.IsWhiteSpace(c) || word && Languages.Wide(c));
+            if (i + 1 < r.Count && r[i + 1].Atom == null && r[i + 1].Text is { Length: > 0 } next && (char.IsLetterOrDigit(next[0]) || next[0] is '(' or '—' or '–' or '«' or '“') && Apart(was + 1, false)) r.Insert(i + 1, new(" ", p.Base));
+            if (i > 0 && r[i - 1].Atom == null && r[i - 1].Text is { Length: > 0 } before && (char.IsLetterOrDigit(before[^1]) || before[^1] is ',' or '.' or ';' or ':' or '!' or '?' or ')' or '—' or '–' or '»' or '”') && Apart(was - 1, true)) r.Insert(i++, new(" ", p.Base));
+        }
     }
 
     /// <summary>A lost picture or footnote mark goes as far into the text as it was, between two words.</summary>

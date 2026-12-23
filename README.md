@@ -333,6 +333,7 @@ What to expect:
 - The offline models know 57 languages and English. They are good between English and the big languages, weaker for smaller ones. Between two others (Russian → Azerbaijani) the text goes through English and loses some meaning.
 - Excel: only text cells; formulas, numbers and sheet names stay. Markdown: code, addresses and tables drawn with `+` and `-` stay. Subtitles keep their timings.
 - PDF: the translation is written into the boxes of the original with similar fonts, smaller where it's longer. A scan has no text: run **Searchable** on it first. Languages whose letters join or stack (Arabic, Hebrew, Hindi, Thai and their neighbours) can't be written into PDF pages; choose DOCX.
+- Addresses, paths, account and phone numbers, hashes and codes are carried over as they are, and every number of three digits and more is compared with the original. A paragraph whose numbers don't come through stays untranslated, and the result says how many there are; the same for paragraphs that may have lost words (on this computer only).
 - It's a machine's translation. Have someone read anything that matters.
 
 ## Recipes and your own commands

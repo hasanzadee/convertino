@@ -78,6 +78,10 @@ public static class Languages
     /// <summary>Written without spaces between words.</summary>
     public static bool Unspaced(string code) => Base(code) is "ja" or "th" or "lo" or "km" or "my" or "yue" or "bo" || code.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>A letter or sign of a script that puts no spaces between words (and Korean, which hangs its endings on foreign ones).</summary>
+    public static bool Wide(char c) => c is >= '\u2E80' and <= '\u9FFF' or >= '\uAC00' and <= '\uD7AF' or >= '\uF900' and <= '\uFAFF' or >= '\uFF00' and <= '\uFFEF' or >= '\u0E00' and <= '\u0EFF' or >= '\u1000' and <= '\u109F' or >= '\u1780' and <= '\u17FF';
+    public static bool Wide(string s) => s.Count(Wide) * 3 > s.Length;
+
     /// <summary>Letters that join or stack: they come out wrong when a PDF is written letter by letter.</summary>
     public static bool Shaped(string code) => Rtl(code) || Base(code) is "hi" or "mr" or "ne" or "bn" or "as" or "gu" or "pa" or "or" or "ta" or "te" or "kn" or "ml" or "si" or "th" or "lo" or "km" or "my" or "bo" or "am";
 

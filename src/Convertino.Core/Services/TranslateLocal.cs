@@ -18,6 +18,9 @@ public sealed class LocalTranslator : ITranslator
     public bool Detects => false;
     public TagStyle Tags => TagStyle.Plain;
     public (int, int, int) Limits => (64, 12_000, 1);
+    public bool Careful => true;
+    readonly ConcurrentDictionary<string, bool> _doubts = new();
+    public bool Doubts(string text) => _doubts.ContainsKey(text);
 
     // ---------- the models ----------
 
@@ -106,22 +109,143 @@ public sealed class LocalTranslator : ITranslator
         finally { Gate.Release(); Idle.Change(TimeSpan.FromMinutes(3), Timeout.InfiniteTimeSpan); }
     }
 
-    static IReadOnlyList<string> All(IReadOnlyList<string> texts, string from, string to, CancellationToken ct)
+    IReadOnlyList<string> All(IReadOnlyList<string> texts, string from, string to, CancellationToken ct)
     {
         var all = texts.Select(Parse).ToList();
         foreach (var t in all) Cut(t);
-        var r = Run(from == "en" ? Load("en", to) : Load(from, "en"), [.. all.SelectMany(t => t.Sentences).Select(s => s.S)], from == "en" ? to : "en", ct);
-        if (from != "en" && to != "en")
-        {
-            var next = Run(Load("en", to), [.. r.Select(x => x.Text)], to, ct);
-            for (int i = 0; i < r.Length; i++) r[i] = Chain(r[i], next[i]);
-        }
+        var r = Whole([.. all.SelectMany(t => t.Sentences).Select(s => s.S)], from, to, ct);
         int k = 0;
-        return [.. all.Select(t => Compose(t, r[k..(k += t.Sentences.Count)], Services.Languages.Unspaced(to)))];
+        var said = new string[texts.Count];
+        for (int i = 0; i < said.Length; i++)
+        {
+            var mine = r[k..(k += all[i].Sentences.Count)];
+            if (mine.Any(x => x.Lost)) _doubts[texts[i]] = true;
+            said[i] = Compose(all[i], mine, Services.Languages.Unspaced(to));
+        }
+        return said;
+    }
+
+    /// <summary>All the way, over English where need be.</summary>
+    static Marian.Result[] Way(List<string> texts, string from, string to, CancellationToken ct)
+    {
+        var r = Run(from == "en" ? Load("en", to) : Load(from, "en"), texts, from == "en" ? to : "en", ct);
+        if (from == "en" || to == "en") return r;
+        var next = Run(Load("en", to), [.. r.Select(x => x.Text)], to, ct);
+        for (int i = 0; i < r.Length; i++) r[i] = Chain(r[i], next[i]);
+        return r;
+    }
+
+    // short made-up names, which these models repeat letter for letter where they get lost in a long number or an address
+    static readonly Func<int, string>[] Names = [i => $"XZ{i + 7}", i => $"KX{i + 71}"];
+
+    /// <summary>Sentences with addresses, codes and long numbers under another name on the way; and once more, with every number so, if one came out different.</summary>
+    static Marian.Result[] Whole(List<string> texts, string from, string to, CancellationToken ct)
+    {
+        var r = new Marian.Result[texts.Count];
+        var need = Enumerable.Range(0, r.Length).ToList();
+        for (int round = 0; need.Count > 0 && round < 3; round++)
+        {
+            var name = Names[Math.Min(round, 1)];
+            var hidden = need.Select(i => Hide(texts[i], Exact.Find(texts[i], round > 0), name)).ToList();
+            // nothing left to say around them
+            for (int n = need.Count - 1; n >= 0; n--)
+                if (hidden[n].Spots.Count > 0 && !Gaps(texts[need[n]], hidden[n].Spots).Any(g => texts[need[n]].Substring(g.At, g.Length).Any(char.IsLetter))) { r[need[n]] = Same(texts[need[n]]); need.RemoveAt(n); hidden.RemoveAt(n); }
+            var said = Way([.. hidden.Select(h => h.S)], from, to, ct);
+            var again = new List<int>();
+            for (int n = 0; n < need.Count; n++)
+                if (Show(said[n], hidden[n].Spots, texts[need[n]]) is { } x && Exact.Same(texts[need[n]], x.Text)) r[need[n]] = x; else again.Add(need[n]);
+            need = again;
+        }
+        // a name got lost all the same: what is between them on its own
+        foreach (int i in need)
+        {
+            var s = texts[i];
+            var spots = Hide(s, Exact.Find(s, true), Names[0]).Spots;
+            var gaps = Gaps(s, spots).ToList();
+            var said = Way([.. gaps.Select(g => s.Substring(g.At, g.Length).Trim())], from, to, ct);
+            var parts = new List<(int, string)>();
+            var made = new List<Marian.Result>();
+            for (int g = 0; g < gaps.Count; g++)
+            {
+                parts.Add((gaps[g].At, s.Substring(gaps[g].At, gaps[g].Length)));
+                made.Add(said[g]);
+                if (g < spots.Count) { parts.Add((spots[g].At, spots[g].Token)); made.Add(Same(spots[g].Token)); }
+            }
+            r[i] = Joined(parts, [.. made], to, s);
+        }
+        return r;
+    }
+
+    static Marian.Result Same(string s) => new(s, [new(0, s.Length, 0, s.Length)]);
+
+    /// <param name="At">Where the token is in the text, and <paramref name="Hid"/> where its other name is in the text that has it.</param>
+    sealed record Spot(int At, int Hid, string Token, string Name);
+
+    static (string S, List<Spot> Spots) Hide(string s, List<(int At, int Length)> found, Func<int, string> name)
+    {
+        var spots = new List<Spot>();
+        if (found.Count == 0) return (s, spots);
+        var sb = new StringBuilder();
+        int at = 0, no = 0;
+        foreach (var (from, n) in found)
+        {
+            sb.Append(s, at, from - at);
+            var x = name(no++);
+            while (s.Contains(x)) x = name(no++);
+            spots.Add(new(from, sb.Length, s.Substring(from, n), x));
+            sb.Append(x);
+            at = from + n;
+        }
+        return (sb.Append(s, at, s.Length - at).ToString(), spots);
+    }
+
+    static IEnumerable<(int At, int Length)> Gaps(string s, List<Spot> spots)
+    {
+        int at = 0;
+        foreach (var x in spots) { yield return (at, x.At - at); at = x.At + x.Token.Length; }
+        yield return (at, s.Length - at);
+    }
+
+    /// <summary>The names replaced by what they stand for, or null when one isn't there exactly once.</summary>
+    static Marian.Result? Show(Marian.Result r, List<Spot> spots, string source)
+    {
+        if (spots.Count == 0) return r;
+        var found = new List<(int At, Spot Spot)>();
+        foreach (var x in spots)
+        {
+            int at = -1;
+            for (int i = r.Text.IndexOf(x.Name, StringComparison.Ordinal); i >= 0; i = r.Text.IndexOf(x.Name, i + 1, StringComparison.Ordinal))
+            {
+                int e = i + x.Name.Length;
+                if (i > 0 && Part(r.Text[i - 1]) || e < r.Text.Length && Part(r.Text[e]) || at >= 0) return null;
+                at = i;
+            }
+            if (at < 0) return null;
+            found.Add((at, x));
+        }
+        found.Sort((a, b) => a.At.CompareTo(b.At));
+        static bool Part(char c) => char.IsLetterOrDigit(c) && !Services.Languages.Wide(c);
+        // a place in the result, and one in the source, after the longer words are back
+        int Out(int p) { int d = 0; foreach (var (at, x) in found) if (p >= at + x.Name.Length) d += x.Token.Length - x.Name.Length; return p + d; }
+        int In(int p)
+        {
+            int d = 0;
+            foreach (var x in spots) if (p >= x.Hid + x.Name.Length) d = x.At + x.Token.Length - x.Hid - x.Name.Length; else if (p > x.Hid) return x.At;
+            return Math.Clamp(p + d, 0, source.Length);
+        }
+        var sb = new StringBuilder();
+        int from = 0;
+        foreach (var (at, x) in found) { sb.Append(r.Text, from, at - from).Append(x.Token); from = at + x.Name.Length; }
+        sb.Append(r.Text, from, r.Text.Length - from);
+        var links = r.Links.Where(l => !found.Any(f => l.At >= f.At && l.At < f.At + f.Spot.Name.Length)).Select(l => new Marian.Link(Out(l.At), Out(l.End), In(l.From), In(l.To)))
+            .Concat(found.Select(f => new Marian.Link(Out(f.At), Out(f.At) + f.Spot.Token.Length, f.Spot.At, f.Spot.At + f.Spot.Token.Length))).OrderBy(l => l.At);
+        return new(sb.ToString(), [.. links]) { Lost = r.Lost };
     }
 
     // Firefox goes up to 128 pieces, but from about 100 on the models drop the end of the sentence
     const int Most = 80;
+    // and much earlier in languages without spaces, where a list of names runs together
+    const int Wide = 40;
 
     /// <summary>Sentences translated whole where that goes well; long ones, and those that came back with something missing, in parts.</summary>
     static Marian.Result[] Run(Marian m, List<string> texts, string to, CancellationToken ct)
@@ -129,8 +253,9 @@ public sealed class LocalTranslator : ITranslator
         var parts = texts.Select(s => Parts(s, 0)).ToList();
         List<(int At, string S)> Parts(string s, int at)
         {
-            if (m.Length(s) <= Most) return [(at, s)];
-            int half = Half(s);
+            int half = Half(s), size = m.Length(s);
+            // names in a row run into each other sooner than words do
+            if (size <= (s.Count(c => c is '、' or '，') * 8 > s.Length ? Wide / 2 : Wide) || size <= Most && (!Services.Languages.Wide(s) || !Stops.Contains(s[half - 1]))) return [(at, s)];
             return [.. Parts(s[..half], at), .. Parts(s[half..], at + half)];
         }
         var done = parts.Select(p => new Marian.Result[p.Count]).ToList();
@@ -150,22 +275,30 @@ public sealed class LocalTranslator : ITranslator
                 done[i] = [.. done[i][..k], null!, null!, .. done[i][(k + 1)..]];
             }
         }
-        return [.. parts.Select((p, i) => p.Count == 1 ? done[i][0] : Joined(p, done[i], to))];
+        return [.. parts.Select((p, i) => p.Count == 1 ? done[i][0] : Joined(p, done[i], to, texts[i]))];
     }
 
-    /// <summary>Where to cut what is too long: at a semicolon or comma near the middle, else at a space.</summary>
+    const string Stops = ";:；：,、，";
+
+    /// <summary>Where to cut what is too long: at a semicolon or comma near the middle, else at a space, else (Japanese) before a new word.</summary>
     static int Half(string x)
     {
         int half = x.Length / 2;
-        foreach (var stops in new[] { ";:；", ",、，", " " })
+        if (half == 0) return x.Length;
+        foreach (var stops in new[] { ";:；：", ",、，", " " })
             for (int d = 0; d < half - 1; d++)
                 foreach (int i in new[] { half - d, half + d })
                     if (stops.Contains(x[i]) && i > x.Length / 5 && i < x.Length * 4 / 5 && !(char.IsDigit(x[i - 1]) && i + 1 < x.Length && char.IsDigit(x[i + 1]))) return i + 1;
-        return half < x.Length && char.IsLowSurrogate(x[half]) ? half + 1 : half;
+        static bool Kana(char c) => c is >= '\u3040' and <= '\u309F';
+        for (int d = 0; d < half - 1 && d < 12; d++)
+            foreach (int i in new[] { half - d, half + d })
+                if (Kana(x[i - 1]) && !Kana(x[i])) return i;
+        while (half < x.Length && (char.IsLowSurrogate(x[half]) || char.IsAsciiLetterOrDigit(x[half]) && char.IsAsciiLetterOrDigit(x[half - 1]))) half++;
+        return half;
     }
 
     /// <summary>The parts of one sentence as one: no full stop or capital letter where there was none.</summary>
-    static Marian.Result Joined(List<(int At, string S)> parts, Marian.Result[] r, string to)
+    static Marian.Result Joined(List<(int At, string S)> parts, Marian.Result[] r, string to, string source)
     {
         var sb = new StringBuilder();
         var links = new List<Marian.Link>();
@@ -173,16 +306,19 @@ public sealed class LocalTranslator : ITranslator
         {
             var (at, s) = parts[i];
             var text = r[i].Text.TrimEnd();
-            if (i + 1 < r.Length && s.TrimEnd() is { Length: > 0 } was && text.Length > 1 && text[^1] is '.' or ',' or ';' or ':' && text[^1] != was[^1]) text = text[..^1] + (was[^1] is ',' or ';' or ':' ? was[^1] : "");
+            if (i + 1 < r.Length && s.TrimEnd() is { Length: > 0 } was && was[^1] is not ('、' or '，' or '；' or '：') && text.Length > 1 && text[^1] is '.' or ',' or ';' or ':' && text[^1] != was[^1]) text = text[..^1] + (was[^1] is ',' or ';' or ':' ? was[^1] : "");
+            // the comma it was cut at
+            if (i + 1 < r.Length && text.Length > 0 && char.IsLetterOrDigit(text[^1]) && s.TrimEnd() is { Length: > 0 } cut && cut[^1] is ',' or '、' or '，' && !Services.Languages.Rtl(to)) text += Services.Languages.Unspaced(to) ? "、" : ",";
             int lead = s.Length - s.TrimStart().Length, first = r[i].Links.Count > 0 ? lead + r[i].Links[0].From : 0;
             if (i > 0 && text.Length > 1 && char.IsUpper(text[0]) && char.IsLower(text[1]) && first < s.Length && char.IsLower(s[first]) && to != "de")
                 text = char.ToLower(text[0], Culture(to)) + text[1..];
-            if (sb.Length > 0 && !Services.Languages.Unspaced(to)) sb.Append(' ');
+            // where the source has none before a bracket or a full stop there is none
+            if (sb.Length > 0 && text.Length > 0 && !Services.Languages.Unspaced(to) && (at > 0 && (char.IsWhiteSpace(source[at - 1]) || Services.Languages.Wide(source[at - 1])) || lead > 0 || char.IsLetterOrDigit(text[0]) && !char.IsPunctuation(source[at - 1]))) sb.Append(' ');
             int from = sb.Length;
             sb.Append(text);
             links.AddRange(r[i].Links.Where(l => l.At < text.Length).Select(l => new Marian.Link(from + l.At, from + Math.Min(l.End, text.Length), at + lead + l.From, at + lead + l.To)));
         }
-        return new(sb.ToString(), links);
+        return new(sb.ToString(), links) { Lost = r.Any(x => x.Lost) };
     }
 
     static System.Globalization.CultureInfo Culture(string code) { try { return System.Globalization.CultureInfo.GetCultureInfo(code); } catch (System.Globalization.CultureNotFoundException) { return System.Globalization.CultureInfo.InvariantCulture; } }
@@ -191,7 +327,7 @@ public sealed class LocalTranslator : ITranslator
     {
         var r = new Marian.Result[texts.Count];
         // alike in length together, long ones first so none is left running alone at the end
-        for (int i = 0; i < r.Length; i++) if (!texts[i].Any(char.IsLetter)) r[i] = new(texts[i], [new(0, texts[i].Length, 0, texts[i].Length)]);
+        for (int i = 0; i < r.Length; i++) if (!texts[i].Any(char.IsLetter)) r[i] = Same(texts[i]);
         var groups = Enumerable.Range(0, texts.Count).Where(i => r[i] == null).OrderByDescending(i => texts[i].Length).Chunk(8);
         try
         {
@@ -211,7 +347,7 @@ public sealed class LocalTranslator : ITranslator
         double mid = (l.From + l.To) / 2.0;
         var via = a.Links.Count == 0 ? default : a.Links.MinBy(x => x.At <= mid && mid <= x.End ? 0 : Math.Min(Math.Abs(x.At - mid), Math.Abs(x.End - mid)));
         return new Marian.Link(l.At, l.End, via.From, via.To);
-    })]);
+    })]) { Lost = a.Lost || b.Lost };
 
     static Text Parse(string s)
     {

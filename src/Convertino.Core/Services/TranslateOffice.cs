@@ -19,6 +19,8 @@ public abstract class Translatable : IDisposable
     public virtual void Dispose() { }
     /// <summary>Finds the texts. Apart from the constructor, so that a damaged file is closed again.</summary>
     protected virtual void Load(CancellationToken ct) { }
+    /// <summary>Can the rest be copied, too? Asked before anything is translated, which may cost money.</summary>
+    protected virtual void Verify(CancellationToken ct) { }
 
     static readonly string[] Known = ["docx", "docm", "dotx", "pptx", "pptm", "ppsx", "potx", "xlsx", "xlsm", "xltx", "odt", "ott", "ods", "ots", "odp", "otp", "html", "htm", "xhtml", "epub", "md", "markdown", "txt", "srt", "vtt", "ass", "ssa", "lrc", "pdf"];
     /// <summary>Can come back in the format it is in?</summary>
@@ -27,7 +29,7 @@ public abstract class Translatable : IDisposable
     public static Translatable Open(string path, CancellationToken ct)
     {
         var t = Make(path, ct);
-        try { t.Load(ct); return t; }
+        try { t.Load(ct); t.Verify(ct); return t; }
         catch { t.Dispose(); throw; }
     }
 
@@ -60,24 +62,87 @@ abstract class ZipText : Translatable
         Zip = ZipFile.OpenRead(path);
     }
 
-    // what all parts together may take: each may be small enough and there may be hundreds
-    long _bytes = 256L << 20, _nodes = 6_000_000;
+    static IOException TooMuch() => new(L.En("The document unpacks to more than it should"));
+
+    // memory for the trees of all parts together: a share of what this computer has, since big tables are real, too
+    long _room = Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes * 2 / 5, 1L << 30, 8L << 30);
+    readonly HashSet<ZipArchiveEntry> _seen = [];
+    bool _looked;
+
+    /// <summary>By the zip's own list, before anything is unpacked. XML shrinks ten or thirty times; a hundred is nothing anyone wrote.</summary>
+    void Look()
+    {
+        if (_looked) return;
+        _looked = true;
+        if (Zip.Entries.Count > 50_000) throw TooMuch();
+        long all = 0, xml = 0, packed = 0;
+        foreach (var e in Zip.Entries)
+        {
+            bool text = Kinds.Ext(e.FullName) is "xml" or "rels" or "xhtml" or "html" or "htm" or "ncx" or "opf" or "vml";
+            all += e.Length;
+            if (text) { xml += e.Length; packed += e.CompressedLength; }
+            if (Bomb(e.Length, e.CompressedLength, text)) throw TooMuch();
+        }
+        if (all > 4L << 30 || Bomb(xml, packed, true)) throw TooMuch();
+    }
+
+    // a video may be big, but doesn't shrink a hundredfold either
+    static bool Bomb(long size, long packed, bool text) => size > (text ? 32L : 256L) << 20 && size > 100 * Math.Max(1, packed);
+
+    /// <summary>A part as a stream that stops where the zip's list says it ends: a list that lies is no document.</summary>
+    protected Stream? Open(string name)
+    {
+        Look();
+        if (Zip.GetEntry(name) is not { } e) return null;
+        _seen.Add(e);
+        return new Bounded(e.Open(), e.Length);
+    }
 
     protected byte[]? Read(string name)
     {
-        if (Zip.Entries.Count > 50_000) throw new IOException(L.En("The document unpacks to more than it should"));
+        Look();
         var b = Docs.Entry(Zip, name);
-        if ((_bytes -= b?.Length ?? 0) < 0) throw new IOException(L.En("The document unpacks to more than it should"));
+        if (b != null) _room -= 2L * b.Length;
+        if (_room < 0) throw TooMuch();
         return b;
     }
 
-    protected XElement? Xml(string name) => Docs.Xml(Read(name), ref _nodes);
+    protected XElement? Xml(string name) => Docs.Xml(Read(name), ref _room);
     /// <summary>The same for a page that isn't read as XML: its tags count.</summary>
     protected byte[]? Page(string name)
     {
         var b = Read(name);
-        if ((_nodes -= 2 * (b?.AsSpan().Count((byte)'<') ?? 0)) < 0) throw new IOException(L.En("The document unpacks to more than it should"));
+        if ((_room -= 300L * (b?.AsSpan().Count((byte)'<') ?? 0)) < 0) throw TooMuch();
         return b;
+    }
+
+    protected override void Verify(CancellationToken ct)
+    {
+        Look();
+        var buf = new byte[81920];
+        foreach (var e in Zip.Entries)
+        {
+            // stored as it is, or read to its end already
+            if (e.Length == e.CompressedLength || _seen.Contains(e) || Parts.ContainsKey(e.FullName)) continue;
+            using var s = new Bounded(e.Open(), e.Length);
+            while (s.Read(buf) > 0) ct.ThrowIfCancellationRequested();
+        }
+    }
+
+    sealed class Bounded(Stream inner, long left) : Stream
+    {
+        public override int Read(byte[] b, int at, int n) => Read(b.AsSpan(at, n));
+        public override int Read(Span<byte> b) { int n = inner.Read(b); return (left -= n) < 0 ? throw TooMuch() : n; }
+        protected override void Dispose(bool all) { if (all) inner.Dispose(); base.Dispose(all); }
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long at, SeekOrigin from) => throw new NotSupportedException();
+        public override void SetLength(long n) => throw new NotSupportedException();
+        public override void Write(byte[] b, int at, int n) => throw new NotSupportedException();
     }
 
     public override void Dispose() => Zip.Dispose();
@@ -107,8 +172,6 @@ abstract class ZipText : Translatable
     {
         using var file = new FileStream(dst, FileMode.Create, FileAccess.Write);
         using var z = new ZipArchive(file, ZipArchiveMode.Create);
-        long total = 0;
-        var buf = new byte[81920];
         foreach (var e in Zip.Entries)
         {
             ct.ThrowIfCancellationRequested();
@@ -119,15 +182,8 @@ abstract class ZipText : Translatable
             n.LastWriteTime = e.LastWriteTime;
             using var o = n.Open();
             if (data != null) { o.Write(data); continue; }
-            using var s = e.Open();
-            long size = 0;
-            for (int k; (k = s.Read(buf)) > 0;)
-            {
-                size += k;
-                // a video may be big, but doesn't shrink a hundredfold in a zip
-                if ((total += k) > 4L << 30 || size > 256L << 20 && size > 100 * Math.Max(1, e.CompressedLength)) throw new IOException(L.En("The document unpacks to more than it should"));
-                o.Write(buf, 0, k);
-            }
+            using var s = e.Open(); // measured in Verify
+            s.CopyTo(o);
         }
         Log.Info($"translate: wrote {Path.GetFileName(_path)} again, {Parts.Count + Raw.Count} parts changed");
     }
@@ -553,7 +609,7 @@ sealed class SheetsText : ZipText
     /// <summary>Formulas and filters of a sheet, read as a stream: sheets get big. True when it has texts of its own.</summary>
     bool Scan(string name)
     {
-        using var r = XmlReader.Create(new MemoryStream(Read(name)!), new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null });
+        using var r = XmlReader.Create(Open(name)!, new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null });
         bool own = false, inside = false, typed = false;
         while (r.Read())
         {

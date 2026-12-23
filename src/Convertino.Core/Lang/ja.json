@@ -1205,6 +1205,7 @@
   "{0} scanned page left as it was": "スキャンされた {0} ページはそのままです",
   "{0} sends to another address, which Convertino doesn't follow": "{0} は別のアドレスに転送しようとしました。Convertino は転送に従いません",
   "{0} text had no room and is very small": "{0} 件のテキストは場所が足りず、とても小さくなりました",
-  "{0} paragraph came back empty and stayed as it was": "{0} 段落は訳が空だったため、元のままです",
-  "{0} table drawn with + and - left as it was": "+ と - で描かれた表 {0} 件はそのままです"
+  "{0} table drawn with + and - left as it was": "+ と - で描かれた表 {0} 件はそのままです",
+  "{0} paragraph couldn't be translated and stayed as it was": "{0} 段落は翻訳できず、元のままです",
+  "{0} paragraph may have lost some words: compare it with the original": "{0} 段落で一部の語が抜けている可能性があります。原文と見比べてください"
 }

@@ -43,6 +43,9 @@ class Service(http.server.BaseHTTPRequestHandler):
         if how == 'moved': return self.say(302, {}, Location='http://127.0.0.1:9/')
         if how == 'nonsense': return self.say(200, {'hello': [1, 2]})
         tr = {'mangle': lambda s: re.sub('<[^>]*>', '', speak(s)), 'blank': lambda s: '' if 'BLANK' in s else speak(s), 'same': lambda s: 'Same' if s in ('Cost', 'Price') else speak(s),
+              # the end of a code word three words late, no space beside a tag, every number one too many
+              'late': lambda s: re.sub(r'(code one|' + ru('code one') + r')(</span>)((?: [^ <]+){3})', r'\1\3\2', speak(s)), 'glue': lambda s: re.sub(r' ?(<[^>]*>) ?', r'\1', speak(s)),
+              'digits': lambda s: re.sub(r'(<[^>]*>)|\d{3,}', lambda m: m[1] or m[0] + '7', speak(s)),
               'unclosed': lambda s: re.sub(r'(code one|' + ru('code one') + ')</span>', r'\1', speak(s))}.get(how, speak)
         if path.startswith('/language/translate/v2'):
             if self.headers.get('x-goog-api-key') != KEYS['google']: return self.say(400, {'error': {'code': 400, 'message': 'API key not valid. Please pass a valid API key.'}})
@@ -272,9 +275,25 @@ write('tag.md', 'Write <kbd>x</kbd> and `code one` before the words that matter 
 mode['how'] = 'unclosed'; out = read(tr('tag.md')); has('an end tag lost after code', out, '`code one`', ru('before the words that matter most here.')); mode['how'] = 'ok'
 check('a <1> of the author', '<1>' in read(tr('one.txt', engine='llm')), read('one (ru).txt'))
 mode['how'] = 'blank'; heard.clear(); write('blank.txt', 'This one is fine\n\nBLANK for this one\n'); code, said = run('translate', 'blank.txt', '--to', 'ru', '--engine', 'google'); mode['how'] = 'ok'
-check('an empty answer: asked again, then the original', code == 0 and ru('This one is fine') in read('blank (ru).txt') and 'BLANK for this one' in read('blank (ru).txt') and '1 paragraph came back empty' in said and len(heard) == 2, said)
+check('an empty answer: asked again, then the original', code == 0 and ru('This one is fine') in read('blank (ru).txt') and 'BLANK for this one' in read('blank (ru).txt') and '1 paragraph couldn' in said and len(heard) == 2, said)
 tr('blank.txt'); check('  and not remembered', ru('BLANK for this one') in read('blank (ru) (2).txt'))
 put('tab.pptx', 'talk.pptx', {'ppt/slides/slide1.xml': slide.replace('Our yearly ', 'Our\tyearly ')}); x = part(tr('tab.pptx', engine='deepl'), 'ppt/slides/slide1.xml'); has('a tab in a slide', x, ru('Our'), '\t', ru('yearly'))
+# the second round
+mode['how'] = 'late'; write('late.md', 'Never run `code one` as the root user here.\n'); has('an end tag that moved', read(tr('late.md')), '`code one` ' + ru('as the root user here.')); mode['how'] = 'ok'
+mode['how'] = 'glue'; write('glue.md', 'First run `code one` and see https://example.com/a?b=1 before the end.\n'); has('spaces beside code and addresses', read(tr('glue.md')), f'{ru("First run")} `code one` {ru("and see")} https://example.com/a?b=1 {ru("before the end.")}'); mode['how'] = 'ok'
+write('foot.md', '# The details {#details}\n\nWords with a note.[^1]\n\n[^1]: The footnote has words.\n')
+has('a footnote in one line, the name of a heading', read(tr('foot.md')), '# ' + ru('The details') + ' {#details}', '[^1]: ' + ru('The footnote has words.'))
+exact = ['DE89370400440532013000', 'DE89 3704 0044 0532 0130 00', 'https://docs.google.com/document/d/1aBcD3FgHiJkLmNoPq_-abc/edit?usp=sharing#h=9x', '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08', 'anna.b+c@example.co.uk', '+49 30 1234567', 'C:\\Data\\report_2024.pdf', 'INV-2024-117', '4012888']
+write('exact.txt', '\n\n'.join(f'Please look at {x} before Monday' for x in exact) + '\n\nThe hall has 250 seats and 1,500 lamps')
+for e in KEYS:
+    mode['how'] = 'digits'; out = read(tr('exact.txt', engine=e)); mode['how'] = 'ok'
+    has(f'numbers and addresses, {e}', out, *(f'{ru("Please look at")} {x} {ru("before Monday")}' for x in exact), f'{ru("The hall has")} 250 {ru("seats and")} 1,500 {ru("lamps")}')
+# big and honest, and small and not: known before anything is sent
+words = ['Red apple', 'Green tea', 'Black coffee', 'White bread', 'Paid in full', 'Not paid', 'Next week']; import random; random.seed(1)
+put('big.xlsx', 'stock.xlsx', {'xl/worksheets/sheet1.xml': f'<worksheet {S}><sheetData>' + ''.join(f'<row r="{y}">' + ''.join(f'<c r="{c}{y}" t="inlineStr"><is><t>{random.choice(words)}</t></is></c>' for c in 'ABCDEFGHIJKL') + '</row>' for y in range(1, 60001)) + '</sheetData></worksheet>'})
+t = time.time(); x = part(tr('big.xlsx'), 'xl/worksheets/sheet1.xml'); check(f'720,000 cells ({time.time() - t:.1f} s)', x.count('<is>') == 720000 and x.count('>' + ru('Red apple')) > 90000)
+put('film.xlsx', 'stock.xlsx', {'xl/media/film.bin': bytes(300 << 20)}); heard.clear()
+code, said = run('translate', 'film.xlsx', '--to', 'ru', '--engine', 'google'); check('too much beside the text: refused before anything is sent', code != 0 and 'unpacks to more' in said and not heard, said)
 # two tables with one heading in common, filters, and a workbook without calcPr
 heads = [['Price', 'Cost'], ['Price', 'Name']]
 def tab(i, h, more=''): return f'<table {S} id="{i}" name="T{i}" displayName="T{i}" ref="A1:B2"><autoFilter ref="A1:B2">{more}</autoFilter><tableColumns count="2">' + ''.join(f'<tableColumn id="{k + 1}" name="{n}"/>' for k, n in enumerate(h)) + '</tableColumns></table>'
@@ -356,6 +375,9 @@ if os.environ.get('CONVERTINO_TRANSLATE_LOCAL'):
     code, said = run('translate', 'real.txt', '--to', 'az', limit=600); check('on this computer', code == 0, said); print('    ', read('real (az).txt').strip())
     write('law.txt', 'If either party fails to perform any of its obligations under this contract and such failure continues for a period of thirty days after written notice from the other party specifying the nature of the failure and demanding that it be remedied, the party that is not in default may, without prejudice to any other right or remedy available to it under this contract or under applicable law, terminate this contract with immediate effect by giving a further written notice to the defaulting party, which notice shall state the date of termination and the amount of all sums then due and payable to Rosneft.\n')
     code, said = run('translate', 'law.txt', '--to', 'ru', limit=600); check('a sentence of a hundred words to its end', code == 0 and all(w in read('law (ru).txt') for w in ('дат', 'сумм', 'Роснефт')), said + read('law (ru).txt'))
+    write('exact2.txt', '\n\n'.join(f'Please transfer the money to {x} before the end of the month.' for x in exact)); code, said = run('translate', 'exact2.txt', '--to', 'ru', limit=600); check('numbers and addresses', code == 0 and all(x in read('exact2 (ru).txt') for x in exact), read('exact2 (ru).txt'))
+    write('list.txt', '総務省、法務省、外務省、財務省、文部科学省、厚生労働省、農林水産省、経済産業省、国土交通省、環境省、防衛省、警察庁、金融庁、消費者庁、デジタル庁、復興庁、公正取引委員会、個人情報保護委員会、国税庁、特許庁、気象庁、文化庁および最高裁判所に対して、本日付で通知を行いました。')
+    code, said = run('translate', 'list.txt', '--from', 'ja', '--to', 'ru', limit=600); out = read('list (ru).txt'); check('a long Japanese list to its end', code == 0 and 'уведом' in out and all(out.count(w) == 1 for w in ('юстиции', 'Патентн', 'метеорологич', 'Верховн', 'обороны')), out)
 check('nothing left in the temporary folder', not left(), left())
 print('translate: all good')
 E

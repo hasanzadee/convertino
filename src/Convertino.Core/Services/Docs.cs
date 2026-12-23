@@ -130,7 +130,7 @@ public static class Docs
     /// <summary>XML without DTDs or entities, and not nested deeper than a tree walk can take.</summary>
     public static XElement? Xml(byte[]? data) { long any = long.MaxValue; return Xml(data, ref any); }
 
-    /// <param name="room">Nodes that may still be read: a few bytes of XML become a hundred in memory.</param>
+    /// <param name="room">Memory the tree may take: a few bytes of XML become a hundred.</param>
     public static XElement? Xml(byte[]? data, ref long room)
     {
         if (data == null) return null;
@@ -138,7 +138,7 @@ public static class Docs
         using (var r = XmlReader.Create(new MemoryStream(data), set))
             while (r.Read())
                 if (r.Depth > 220) throw new IOException(L.En("The document is nested too deeply"));
-                else if ((room -= 1 + r.AttributeCount) < 0) throw new IOException(L.En("The document unpacks to more than it should"));
+                else if ((room -= 100 + 60 * r.AttributeCount) < 0) throw new IOException(L.En("The document unpacks to more than it should"));
         using var x = XmlReader.Create(new MemoryStream(data), set);
         return XDocument.Load(x, LoadOptions.PreserveWhitespace).Root;
     }

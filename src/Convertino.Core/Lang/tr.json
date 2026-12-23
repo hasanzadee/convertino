@@ -1205,6 +1205,7 @@
   "{0} scanned page left as it was": "{0} taranmış sayfa olduğu gibi bırakıldı",
   "{0} sends to another address, which Convertino doesn't follow": "{0} başka bir adrese yönlendiriyor; Convertino bunu izlemez",
   "{0} text had no room and is very small": "{0} metne yer yetmedi, çok küçük",
-  "{0} paragraph came back empty and stayed as it was": "{0} paragraf boş döndü ve olduğu gibi kaldı",
-  "{0} table drawn with + and - left as it was": "+ ve - ile çizilmiş {0} tablo olduğu gibi bırakıldı"
+  "{0} table drawn with + and - left as it was": "+ ve - ile çizilmiş {0} tablo olduğu gibi bırakıldı",
+  "{0} paragraph couldn't be translated and stayed as it was": "{0} paragraf çevrilemedi ve olduğu gibi kaldı",
+  "{0} paragraph may have lost some words: compare it with the original": "{0} paragrafta bazı sözcükler eksik olabilir: özgün metinle karşılaştırın"
 }

@@ -72,7 +72,7 @@ public static class Translate
         var engine = await TranslateEngines.Open(c.Engine, Settings.Current.Translate, job.Token, c.Url, c.Model);
         await Consent(job, engine);
         await engine.Ready(job.Token);
-        int n = job.Inputs.Count, done = 0, kept = 0;
+        int n = job.Inputs.Count, done = 0, kept = 0, doubt = 0;
         var notes = new List<string>();
         string? from = null, skipped = null;
         for (int i = 0; i < n; i++)
@@ -90,6 +90,7 @@ public static class Translate
                 job.Outputs.Add(dst);
                 done += tr.Done;
                 kept += tr.Kept;
+                doubt += tr.Doubtful;
                 from ??= tr.Heard;
             }
             catch (AlreadyThere ex) when (n > 1) { skipped = L.Saved(ex.Message); }
@@ -97,7 +98,8 @@ public static class Translate
         }
         if (job.Outputs.Count == 0) throw new AlreadyThere(Languages.Name(c.To));
         if (skipped != null) notes.Add(skipped);
-        if (kept > 0) notes.Insert(0, L.N(kept, "{0} paragraph came back empty and stayed as it was", "{0} paragraphs came back empty and stayed as they were"));
+        if (kept > 0) notes.Insert(0, L.N(kept, "{0} paragraph couldn't be translated and stayed as it was", "{0} paragraphs couldn't be translated and stayed as they were"));
+        if (doubt > 0) notes.Insert(0, L.N(doubt, "{0} paragraph may have lost some words: compare it with the original", "{0} paragraphs may have lost some words: compare them with the original"));
         List<string> say = [from == null ? "→ " + Languages.Name(c.To) : $"{Languages.Name(from)} → {Languages.Name(c.To)}", L.N(done, "{0} paragraph", "{0} paragraphs"), .. notes.Distinct()];
         job.Summary = string.Join(" · ", say);
     }

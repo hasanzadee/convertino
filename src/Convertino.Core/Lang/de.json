@@ -1205,6 +1205,7 @@
   "{0} scanned page left as it was": ["{0} gescannte Seite blieb unverändert", "{0} gescannte Seiten blieben unverändert"],
   "{0} sends to another address, which Convertino doesn't follow": "{0} leitet an eine andere Adresse weiter; Convertino folgt dem nicht",
   "{0} text had no room and is very small": ["{0} Text hatte keinen Platz und ist sehr klein", "{0} Texte hatten keinen Platz und sind sehr klein"],
-  "{0} paragraph came back empty and stayed as it was": ["{0} Absatz kam leer zurück und blieb unverändert", "{0} Absätze kamen leer zurück und blieben unverändert"],
-  "{0} table drawn with + and - left as it was": ["{0} mit + und - gezeichnete Tabelle blieb unverändert", "{0} mit + und - gezeichnete Tabellen blieben unverändert"]
+  "{0} table drawn with + and - left as it was": ["{0} mit + und - gezeichnete Tabelle blieb unverändert", "{0} mit + und - gezeichnete Tabellen blieben unverändert"],
+  "{0} paragraph couldn't be translated and stayed as it was": ["{0} Absatz ließ sich nicht übersetzen und blieb unverändert", "{0} Absätze ließen sich nicht übersetzen und blieben unverändert"],
+  "{0} paragraph may have lost some words: compare it with the original": ["In {0} Absatz fehlen vielleicht Wörter: bitte mit dem Original vergleichen", "In {0} Absätzen fehlen vielleicht Wörter: bitte mit dem Original vergleichen"]
 }
