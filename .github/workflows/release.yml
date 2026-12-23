@@ -11,6 +11,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -32,7 +33,10 @@ jobs:
           & $iscc /Q "/DVersion=$v" "/DSource=$PWD\out\convertino\app" packaging\windows\setup.iss
           if ($LASTEXITCODE -ne 0) { throw 'setup failed' }
           # it installs silently, runs, and uninstalls without leaving the program behind
-          Start-Process .\Convertino-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          # (not -Wait: that would also wait for the app the setup starts)
+          $p = Start-Process .\Convertino-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru
+          if (-not $p.WaitForExit(180000)) { throw 'setup hangs' }
+          if ($p.ExitCode -ne 0) { throw "setup exit code $($p.ExitCode)" }
           $app = "$env:LOCALAPPDATA\Programs\Convertino"
           $got = (Get-Item "$app\Convertino.exe").VersionInfo.ProductVersion
           if (-not $got.StartsWith($v)) { throw "installed $got, expected $v" }
