@@ -351,6 +351,13 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
         for (int n = 1; n <= p.Looks.Count; n++) if (!atoms.ContainsKey(n) && !used.Contains(n) && p.Looks[n - 1].Must) return null;
         if (r.All(x => x.Atom != null)) return null;
         Space(p, r);
+        // the space between "bold" and "bold italic" is bold
+        for (int i = 1; i + 1 < r.Count; i++)
+            if (r[i].Atom == null && r[i - 1].Atom == null && r[i + 1].Atom == null && string.IsNullOrWhiteSpace(r[i].Text))
+            {
+                var (a, b) = r[i - 1].Look.Path.Count <= r[i + 1].Look.Path.Count ? (r[i - 1].Look, r[i + 1].Look) : (r[i + 1].Look, r[i - 1].Look);
+                if (a.Path.Count > r[i].Look.Path.Count && a.Path.Zip(b.Path).All(p => ReferenceEquals(p.First.Source, p.Second.Source))) r[i] = r[i] with { Look = a };
+            }
         foreach (var (n, atom) in atoms) if (!used.Contains(n)) Place(p, r, atom);
         var (head, core, tail) = Trim(Joined(r));
         return [.. head.Where(x => x.Atom != null), .. core, .. tail.Where(x => x.Atom != null)];

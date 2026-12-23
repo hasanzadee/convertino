@@ -24,7 +24,8 @@ sealed class Markup
         public bool Inline;
         public int Id;
     }
-    sealed class Slot { public string Text = ""; }
+    /// <summary>Written at the very end: a picture in it may have a description that is translated on its own.</summary>
+    sealed class Slot { public IReadOnlyList<Piece> Text = []; }
 
     static readonly HashSet<string> InlineTags = new("a abbr acronym b bdi bdo big cite data del dfn em font i ins label mark q rp rt ruby s small span strike strong sub sup time tt u".Split(' '));
     static readonly HashSet<string> Voids = new("area base br col embed hr img input link meta param source track wbr".Split(' '));
@@ -133,7 +134,7 @@ sealed class Markup
             if (pieces.Count == 0) return;
             var slot = new Slot();
             _out.Add(slot);
-            Segments.Add(new(pieces, r => slot.Text = Render(r)));
+            Segments.Add(new(pieces, r => slot.Text = r));
             pieces = [];
         }
         for (int i = 0; i < _tokens.Count; i++)
@@ -226,7 +227,7 @@ sealed class Markup
             }
             if (!charset && !_xml && _tokens.FirstOrDefault(t => t is { Name: "head", Kind: 'o' }) is { } head) head.Raw += "<meta charset=\"utf-8\">";
         }
-        return string.Concat(_out.Select(o => o is Token t ? t.Raw : ((Slot)o).Text));
+        return string.Concat(_out.Select(o => o is Token t ? t.Raw : Render(((Slot)o).Text)));
     }
 
     static string Set(string tag, string name, string value, bool always)
@@ -344,9 +345,12 @@ sealed class MarkdownText : Translatable
         if (from < 0 || end <= from || end > _s.Length) return;
         var pieces = new List<Piece>();
         if (!Walk(block.Inline!, [], from, end) || pieces.Count == 0) return;
+        // the spaces around a table cell are in its span but not in its text
+        while (from < end && _s[from] == ' ') from++;
+        while (end > from && _s[end - 1] == ' ') end--;
         bool table = block.Parent is Markdig.Extensions.Tables.TableCell;
         string now = _s[from..end];
-        Segments.Add(new(pieces, r => now = Render(r, table, block is ParagraphBlock)));
+        Segments.Add(new(pieces, r => now = Render(r, table, block is ParagraphBlock).Trim(' ')));
         _changes.Add((from, end, _ => now));
 
         bool Walk(ContainerInline box, List<Wrap> path, int a, int z)
