@@ -10,13 +10,13 @@ public static class Jobs
         var cts = new CancellationTokenSource();
         IJobView? view = null;
         double lastProgress = 0;
-        bool finished = false;
+        bool finished = false, fetching = false;   // fetching: an editor said yes to a model download, which deserves a card
         bool notify = Settings.Current.Notifications;
         files = files.Select(Path.GetFullPath).ToList();
 
         void EnsureView()
         {
-            if (view != null || action.Interactive) return;
+            if (view != null || action.Interactive && !fetching) return;
             view = ui.Show(action, files, where);
             view.OnCancel = () => cts.Cancel();
             view.Progress(lastProgress);
@@ -37,10 +37,11 @@ public static class Jobs
                     try { answer.TrySetResult(await ui.Ask(where, title, text, action.Icon, yes, no, tip)); }
                     catch (Exception ex) { answer.TrySetException(ex); }
                     asking = false;
-                    if (answer.Task is { IsCompletedSuccessfully: true, Result: true } && !finished) EnsureView();
+                    if (answer.Task is { IsCompletedSuccessfully: true, Result: true } && !finished) { fetching = true; EnsureView(); }
                 });
                 return await answer.Task;
             },
+            HideCard = () => ui.Post(() => { fetching = false; if (action.Interactive) { view?.Dismiss(); view = null; } }),
             Token = cts.Token,
             OnProgress = p => ui.Post(() => { lastProgress = p; view?.Progress(p); }),
             Place = Output.For(action),

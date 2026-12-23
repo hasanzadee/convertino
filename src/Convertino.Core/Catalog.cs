@@ -224,6 +224,7 @@ public static class Catalog
                     })
                         if (e != null) tools.Add(e);
                     tools.Add(Tool("ocr", "Text", "ocr", "Copy text (OCR)", OcrToClipboard));
+                    tools.AddRange(PhotoPetals.For(single: true)); // ID photo, Scan, Erase, Upscale, Blur faces: the second Tools ring
                 }
                 else
                 {
@@ -231,6 +232,7 @@ public static class Catalog
                     tools.Add(Tool("meta", "Clean", "tag", "Strip metadata & GPS", Images.StripMetadata));
                     if (cutout != null) tools.Add(cutout);
                     tools.Add(Tool("ocr", "Text", "ocr", "Copy text (OCR)", OcrToClipboard));
+                    tools.AddRange(PhotoPetals.For(single: false));
                     tools.Add(Tool("cbz", "Comic", "picture", "Bind into a comic (CBZ)", Docs.ToCbz));
                     tools.Add(ZipA);
                 }

@@ -16,6 +16,8 @@ public static class Icons
         // image tools
         ["send"] = "", ["image"] = "", ["squareimg"] = "", ["rounded"] = "", ["palette"] = "",
         ["globe"] = "", ["qr"] = "", ["grid"] = "", ["slideshow"] = "", ["compare"] = "",
+        // photo tools
+        ["idphoto"] = "\uE779", ["scan"] = "\uE8FE", ["scanauto"] = "\uE9F5", ["erase"] = "\uE75C", ["upscale"] = "\uE8A3", ["blurfaces"] = "\uE716", ["pickfaces"] = "\uE8B3",
         // recipes and your own commands
         ["recipe"] = "\uE945", ["terminal"] = "\uE756",
         // drops out of a browser
