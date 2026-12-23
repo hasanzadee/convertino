@@ -15,7 +15,7 @@ public static class Cli
     public static readonly string Version = typeof(Cli).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
     public static bool IsCommand(string[] args) =>
-        args.Length > 0 && args[0] is "convert" or "run" or "pdf" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "rename" or "send" or "receive" or "plugin" or "petals" or "lang-check" or "media" or "photo-selftest" or "update" or "--help" or "-h" or "help" or "--version" or "-v";
+        args.Length > 0 && args[0] is "convert" or "run" or "pdf" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "rename" or "send" or "receive" or "plugin" or "petals" or "lang-check" or "media" or "translate" or "photo-selftest" or "update" or "--help" or "-h" or "help" or "--version" or "-v";
 
     public static async Task<int> Run(string[] args, TextWriter? output = null)
     {
@@ -25,7 +25,7 @@ public static class Cli
         {
             // --out <place> for convert, run and recipe run: where results go (default: next to the original)
             string? outPlace = null;
-            if (args[0] is "convert" or "run" or "pdf" || args is ["recipe", "run", ..])
+            if (args[0] is "convert" or "run" or "pdf" or "translate" || args is ["recipe", "run", ..])
             {
                 int at = Array.IndexOf(args, "--out");
                 if (at > 0)
@@ -95,6 +95,8 @@ public static class Cli
                     return await PdfCli.Run(args.Skip(1).ToArray(), o, p => Files(p, o), (action, files) => RunJob(action, files, o, outPlace));
                 case "media":
                     return await MediaCli.Run(args.Skip(1).ToArray(), o);
+                case "translate":
+                    return await TranslateCli.Run(args[1..], o, outPlace);
                 case "watch":
                     return await Watch(args.Skip(1).ToArray(), o);
                 case "preview":
@@ -502,6 +504,7 @@ public static class Cli
               convertino clip [--to <format>] [--out <dir>] save what's on the clipboard (a picture, text or copied files)
               convertino run fit-20 <files…>               make a video, photo or PDF fit into 20 MB (any number)
               convertino media trim|speech|join …          cut, transcribe or join videos ("convertino media" for the options)
+              convertino translate <files…> --to ru [--as pdf]   the same file in another language ("convertino translate --help")
               convertino rename <files…> --pattern "{"{taken}_{n:3}"}" new names for many files; shows them first, --apply does it, --undo takes it back
               convertino send <files…>                     a QR code and address to fetch these files with a phone on the same Wi-Fi
               convertino receive [--to <folder>]           the other way: an upload page for the phone, saved to Downloads/Convertino
@@ -519,8 +522,16 @@ public static class Cli
         string verb = args.FirstOrDefault() ?? "list", id = args.ElementAtOrDefault(1) ?? "cutout";
         if (verb == "list")
         {
-            foreach (var x in Services.Models.All)
-                o.WriteLine($"{x.Id,-14} {(x.Installed ? "installed" : x.Supported ? "-" : "n/a here"),-10} {Paths.HumanSize(x.Size),9}  {x.For}: {x.Name}");
+            // a language each: all of them with --all, else the ones here
+            bool every = args.Contains("--all");
+            foreach (var x in Services.Models.All.Where(x => every || x.Installed || !x.Id.StartsWith("translate-", StringComparison.Ordinal)))
+                o.WriteLine($"{x.Id,-17} {(x.Installed ? "installed" : x.Supported ? "-" : "n/a here"),-10} {Paths.HumanSize(x.Size),9}  {x.For}: {x.Name}");
+            if (!every) o.WriteLine($"{"translate-<code>",-17} one per language for Translate, 26 to 69 MB each: convertino model list --all");
+            return 0;
+        }
+        if (args.Length > 2 && verb is "install" or "remove")
+        {
+            foreach (var each in args[1..]) if (await Model([verb, each], o) is var code && code != 0) return code;
             return 0;
         }
         if (verb is not ("install" or "status" or "remove")) { o.WriteLine("usage: convertino model list | install [id] | status [id] | remove [id]"); return 2; }

@@ -545,6 +545,9 @@ public static class Catalog
             while (ring.Count > 8) ring.RemoveAt(ring.Count - 1);
         }
 
+        if (Translate.Fits(files) && Editor("translate", "Translate", "translate", "Translate into another language") is { } translate)
+            (tools.Count > 0 ? tools : conv).Insert(0, translate);
+
         if (CompareA(files) is { } compare)
         {
             var ring = tools.Count > 0 ? tools : conv;
