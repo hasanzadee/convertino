@@ -22,6 +22,8 @@
     <PackageReference Include="QRCoder" Version="1.6.0" />
     <!-- API only; each app brings the native runtime (DirectML on Windows, CPU on Linux) -->
     <PackageReference Include="Microsoft.ML.OnnxRuntime.Managed" Version="1.24.4" />
+    <!-- speech to text (MIT): API only, each app brings the native runtime; the models are optional downloads -->
+    <PackageReference Include="Whisper.net" Version="1.9.6" />
     <!-- 6.2.x is the last MIT release; 6.5 moved to AGPL/commercial with a runtime license check -->
     <PackageReference Include="PDFsharp" Version="6.2.4" />
     <!-- DWG / DXF, mail and Outlook .msg, RTF: all MIT but OpenMcdf (MPL-2.0) -->

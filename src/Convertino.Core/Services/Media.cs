@@ -31,8 +31,8 @@ public static class Media
                     candidates.AddRange(Directory.EnumerateFiles(winget, "ffmpeg.exe", SearchOption.AllDirectories));
             }
             catch { }
-            candidates.Add(@"C:fmpeginfmpeg.exe");
-            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"ffmpeginfmpeg.exe"));
+            candidates.Add(@"C:\ffmpeg\bin\ffmpeg.exe");
+            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"ffmpeg\bin\ffmpeg.exe"));
         }
         else candidates.AddRange(["/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/snap/bin/ffmpeg", "/opt/homebrew/bin/ffmpeg"]);
         _ffmpeg = candidates.FirstOrDefault(File.Exists);
@@ -46,11 +46,11 @@ public static class Media
 
     public static double Duration(string path)
     {
-        if (_ffprobe == null) return 0;
+        if (FFprobe is not { } probe) return 0;
         try
         {
-            var psi = new ProcessStartInfo(_ffprobe, $"-v error -show_entries format=duration -of default=nw=1:nk=1 \"{path}\"")
-            { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+            var psi = new ProcessStartInfo(probe) { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+            foreach (var a in new[] { "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path }) psi.ArgumentList.Add(a);
             using var p = Process.Start(psi)!;
             var s = p.StandardOutput.ReadToEnd().Trim();
             p.WaitForExit(5000);
@@ -61,11 +61,11 @@ public static class Media
 
     public static bool HasAudio(string path)
     {
-        if (_ffprobe == null) return true;
+        if (FFprobe is not { } probe) return true;
         try
         {
-            var psi = new ProcessStartInfo(_ffprobe, $"-v error -select_streams a -show_entries stream=index -of csv=p=0 \"{path}\"")
-            { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+            var psi = new ProcessStartInfo(probe) { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+            foreach (var a in new[] { "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", path }) psi.ArgumentList.Add(a);
             using var p = Process.Start(psi)!;
             var s = p.StandardOutput.ReadToEnd().Trim();
             p.WaitForExit(5000);
@@ -75,18 +75,28 @@ public static class Media
     }
 
     /// <summary>Run ffmpeg; progress parsed from -progress pipe:1.</summary>
-    public static async Task Run(string args, double duration, Action<double>? progress, CancellationToken ct)
+    public static Task Run(string args, double duration, Action<double>? progress, CancellationToken ct) =>
+        Run(new ProcessStartInfo(Exe, $"{Common} {args}"), duration, progress, ct);
+
+    /// <summary>The same with one argument per item, nothing to quote. <paramref name="dir"/>: the folder relative names in it mean.</summary>
+    public static Task Run(IEnumerable<string> args, double duration, Action<double>? progress, CancellationToken ct, string? dir = null)
     {
-        var exe = FFmpeg ?? throw new InvalidOperationException(OperatingSystem.IsWindows() ? L.En("ffmpeg not found — install it with: {0}", "winget install Gyan.FFmpeg") : OperatingSystem.IsMacOS() ? L.En("ffmpeg not found — install it with: {0}", "brew install ffmpeg") : L.En("ffmpeg not found — install it with your package manager (e.g. sudo apt install ffmpeg)"));
-        var psi = new ProcessStartInfo(exe, $"-hide_banner -nostdin -y -progress pipe:1 -nostats {args}")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-        };
+        var psi = new ProcessStartInfo(Exe);
+        foreach (var a in Common.Split(' ').Concat(args)) psi.ArgumentList.Add(a);
+        if (dir != null) psi.WorkingDirectory = dir;
+        return Run(psi, duration, progress, ct);
+    }
+
+    const string Common = "-hide_banner -nostdin -y -progress pipe:1 -nostats";
+
+    public static string Exe => FFmpeg ?? throw new InvalidOperationException(OperatingSystem.IsWindows() ? L.En("ffmpeg not found — install it with: {0}", "winget install Gyan.FFmpeg") : OperatingSystem.IsMacOS() ? L.En("ffmpeg not found — install it with: {0}", "brew install ffmpeg") : L.En("ffmpeg not found — install it with your package manager (e.g. sudo apt install ffmpeg)"));
+
+    static async Task Run(ProcessStartInfo psi, double duration, Action<double>? progress, CancellationToken ct)
+    {
+        psi.RedirectStandardOutput = psi.RedirectStandardError = true;
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        psi.StandardOutputEncoding = psi.StandardErrorEncoding = Encoding.UTF8;
         using var p = new Process { StartInfo = psi };
         var errTail = new Queue<string>();
         p.ErrorDataReceived += (_, e) =>
@@ -175,7 +185,7 @@ public static class Media
         try { return new FileInfo(path).Length > 1024 && Duration(path) > 0; } catch { return false; }
     }
 
-    static void TryDelete(string p) { try { if (File.Exists(p)) File.Delete(p); } catch { } }
+    internal static void TryDelete(string p) { try { if (File.Exists(p)) File.Delete(p); } catch { } }
 
     public static Task Compress(Job job) => Each(job, "(compressed)", src => $"-i {Q(src)} -vf \"scale='if(gt(iw,ih),min(1920,iw),-2)':'if(gt(iw,ih),-2,min(1920,ih))'\" -c:v libx264 -preset medium -crf 28 -pix_fmt yuv420p -c:a aac -b:a 96k -movflags +faststart", "mp4", sizeSummary: true);
 
@@ -226,7 +236,7 @@ public static class Media
             : Images.SizeSummary(job);
     }
 
-    static string AudioCodecFor(string ext) => ext switch
+    internal static string AudioCodecFor(string ext) => ext switch
     {
         "mp3" => "-c:a libmp3lame -q:a 2",
         "m4a" or "aac" => "-c:a aac -b:a 192k",

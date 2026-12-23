@@ -367,7 +367,7 @@ public static class Pdfs
         job.Summary = $"{Paths.HumanSize(before)} → {Paths.HumanSize(after)} (−{pct}%)";
     }
 
-    static async Task RunTool(string exe, IEnumerable<string> args, Action<string>? onLine, CancellationToken ct)
+    internal static async Task RunTool(string exe, IEnumerable<string> args, Action<string>? onLine, CancellationToken ct)
     {
         var psi = new System.Diagnostics.ProcessStartInfo(exe)
         {
