@@ -123,15 +123,15 @@ if "$BIN" plugin list | grep -q word-count; then fail "installed without a yes";
 "$BIN" plugin install "$P" --yes | tr -d '\r' > card.txt
 grep -q "runs with your rights" card.txt && grep -q '{in} {out}' card.txt || fail "the card"; ok "the card says what it is and shows the command"
 printf 'one two two\nthree three three\n' > words.txt
-"$BIN" run plugin-word-count-report words.txt > /dev/null || { "$BIN" run plugin-word-count-report words.txt; fail "plugin petal"; }
+"$BIN" run plugin-word-count.report words.txt > /dev/null || { "$BIN" run plugin-word-count.report words.txt; fail "plugin petal"; }
 grep -q '3 three' "words (Word count).txt" || { cat "words (Word count).txt"; fail "plugin result"; }; ok "its petal works"
 "$BIN" plugin list | grep -q ' on ' || fail "its own run counted as a change"
-"$BIN" plugin disable word-count > /dev/null; no "$BIN" run plugin-word-count-report words.txt; ok "off"
+"$BIN" plugin disable word-count > /dev/null; no "$BIN" run plugin-word-count.report words.txt; ok "off"
 "$BIN" plugin enable word-count > /dev/null
 echo '# changed' >> settings/plugins/word-count/count.sh
-no "$BIN" run plugin-word-count-report words.txt; "$BIN" plugin list | grep -q changed || fail "change not noticed"; ok "changed files: off until reviewed"
+no "$BIN" run plugin-word-count.report words.txt; "$BIN" plugin list | grep -q changed || fail "change not noticed"; ok "changed files: off until reviewed"
 no "$BIN" plugin enable word-count
-"$BIN" plugin review word-count --yes > /dev/null; "$BIN" run plugin-word-count-report words.txt > /dev/null || fail "after the review"; ok "on again after the review"
+"$BIN" plugin review word-count --yes > /dev/null; "$BIN" run plugin-word-count.report words.txt > /dev/null || fail "after the review"; ok "on again after the review"
 "$PY" - "$P" <<'E'
 import zipfile, sys, os, json, stat
 src = sys.argv[1]

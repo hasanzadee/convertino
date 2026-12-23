@@ -192,7 +192,7 @@ public sealed partial class Flyout
         return sp;
     }
 
-    void PickPlugin(bool folder)
+    async void PickPlugin(bool folder)
     {
         HideAnimated();
         string? path = null;
@@ -213,7 +213,7 @@ public sealed partial class Flyout
         if (path != null)
         {
             Unstage();
-            try { _staged = Plugins.Stage(path); }
+            try { _staged = await Task.Run(() => Plugins.Stage(path)); }
             catch (Exception ex) { Log.Error("plugin", ex); _pluginSaid = Jobs.Friendly(ex); }
         }
         _hiddenAt = DateTime.MinValue;

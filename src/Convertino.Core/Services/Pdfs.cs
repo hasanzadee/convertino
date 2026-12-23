@@ -193,7 +193,7 @@ public static class Pdfs
             }
         }
         doc.Info.Creator = "Convertino";
-        doc.Save(dst);
+        doc.Keep(dst);
     }
 
     static (byte[], int, int) Encode(string src, string ext)
@@ -219,15 +219,15 @@ public static class Pdfs
                 {
                     var tmp = Path.Combine(Path.GetTempPath(), $"petal-{Guid.NewGuid():N}.pdf");
                     WriteImagesPdf([src], tmp, job);
-                    using (var imp = PdfReader.Open(tmp, PdfDocumentOpenMode.Import))
+                    using (var imp = PdfSafe.Open(tmp, PdfDocumentOpenMode.Import))
                         foreach (var p in imp.Pages) output.AddPage(p);
                     File.Delete(tmp);
                     continue;
                 }
-                using var input = PdfReader.Open(src, PdfDocumentOpenMode.Import);
+                using var input = PdfSafe.Open(src, PdfDocumentOpenMode.Import);
                 foreach (var p in input.Pages) output.AddPage(p);
             }
-            output.Save(dst);
+            output.Keep(dst);
         }, job.Token);
         job.Outputs.Add(dst);
         job.Summary = L.N(job.Inputs.Count, "{0} file → 1 PDF", "{0} files → 1 PDF") + $" · {Paths.HumanSize(Paths.SizeOf(dst))}";
@@ -242,7 +242,7 @@ public static class Pdfs
             int count = 0;
             await Task.Run(() =>
             {
-                using var input = PdfReader.Open(src, PdfDocumentOpenMode.Import);
+                using var input = PdfSafe.Open(src, PdfDocumentOpenMode.Import);
                 Directory.CreateDirectory(outDir);
                 count = input.PageCount;
                 for (int i = 0; i < input.PageCount; i++)
@@ -266,9 +266,9 @@ public static class Pdfs
             var dst = Paths.Beside(src, "pdf", "(rotated)");
             await Task.Run(() =>
             {
-                using var doc = PdfReader.Open(src, PdfDocumentOpenMode.Modify);
+                using var doc = PdfSafe.Open(src, PdfDocumentOpenMode.Modify);
                 foreach (var p in doc.Pages) p.Rotate = (p.Rotate + 90) % 360;
-                doc.Save(dst);
+                doc.Keep(dst);
             }, job.Token);
             job.Outputs.Add(dst);
         }
@@ -493,7 +493,7 @@ public static class Pdfs
             int pages = 0;
             await Task.Run(() =>
             {
-                using var doc = PdfReader.Open(src, PdfDocumentOpenMode.Modify);
+                using var doc = PdfSafe.Open(src, PdfDocumentOpenMode.Modify);
                 pages = doc.PageCount;
                 var font = new PdfDictionary(doc);
                 font.Elements.SetName("/Type", "/Font");
@@ -507,7 +507,7 @@ public static class Pdfs
                     job.Report(i, pages);
                     StampNumber(doc.Pages[i], font, $"{i + 1} / {pages}");
                 }
-                doc.Save(dst);
+                doc.Keep(dst);
             }, job.Token);
             job.Outputs.Add(dst);
             job.Summary = L.N(pages, "{0} page numbered", "{0} pages numbered");
@@ -556,13 +556,13 @@ public static class Pdfs
             var dst = Paths.Beside(src, "pdf", "(clean)");
             await Task.Run(() =>
             {
-                using var doc = PdfReader.Open(src, PdfDocumentOpenMode.Modify);
+                using var doc = PdfSafe.Open(src, PdfDocumentOpenMode.Modify);
                 var info = doc.Info;
                 info.Title = ""; info.Author = ""; info.Subject = ""; info.Keywords = ""; info.Creator = "";
                 foreach (var key in info.Elements.Keys.ToList())
                     if (key is not ("/Producer" or "/CreationDate" or "/ModDate")) info.Elements.Remove(key);
                 doc.Internals.Catalog.Elements.Remove("/Metadata");
-                doc.Save(dst);
+                doc.Keep(dst);
             }, job.Token);
             job.Outputs.Add(dst);
         }

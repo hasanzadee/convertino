@@ -134,7 +134,7 @@ public static partial class Renames
     /// <summary>The new name of every file, in counter order, each with what's wrong with it (null: fine).</summary>
     public static List<RenameRow> Plan(IReadOnlyList<string> files, RenameSpec spec, CancellationToken ct = default)
     {
-        var paths = files.Select(f => Path.TrimEndingDirectorySeparator(Path.GetFullPath(f))).DistinctBy(Key, NameCmp).Take(MaxFiles).ToList();
+        var paths = files.Select(f => Path.TrimEndingDirectorySeparator(Path.GetFullPath(f))).DistinctBy(Key, NameCmp).Take(MaxFiles + 1).ToList(); // one more, to say so instead of leaving some out quietly
         bool Uses(string token) => spec.Pattern.Contains("{" + token, StringComparison.OrdinalIgnoreCase);
         var taken = new Dictionary<string, DateTime?>();
         if (Uses("taken") || spec.Order == RenameOrder.Date)
@@ -155,6 +155,7 @@ public static partial class Renames
         {
             ct.ThrowIfCancellationRequested();
             var p = paths[i];
+            if (i == MaxFiles) { rows.Add(new(p, Path.GetFileName(p), L.T("{0:N0} files at most in one go", MaxFiles))); continue; }
             if (!File.Exists(p) && !Directory.Exists(p)) { rows.Add(new(p, Path.GetFileName(p), L.T("it isn't there any more"))); continue; }
             if (Path.GetDirectoryName(p) is not { Length: > 0 }) { rows.Add(new(p, p, L.T("a whole drive can't be renamed"))); continue; }
             var (stem, ext) = SplitName(p);
@@ -229,7 +230,45 @@ public static partial class Renames
         public string From { get; set; } = "";
         public string Temp { get; set; } = "";
         public string To { get; set; } = "";
+        /// <summary>What the file was like, to know it again before an undo.</summary>
+        public string Mark { get; set; } = "";
     }
+
+    /// <summary>Size and time, and on Windows the file's number on its drive: that one survives an edit.</summary>
+    static string Marked(string p)
+    {
+        try
+        {
+            if (Directory.Exists(p)) return "dir";
+            var f = new FileInfo(p);
+            return $"{f.Length}-{f.LastWriteTimeUtc.Ticks}|{FileNumber(p)}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
+    }
+
+    /// <summary>Is the file under the new name still the one that was renamed, and not another that came there since?</summary>
+    static bool Still(Move m)
+    {
+        if (!Exists(m.To)) return false;
+        string now = Marked(m.To);
+        if (m.Mark == now) return true;
+        string[] a = m.Mark.Split('|'), b = now.Split('|');
+        return a.Length == 2 && b.Length == 2 && (a[0] == b[0] || a[1].Length > 0 && a[1] == b[1]);
+    }
+
+    static string FileNumber(string p)
+    {
+        if (!OperatingSystem.IsWindows()) return "";
+        using var h = File.OpenHandle(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return GetFileInformationByHandle(h, out var i) ? $"{i.Volume:x}-{i.IndexHigh:x}-{i.IndexLow:x}" : "";
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct HandleInfo { public uint Attributes; public long Created, Accessed, Written; public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow; }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle handle, out HandleInfo info);
 
     sealed class Journal
     {
@@ -239,6 +278,10 @@ public static partial class Renames
         public int Step { get; set; } = 1;
         public DateTime When { get; set; }
         public List<Move> Moves { get; set; } = [];
+        /// <summary>Everything is known to be back under its old name.</summary>
+        [System.Text.Json.Serialization.JsonIgnore] public bool AllBack { get; set; }
+        /// <summary>Where it is kept, if not in rename.json.</summary>
+        [System.Text.Json.Serialization.JsonIgnore] public string? File { get; set; }
     }
 
     public static string JournalPath => Path.Combine(Paths.AppData, "rename.json");
@@ -248,19 +291,31 @@ public static partial class Renames
 
     static void Write(Journal j)
     {
-        var tmp = JournalPath + ".tmp";
+        var path = j.File ?? JournalPath;
+        var tmp = path + ".tmp";
         using (var f = File.Create(tmp))
         {
             JsonSerializer.Serialize(f, j);
             f.Flush(true);
         }
-        File.Move(tmp, JournalPath, true);
+        System.IO.File.Move(tmp, path, true);
     }
 
     static Journal? Read()
     {
-        try { return File.Exists(JournalPath) ? JsonSerializer.Deserialize<Journal>(File.ReadAllText(JournalPath)) : null; }
+        try { return ReadFrom(JournalPath); }
         catch (Exception ex) { Log.Error("rename journal", ex); return null; }
+    }
+
+    static Journal? ReadFrom(string path) => File.Exists(path) ? JsonSerializer.Deserialize<Journal>(File.ReadAllText(path)) : null;
+
+    /// <summary>The drive or share the files are on isn't there now: "no such file" means nothing until it is.</summary>
+    sealed class Away() : IOException(L.En("The drive or folder with these files isn't there right now"));
+
+    static void Reachable(Journal j)
+    {
+        foreach (var dir in j.Moves.Select(m => Path.GetDirectoryName(m.From)!).Distinct(NameCmp))
+            if (!Directory.Exists(dir)) throw new Away();
     }
 
     static FileStream Lock()
@@ -302,10 +357,12 @@ public static partial class Renames
     /// <summary>Everything back to its old name. The step written down says where each one is, so this too can be cut short and taken up again.</summary>
     static void Back(Journal j)
     {
+        Reachable(j);
         if (j.Step == 2)
         {
             // off the new names first: they can be old names of others
             foreach (var m in j.Moves) if (!Exists(m.Temp) && Exists(m.To)) Shift(m.To, m.Temp);
+            Reachable(j); // gone half-way through? then what was passed over wasn't looked at
             j.Step = 1;
             Write(j);
         }
@@ -314,11 +371,13 @@ public static partial class Renames
             if (Exists(m.Temp))
                 try { Shift(m.Temp, m.From); } catch (Exception ex) { stuck = ex; Log.Error("rename back", ex); }
         if (stuck != null) throw new IOException(L.En("An interrupted rename couldn't be put back: see {0}", JournalPath), stuck);
+        Reachable(j);
+        j.AllBack = true;
     }
 
     static Move Between(string from, string to) => new()
     {
-        From = from, To = to, Temp = Path.Combine(Path.GetDirectoryName(from)!, $".convertino-{Guid.NewGuid():N}.tmp"),
+        From = from, To = to, Mark = Marked(from), Temp = Path.Combine(Path.GetDirectoryName(from)!, $".convertino-{Guid.NewGuid():N}.tmp"),
     };
 
     /// <summary>Rename by a plan (made now, or it may be out of date). Returns how many names changed; throws, with everything as it was, when it can't.</summary>
@@ -330,14 +389,15 @@ public static partial class Renames
         if (moves.Count == 0) return 0;
         using var gate = Lock();
         RecoverLocked();
+        Reachable(new Journal { Moves = moves });
         var before = File.Exists(JournalPath) ? File.ReadAllBytes(JournalPath) : null;
         var journal = new Journal { When = DateTime.Now, Moves = moves };
         Write(journal); // no journal, no rename: throws before anything is touched
         try { Carry(journal); }
         catch
         {
-            // all back in place: the rename before this one can still be undone. If something is stuck half-way, keep the notes
-            if (!moves.Any(m => Exists(m.Temp)))
+            // all back in place: the rename before this one can still be undone. If something is stuck half-way, or its drive went away, keep the notes
+            if (journal.AllBack)
             {
                 if (before != null) File.WriteAllBytes(JournalPath, before); else File.Delete(JournalPath);
             }
@@ -355,7 +415,7 @@ public static partial class Renames
     {
         var j = Read();
         if (j is not { Done: true }) return null;
-        var left = j.Moves.Where(m => Exists(m.To)).ToList();
+        var left = j.Moves.Where(Still).ToList();
         return left.Count == 0 ? null : (left.Count, j.When, Path.GetFileName(left[0].To));
     }
 
@@ -374,7 +434,7 @@ public static partial class Renames
         RecoverLocked();
         var j = Read();
         if (j is not { Done: true }) throw new InvalidOperationException(L.En("There's no rename to undo"));
-        var left = j.Moves.Where(m => Exists(m.To)).ToList();
+        var left = j.Moves.Where(Still).ToList();
         if (left.Count == 0) throw new InvalidOperationException(L.En("The renamed files aren't there any more"));
         var leaving = left.Select(m => Key(m.To)).ToHashSet(NameCmp);
         foreach (var m in left)
@@ -384,7 +444,7 @@ public static partial class Renames
         var undo = new Journal { When = j.When, Moves = back };
         Write(undo);
         try { Carry(undo); }
-        catch { if (!back.Any(m => Exists(m.Temp))) Write(j); throw; }
+        catch { if (undo.AllBack) Write(j); throw; }
         File.Delete(JournalPath);
         Shelf.Renamed(back.Select(m => (m.From, m.To)));
         Log.Info($"rename undone: {back.Count}");
@@ -396,7 +456,7 @@ public static partial class Renames
     {
         try
         {
-            if (!File.Exists(JournalPath) || Read() is not { Done: false }) return;
+            if (Waiting().Length == 0 && (!File.Exists(JournalPath) || Read() is not { Done: false })) return;
             using var gate = Lock();
             RecoverLocked();
         }
@@ -405,11 +465,33 @@ public static partial class Renames
 
     static void RecoverLocked()
     {
-        if (Read() is not { Done: false } j) return;
-        Back(j);
+        foreach (var w in Waiting())
+            try
+            {
+                if (ReadFrom(w) is { } old) { old.File = w; Back(old); Log.Info($"recovered an interrupted rename of {old.Moves.Count}"); }
+                File.Delete(w);
+            }
+            catch (Away) { } // still not there
+            catch (Exception ex) { Log.Error("rename recover", ex); }
+
+        Journal? j;
+        try { j = ReadFrom(JournalPath); }
+        catch (JsonException ex) { Log.Error("rename journal", ex); File.Move(JournalPath, JournalPath + ".damaged", true); return; }
+        if (j is not { Done: false }) return;
+        try { Back(j); }
+        catch (Away)
+        {
+            // the notes wait under a name of their own until the drive is back; other renames go on meanwhile
+            Write(j);
+            File.Move(JournalPath, Path.Combine(Paths.AppData, $"rename-waiting-{Guid.NewGuid():N}.json"));
+            Log.Info("an interrupted rename waits for its drive");
+            return;
+        }
         File.Delete(JournalPath);
         Log.Info($"recovered an interrupted rename of {j.Moves.Count}");
     }
+
+    static string[] Waiting() => Directory.Exists(Paths.AppData) ? Directory.GetFiles(Paths.AppData, "rename-waiting-*.json") : [];
 
     // ---------- command line ----------
 

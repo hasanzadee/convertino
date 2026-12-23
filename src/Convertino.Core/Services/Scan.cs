@@ -500,7 +500,7 @@ public static class Scan
         using (var xi = XImage.FromStream(new MemoryStream(data)))
         using (var gfx = XGraphics.FromPdfPage(pg)) gfx.DrawImage(xi, 0, 0, pg.Width.Point, pg.Height.Point);
         var dst = Paths.Beside(src, "pdf", "(straight)");
-        doc.Save(dst);
+        doc.Keep(dst);
         return dst;
     }
 

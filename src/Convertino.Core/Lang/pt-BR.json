@@ -1124,5 +1124,9 @@
   "{0} table": ["{0} tabela", "{0} tabelas"],
   "{0} to download": "{0} para baixar",
   "{0} too big, skipped": ["{0} grande demais, ignorada", "{0} grandes demais, ignoradas"],
-  "{0} video": ["{0} vídeo", "{0} vídeos"]
+  "{0} video": ["{0} vídeo", "{0} vídeos"],
+  "{0:N0} files at most in one go": "no máximo {0:N0} arquivos por vez",
+  "The drive or folder with these files isn't there right now": "A unidade ou pasta destes arquivos não está disponível agora",
+  "This PDF is damaged, or made to crash programs: it wasn't opened": "Este PDF está danificado ou foi feito para travar programas: não foi aberto",
+  "{0} isn't there any more": "{0} não está mais lá"
 }

@@ -64,7 +64,7 @@ static class PdfInk
     /// <summary>Open for changing; a protected file gets a sentence people understand.</summary>
     public static PdfDocument Open(string path)
     {
-        try { return PdfReader.Open(path, PdfDocumentOpenMode.Modify); }
+        try { return PdfSafe.Open(path, PdfDocumentOpenMode.Modify); }
         catch (PdfReaderException) when (PdfFacts.Of(path).Encrypted) { throw new IOException(L.En("This PDF is password-protected: use Unlock first")); }
     }
 
@@ -238,6 +238,21 @@ public static class PdfFacts
         catch { return new(false, false); }
     }
 
+    /// <summary>What follows /Encrypt in a trailer: "12 0 R" or a dictionary. The word alone may just be text on a page.</summary>
+    static bool Refers(ReadOnlySpan<byte> b)
+    {
+        int i = 0;
+        void Space(ReadOnlySpan<byte> s) { while (i < s.Length && s[i] is 32 or 9 or 10 or 13 or 12 or 0) i++; }
+        bool Number(ReadOnlySpan<byte> s) { int from = i; while (i < s.Length && s[i] is >= (byte)'0' and <= (byte)'9') i++; return i > from; }
+        Space(b);
+        if (b[i..].StartsWith("<<"u8)) return true;
+        if (!Number(b)) return false;
+        Space(b);
+        if (!Number(b)) return false;
+        Space(b);
+        return i < b.Length && b[i] == 'R';
+    }
+
     static Facts Look(string path, long size)
     {
         bool encrypted = false, form = false, packed = false;
@@ -254,10 +269,10 @@ public static class PdfFacts
                 {
                     var b = buf.AsSpan(0, keep + n);
                     for (int at = 0, i; (i = b[at..].IndexOf("/Encrypt"u8)) >= 0; at += i + 8)
-                        if (at + i + 8 < b.Length && b[at + i + 8] is not (>= (byte)'A' and <= (byte)'z')) encrypted = true;
+                        encrypted |= Refers(b[(at + i + 8)..]);
                     form |= b.IndexOf("/AcroForm"u8) >= 0;
                     packed |= b.IndexOf("/ObjStm"u8) >= 0;
-                    keep = Math.Min(16, b.Length);
+                    keep = Math.Min(48, b.Length);
                     b[^keep..].CopyTo(buf);
                 }
             }

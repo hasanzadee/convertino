@@ -17,7 +17,7 @@ convertino plugin list
 convertino plugin disable word-count
 convertino plugin enable word-count
 convertino plugin remove word-count
-convertino run plugin-word-count-report notes.txt
+convertino run plugin-word-count.report notes.txt
 ```
 
 The petals appear on the **Plugins** ring of the files they are for. Type a petal's name while the flower is open to jump to it.
@@ -68,7 +68,7 @@ Each petal:
 
 | Field | What it is |
 |---|---|
-| `id` | Same rules as above. On the command line the petal is `plugin-<plugin id>-<petal id>`. |
+| `id` | Same rules as above. On the command line the petal is `plugin-<plugin id>.<petal id>`. |
 | `name` | On the petal and in the result's file name, up to 30 characters. A petal shows about 12. |
 | `for` | Extensions (`"txt"`) or kinds (`"image"`, `"pdf"`, `"video"`, `"audio"`, `"word"`, …). Empty means any file. |
 | `icon` | One of Convertino's icon names: `hash`, `text`, `code`, `compress`, `globe`, `terminal`, `qr`, `grid`, `link`, `send`, … Without one it gets the plugin icon. |
@@ -106,7 +106,7 @@ A plugin's petals can't be steps of a recipe.
 
 ```bash
 convertino plugin install ./my-plugin --yes    # from the folder, no .zip needed
-convertino run plugin-my-plugin-<petal> sample.txt
+convertino run plugin-my-plugin.<petal> sample.txt
 # the panel's Log button shows the exact command and its arguments
 ```
 

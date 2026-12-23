@@ -1124,5 +1124,9 @@
   "{0} table": ["{0} tablo"],
   "{0} to download": "{0} indirilecek",
   "{0} too big, skipped": ["{0} dosya çok büyük, atlandı"],
-  "{0} video": ["{0} video"]
+  "{0} video": ["{0} video"],
+  "{0:N0} files at most in one go": "tek seferde en çok {0:N0} dosya",
+  "The drive or folder with these files isn't there right now": "Bu dosyaların diski veya klasörü şu anda yok",
+  "This PDF is damaged, or made to crash programs: it wasn't opened": "Bu PDF bozuk ya da programları çökertmek için yapılmış: açılmadı",
+  "{0} isn't there any more": "{0} artık yok"
 }

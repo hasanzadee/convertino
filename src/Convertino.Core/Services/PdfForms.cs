@@ -158,7 +158,7 @@ public static class PdfForms
             form.Elements.Remove("/XFA");
             if (complete) form.Elements.Remove("/NeedAppearances"); else form.Elements.SetBoolean("/NeedAppearances", true);
         }
-        doc.Save(dst);
+        doc.Keep(dst);
         return signed;
     }
 

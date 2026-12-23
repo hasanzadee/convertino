@@ -272,8 +272,7 @@ public sealed class RenameWindow : HandyWindow
         Loaded += (_, _) => { _pattern.Focus(); _pattern.SelectAll(); };
         Closed += (_, _) => { _soon.Stop(); _planning?.Cancel(); };
         Closing += (_, e) => e.Cancel = _busy; // a moment at most: the names are half-way
-        Renames.Recover();
-        ShowUndo();
+        Task.Run(Renames.Recover).ContinueWith(_ => Dispatcher.BeginInvoke(ShowUndo));
         _go.IsEnabled = false;
         Soon();
     }

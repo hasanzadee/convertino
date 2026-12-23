@@ -16,19 +16,19 @@ public static class PdfLock
         doc.SecuritySettings.OwnerPassword = password;
         doc.SecurityHandler.SetEncryptionToV5(true);
         var dst = Paths.Beside(src, "pdf", "(locked)");
-        doc.Save(dst);
+        doc.Keep(dst);
         return dst;
     }
 
     public static string Unlock(string src, string password)
     {
         PdfSharp.Pdf.PdfDocument doc;
-        try { doc = PdfReader.Open(src, password, PdfDocumentOpenMode.Modify); }
+        try { doc = PdfSafe.Open(src, PdfDocumentOpenMode.Modify, password); }
         catch (PdfReaderException ex)
         {
             Log.Error("unlock", ex);
             bool opens = false;
-            try { using var d = PdfReader.Open(src, password, PdfDocumentOpenMode.Import); opens = true; } catch { }
+            try { using var d = PdfSafe.Open(src, PdfDocumentOpenMode.Import, password); opens = true; } catch { }
             throw new IOException(opens ? L.En("This password only opens the PDF. Its author set another one for changes, and that one is needed here") : L.En("Wrong password"));
         }
         using (doc)
@@ -36,7 +36,7 @@ public static class PdfLock
             if (!doc.SecuritySettings.IsEncrypted && !PdfFacts.Of(src).Encrypted) throw new IOException(L.En("This PDF has no password"));
             doc.SecurityHandler.SetEncryptionToNoneAndResetPasswords();
             var dst = Paths.Beside(src, "pdf", "(unlocked)");
-            doc.Save(dst);
+            doc.Keep(dst);
             return dst;
         }
     }

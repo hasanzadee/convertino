@@ -206,6 +206,7 @@ public static partial class PdfTables
             var grid = new List<string[]>();
             var merges = new List<Merge>();
             var rowAt = new int[rows + 1];
+            var split = new HashSet<int>();
             for (int r = 0; r < rows; r++)
             {
                 rowAt[r] = grid.Count;
@@ -213,13 +214,16 @@ public static partial class PdfTables
                 // only the head has lines under it and the rest is one tall row: split where the text lines are level in several columns
                 var bands = here.All(c => c == null) ? [] : Rows([.. here.Where(c => c != null).SelectMany(c => c!)]);
                 bool tall = bands.Count >= 3 && here.Count(c => c != null && Rows(c).Count >= bands.Count * .7) >= 2 && !area.Any(a => a.R1 <= r && a.R2 >= r && a.R2 > a.R1);
+                if (tall) split.Add(r);
                 if (tall)
                     foreach (var b in bands) grid.Add([.. here.Select(c => Say(c?.Where(b.Contains)))]);
                 else grid.Add([.. here.Select(Say)]);
             }
             rowAt[rows] = grid.Count;
             foreach (var a in area)
-                if (a.N > 1 && a.N == (a.R2 - a.R1 + 1) * (a.C2 - a.C1 + 1)) merges.Add(new(rowAt[a.R1], a.C1, rowAt[a.R2 + 1] - rowAt[a.R1], a.C2 - a.C1 + 1));
+                // a row that became several lines: each line is merged on its own, or all but the first would be hidden
+                if (split.Contains(a.R1)) { if (a.C2 > a.C1) for (int y = rowAt[a.R1]; y < rowAt[a.R1 + 1]; y++) merges.Add(new(y, a.C1, 1, a.C2 - a.C1 + 1)); }
+                else if (a.N > 1 && a.N == (a.R2 - a.R1 + 1) * (a.C2 - a.C1 + 1)) merges.Add(new(rowAt[a.R1], a.C1, rowAt[a.R2 + 1] - rowAt[a.R1], a.C2 - a.C1 + 1));
             merges.RemoveAll(m => m.Rows * m.Cols < 2);
             used.UnionWith(inside);
             tables.Add(Tidy(new(0, ys[0], [.. grid], merges)));

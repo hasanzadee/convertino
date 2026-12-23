@@ -1124,5 +1124,9 @@
   "{0} table": ["{0} cədvəl"],
   "{0} to download": "{0} endiriləcək",
   "{0} too big, skipped": ["{0} fayl çox böyükdür, ötürüldü"],
-  "{0} video": ["{0} video"]
+  "{0} video": ["{0} video"],
+  "{0:N0} files at most in one go": "bir dəfəyə ən çoxu {0:N0} fayl",
+  "The drive or folder with these files isn't there right now": "Bu faylların diski və ya qovluğu indi əlçatan deyil",
+  "This PDF is damaged, or made to crash programs: it wasn't opened": "Bu PDF zədəlidir və ya proqramları çökdürmək üçün hazırlanıb: açılmadı",
+  "{0} isn't there any more": "{0} artıq yoxdur"
 }

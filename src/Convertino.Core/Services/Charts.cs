@@ -63,9 +63,15 @@ static class Charts
 
     static string Cut(string s, double size, double room)
     {
-        if (Wide(s, size) <= room) return s;
-        while (s.Length > 1 && Wide(s + "…", size) > room) s = s[..^1];
-        return s.TrimEnd() + "…";
+        double w = 0, dots = Wide("…", size);
+        int fit = 0; // how much of it fits with "…" after it
+        for (int i = 0; i < s.Length; i++)
+        {
+            w += Wide(s.Substring(i, 1), size);
+            if (w + dots <= room) fit = i + 1;
+            if (w > room) return s[..(fit > 1 && char.IsHighSurrogate(s[fit - 1]) ? fit - 1 : Math.Max(1, fit))].TrimEnd() + "…";
+        }
+        return s;
     }
 
     public static string? Svg(XElement? space, double w, double h, Around a)
@@ -799,6 +805,7 @@ static class Charts
     static List<string> Wrap(string s, double size, double room, int most)
     {
         var lines = new List<string>();
+        if (s.Length > 4000) s = s[..4000];
         foreach (var part in s.ReplaceLineEndings("\n").Split('\n'))
         {
             var line = "";

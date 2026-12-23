@@ -202,7 +202,7 @@ public sealed partial class TrayPanel
             if (picked.Count > 0 && picked[0].TryGetLocalPath() is { } path)
             {
                 Unstage();
-                _staged = Plugins.Stage(path);
+                _staged = await Task.Run(() => Plugins.Stage(path));
             }
         }
         catch (Exception ex) { Log.Error("plugin", ex); _pluginSaid = Jobs.Friendly(ex); }

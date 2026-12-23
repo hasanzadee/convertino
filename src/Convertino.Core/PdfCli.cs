@@ -141,9 +141,13 @@ static class PdfCli
                     var v = value;
                     if (f.Kind == PdfForms.FieldKind.Check) v = v.ToLowerInvariant() is "" or "no" or "off" or "false" or "0" ? "" : "on";
                     else if (f.Kind == PdfForms.FieldKind.Radio || f.Kind == PdfForms.FieldKind.Choice && !f.Editable)
+                    {
+                        var picked = new List<string>();
                         foreach (var part in v.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-                            if (f.Options.FirstOrDefault(x => x.Value == part || x.Label == part) is { Value: not null } hit) v = v.Replace(part, hit.Value);
+                            if (f.Options.FirstOrDefault(x => x.Value == part || x.Label == part) is { Value: not null } hit) picked.Add(hit.Value);
                             else { o.WriteLine($"{name} takes one of: {string.Join(", ", f.Options.Select(x => x.Value))}"); return 2; }
+                        v = string.Join('\n', picked);
+                    }
                     values[i] = v;
                 }
                 work = j => PdfForms.Run(j, values, opts.ContainsKey("flatten"));

@@ -24,9 +24,10 @@ public static partial class DocDiff
         var right = await Task.Run(() => Read(b), job.Token);
         job.Report(.45);
         var (html, plus, minus) = await Task.Run(() => Report(left, right, Path.GetFileName(a), Path.GetFileName(b), job.Token), job.Token);
-        static string Short(string f) { var n = Path.GetFileNameWithoutExtension(f); return n.Length > 60 ? n[..60].TrimEnd() : n; }
+        static string Short(string f) { var n = Path.GetFileNameWithoutExtension(f); while (n.Length > 60 || Encoding.UTF8.GetByteCount(n) > 100) n = n[..^1]; return n.TrimEnd(); }
         var dst = Paths.Unique(Path.GetDirectoryName(Path.GetFullPath(a))!, $"{Short(a)} - {Short(b)} (compared)", "html");
-        await File.WriteAllTextAsync(dst, html, new UTF8Encoding(false), job.Token);
+        try { await File.WriteAllTextAsync(dst, html, new UTF8Encoding(false), job.Token); }
+        catch { try { File.Delete(dst); } catch (Exception ex) { Log.Error("compare", ex); } throw; }
         job.Outputs.Add(dst);
         if (plus + minus == 0) { job.Title = L.T("No differences"); job.Summary = L.T("The text of both documents is the same"); }
         else job.Summary = L.N(plus, "{0:N0} word added", "{0:N0} words added") + " · " + L.N(minus, "{0:N0} word removed", "{0:N0} words removed");

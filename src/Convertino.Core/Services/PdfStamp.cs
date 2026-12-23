@@ -53,12 +53,16 @@ public static class Watermark
         }
         // rows along the slant, every other one shifted by half
         double dx = mw * 1.35, dy = Math.Max(mh * 2.2, mw * .35), a = turn * Math.PI / 180, r = Math.Sqrt(w * w + h * h) / 2 + mw;
+        // a page like a ribbon would need millions of rows for a handful of marks
+        double spots = (2 * r / dx + 1) * (2 * r / dy + 1);
+        if (spots > 200_000) { double k = Math.Sqrt(spots / 200_000); dx *= k; dy *= k; }
         int row = 0, count = 0;
         for (double y = -Math.Ceiling(r / dy) * dy; y <= r; y += dy, row++)
             for (double x = -Math.Ceiling(r / dx) * dx + (row % 2 == 0 ? 0 : dx / 2); x <= r; x += dx)
             {
                 double px = w / 2 + x * Math.Cos(a) - y * Math.Sin(a), py = h / 2 + x * Math.Sin(a) + y * Math.Cos(a);
-                if (px < -mw / 2 || py < -mw / 2 || px > w + mw / 2 || py > h + mw / 2 || ++count > 3000) continue;
+                if (px < -mw / 2 || py < -mw / 2 || px > w + mw / 2 || py > h + mw / 2) continue;
+                if (++count > 3000) yield break;
                 yield return (px, py, mw, turn);
             }
     }
@@ -172,7 +176,7 @@ public static class Watermark
             PdfInk.Append(page, ops.ToString());
         }
         var dst = Paths.Beside(src, "pdf", $"({Suffix})");
-        doc.Save(dst);
+        doc.Keep(dst);
         return dst;
     }
 
@@ -357,7 +361,7 @@ public static class Signatures
             PdfInk.Append(doc.Pages[p], $"{PdfInk.F(pw)} 0 0 {PdfInk.F(ph)} {PdfInk.F(x)} {PdfInk.F(f.ViewH - y - ph)} cm {PdfInk.Use(doc.Pages[p], "/XObject", pic)} Do");
         }
         var dst = Paths.Beside(src, "pdf", "(signed)");
-        doc.Save(dst);
+        doc.Keep(dst);
         return dst;
     }
 }

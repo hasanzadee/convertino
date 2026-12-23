@@ -431,7 +431,7 @@ public static partial class Plugins
         string label = p.Name.Length > 12 ? p.Name[..11].TrimEnd() + "…" : p.Name;
         return new()
         {
-            Id = $"plugin-{m.Id}-{p.Id}", Label = label, Short = p.Name, Verb = L.T("{0} (plugin {1})", p.Name, m.Name), Icon = string.IsNullOrWhiteSpace(p.Icon) ? "plugin" : p.Icon,
+            Id = $"plugin-{m.Id}.{p.Id}", Label = label, Short = p.Name, Verb = L.T("{0} (plugin {1})", p.Name, m.Name), Icon = string.IsNullOrWhiteSpace(p.Icon) ? "plugin" : p.Icon,
             EnglishLabel = label, EnglishShort = p.Name, EnglishVerb = p.Name,
             Run = job =>
             {
@@ -476,7 +476,7 @@ public static partial class Plugins
                 if (all.Count == 0) o.WriteLine("no plugins installed - see docs/PLUGINS.md");
                 foreach (var p in all)
                     o.WriteLine(p.Manifest is { } m
-                        ? $"{p.Id,-20} {m.Version,-8} {p.State switch { State.On => "on", State.Off => "off", _ => "changed: off until you review it" }}   {m.Name}, by {m.Author} ({m.Licence}): {string.Join(", ", m.Petals.Select(x => $"plugin-{p.Id}-{x.Id}"))}"
+                        ? $"{p.Id,-20} {m.Version,-8} {p.State switch { State.On => "on", State.Off => "off", _ => "changed: off until you review it" }}   {m.Name}, by {m.Author} ({m.Licence}): {string.Join(", ", m.Petals.Select(x => $"plugin-{p.Id}.{x.Id}"))}"
                         : $"{p.Id,-20} can't be used: {p.Problem}");
                 return 0;
             }

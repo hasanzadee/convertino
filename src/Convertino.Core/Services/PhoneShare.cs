@@ -169,7 +169,10 @@ public sealed class PhoneShare : IDisposable
         {
             while (true)
             {
-                var c = await tcp.AcceptTcpClientAsync(_stop.Token);
+                TcpClient c;
+                try { c = await tcp.AcceptTcpClientAsync(_stop.Token); }
+                // whoever knocked was gone before the door opened: the next one is still welcome. A stopped listener says so with another exception
+                catch (SocketException) { await Task.Delay(20, _stop.Token); continue; }
                 if (!_slots.Wait(0)) { c.Dispose(); continue; }
                 _ = Task.Run(async () => { try { await Answer(c); } finally { _slots.Release(); } });
             }
@@ -331,13 +334,37 @@ public sealed class PhoneShare : IDisposable
 
     async Task Zip(NetworkStream s, bool head)
     {
+        // all of them have to be there before the phone is told "OK"
+        foreach (var file in _files)
+            try { using var probe = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                LastProblem = L.T("{0} isn't there any more", Path.GetFileName(file));
+                Changed?.Invoke();
+                await Plain(s, 404, LastProblem);
+                return;
+            }
         await Head(s, 200, $"Content-Type: application/zip\r\nContent-Disposition: {Disposition("Convertino.zip")}\r\n");
         if (head) return;
         s.WriteTimeout = 60_000;
         // written as it goes, nothing on the disk; stored, not squeezed: phones send photos and videos around
-        await Task.Run(() =>
+        try
         {
-            using var zip = new ZipArchive(s, ZipArchiveMode.Create, leaveOpen: true);
+            await Task.Run(Write);
+        }
+        catch
+        {
+            // a reset, not a normal end: otherwise the phone keeps a ZIP with files missing and thinks it's whole
+            s.Socket.LingerState = new LingerOption(true, 0);
+            s.Socket.Close();
+            throw;
+        }
+        lock (_sent) for (int i = 0; i < _files.Count; i++) _sent.Add(i);
+        Changed?.Invoke();
+
+        void Write()
+        {
+            var zip = new ZipArchive(s, ZipArchiveMode.Create, leaveOpen: true); // closed only when everything is in: that writes the list of files
             var buf = new byte[1 << 16];
             for (int i = 0; i < _files.Count; i++)
             {
@@ -345,9 +372,8 @@ public sealed class PhoneShare : IDisposable
                 using var e = zip.CreateEntry(_names[i], CompressionLevel.NoCompression).Open();
                 for (int n; (n = f.Read(buf)) > 0;) { _stop.Token.ThrowIfCancellationRequested(); e.Write(buf, 0, n); }
             }
-        });
-        lock (_sent) for (int i = 0; i < _files.Count; i++) _sent.Add(i);
-        Changed?.Invoke();
+            zip.Dispose();
+        }
     }
 
     async Task Upload(NetworkStream s, Request r)
@@ -368,12 +394,23 @@ public sealed class PhoneShare : IDisposable
             await No(413, L.T("That's enough for one go: open a new window to receive more"));
             return;
         }
+        bool done = false;
+        try { done = await Take(s, r, size, No); }
+        finally { if (!done) Interlocked.Add(ref _receivedBytes, -size); } // only what was kept counts
+    }
+
+    async Task<bool> Take(NetworkStream s, Request r, long size, Func<int, string, Task> no)
+    {
         string sent;
         try { sent = Uri.UnescapeDataString(r.Headers.GetValueOrDefault("X-Name") ?? ""); } catch (UriFormatException) { sent = ""; }
         Directory.CreateDirectory(ReceiveDir);
+        // left by a crash
+        foreach (var old in Directory.GetDirectories(ReceiveDir, ".receiving-*"))
+            try { if (Directory.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-1)) Directory.Delete(old, true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("phone share cleanup", ex); }
         try
         {
-            if (new DriveInfo(ReceiveDir).AvailableFreeSpace < size + (200L << 20)) { await No(507, L.T("Not enough space on the disk")); return; }
+            if (new DriveInfo(ReceiveDir).AvailableFreeSpace < size + (200L << 20)) { await no(507, L.T("Not enough space on the disk")); return false; }
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException) { }
         // a folder of its own until the name is settled, so nothing half-received shows up among the files
@@ -394,7 +431,7 @@ public sealed class PhoneShare : IDisposable
                     using var limit = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
                     limit.CancelAfter(TimeSpan.FromSeconds(60));
                     int n = await s.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, left)), limit.Token);
-                    if (n == 0) return; // the phone went away: no half file
+                    if (n == 0) return false; // the phone went away: no half file
                     await f.WriteAsync(buf.AsMemory(0, n), _stop.Token);
                     left -= n;
                 }
@@ -405,7 +442,7 @@ public sealed class PhoneShare : IDisposable
             string name;
             // the same cleaning as a download from the web: no paths, no device names, nothing that runs under a harmless name
             try { name = Fetch.FinalName(sent, null, first, null); }
-            catch (Fetch.Refused) { await No(415, L.T("That's a program with another file's name: not kept")); return; }
+            catch (Fetch.Refused) { await no(415, L.T("That's a program with another file's name: not kept")); return false; }
             var named = Path.Combine(work, "f");
             Directory.CreateDirectory(named);
             File.Move(part, Path.Combine(named, name));
@@ -414,7 +451,8 @@ public sealed class PhoneShare : IDisposable
             LastProblem = null;
             Log.Info($"phone share: received {Paths.HumanSize(size)}");
             Changed?.Invoke();
-            await Plain(s, 200, Path.GetFileName(kept));
+            try { await Plain(s, 200, Path.GetFileName(kept)); } catch (Exception ex) when (ex is IOException or OperationCanceledException) { } // it's here all the same
+            return true;
         }
         finally
         {

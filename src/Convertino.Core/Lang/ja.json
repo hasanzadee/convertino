@@ -1124,5 +1124,9 @@
   "{0} table": ["{0} 個の表"],
   "{0} to download": "要ダウンロード（{0}）",
   "{0} too big, skipped": ["{0} 枚は大きすぎるためスキップ"],
-  "{0} video": ["動画 {0} 本"]
+  "{0} video": ["動画 {0} 本"],
+  "{0:N0} files at most in one go": "一度に {0:N0} ファイルまで",
+  "The drive or folder with these files isn't there right now": "これらのファイルのドライブまたはフォルダーに今はアクセスできません",
+  "This PDF is damaged, or made to crash programs: it wasn't opened": "この PDF は壊れているか、プログラムを落とすために作られたものです。開きませんでした",
+  "{0} isn't there any more": "{0} はもうありません"
 }

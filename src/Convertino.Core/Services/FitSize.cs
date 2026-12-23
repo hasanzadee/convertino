@@ -299,7 +299,7 @@ public static class FitSize
     /// <summary>No Ghostscript: the pictures inside are saved again as smaller JPEGs, everything else stays as it is.</summary>
     static void Repack(string src, string dst, int side, int quality, CancellationToken ct)
     {
-        using var doc = PdfReader.Open(src, PdfDocumentOpenMode.Modify);
+        using var doc = PdfSafe.Open(src, PdfDocumentOpenMode.Modify);
         doc.Options.FlateEncodeMode = PdfFlateEncodeMode.BestCompression;
         doc.Options.CompressContentStreams = true;
         foreach (var o in doc.Internals.GetAllObjects())
@@ -338,7 +338,7 @@ public static class FitSize
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { Log.Info($"fit: a picture stays as it is ({ex.Message})"); }
         }
-        doc.Save(dst);
+        doc.Keep(dst);
     }
 
     /// <summary>The only filter of a stream, or "" for none or a chain.</summary>
