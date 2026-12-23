@@ -86,7 +86,7 @@ DispatchQueue.global().async {
     // Convertino logs "ring 2/4 Tools (wheel)" etc. with CONVERTINO_DEBUG=1; nothing here depends on it
     scroll(-3); usleep(500_000)          // next ring
     scroll(3); usleep(500_000)           // back to Convert
-    for _ in 0..<4 { tab(); usleep(400_000) } // an image has four rings: four Tabs come back round (Tab needs Input Monitoring)
+    for _ in 0..<5 { tab(); usleep(400_000) } // an image has five rings: five Tabs come back round (Tab needs Input Monitoring)
     print("paged with the wheel and Tab")
     // the first Convert petal sits straight above the centre, halfway across the ring (R1 64 … R2 170)
     let petal = CGPoint(x: held.x, y: held.y - 117)
