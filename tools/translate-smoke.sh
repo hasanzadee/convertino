@@ -281,6 +281,11 @@ try: p.wait(15)
 except subprocess.TimeoutExpired: p.kill(); raise SystemExit('FAIL: it does not stop')
 check(f'stopped ({p.returncode})', p.returncode != 0); check('  and left no file', glob.glob('long*') == ['long.txt'], glob.glob('long*'))
 mode['how'] = 'ok'
+# text kept in the cells the way some programs write it, next to an array formula whose answers look just the same
+src = zipfile.ZipFile('stock.xlsx'); sheet = '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="str"><v>Typed text</v></c><c r="B1" t="str"><f t="array" ref="B1:B2">A1:A2</f><v>First answer</v></c></row><row r="2"><c r="A2" t="str"><v>Another text</v></c><c r="B2" t="str"><v>Second answer</v></c></row></sheetData></worksheet>'
+zipped('spill.xlsx', {n: sheet if n == 'xl/worksheets/sheet1.xml' else src.read(n) for n in src.namelist()})
+s = part(tr('spill.xlsx'), 'xl/worksheets/sheet1.xml')
+has('text cells beside an array formula', s, ru('Typed text'), ru('Another text'), 'First answer', 'Second answer', 'ref="B1:B2"')
 # kinds it can't write back itself: the ring still opens, and they translate into another format
 open('sales.csv', 'w', encoding='utf-8').write('name,sum\nGood morning,1\nBlue house,2\n')
 for f in ('sales.csv', 'note.txt', 'book.epub'):

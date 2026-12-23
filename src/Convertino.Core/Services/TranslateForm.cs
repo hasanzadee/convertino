@@ -112,6 +112,7 @@ public sealed class TranslateForm
         _prefs.Engine = Engine;
         _prefs.Used(To);
         Settings.Current.Save();
-        return Translate.Petal(new(To, From, Engine, As, Agreed: true));
+        // the size shown was for what the first file is in: where that's not known, or others may differ, it's asked again
+        return Translate.Petal(new(To, From, Engine, As, Agreed: From != null || Found != null && _files.Count == 1));
     }
 }
