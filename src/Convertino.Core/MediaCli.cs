@@ -5,7 +5,7 @@ namespace Convertino;
 /// <summary><c>convertino media …</c>: what the trim, speech and join windows do, for the command line.</summary>
 static class MediaCli
 {
-    const string Usage = """
+    internal const string Usage = """
         usage: convertino media trim <video> --from <0:10> --to <1:30> [--remove] [--fast]
                    keeps that stretch (--remove: drops it); --fast copies without re-encoding, from the nearest key frame
                convertino media speech <files…> [--to txt,srt,vtt] [--model base|small|large] [--lang <code>]

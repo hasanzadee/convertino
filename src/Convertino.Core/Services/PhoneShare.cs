@@ -509,7 +509,7 @@ public sealed class PhoneShare : IDisposable
 
     // ---------- command line ----------
 
-    const string Usage = """
+    internal const string Usage = """
         usage: convertino send <files…> [--receive] [--address <ip>] [--minutes 10]
                convertino receive [--to <folder>] [--address <ip>] [--minutes 10]
         """;

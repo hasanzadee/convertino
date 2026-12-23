@@ -5,7 +5,7 @@ namespace Convertino;
 /// <summary><c>convertino translate …</c>: what the Translate window does.</summary>
 static class TranslateCli
 {
-    const string Usage = """
+    internal const string Usage = """
         usage: convertino translate <files…> --to <language> [--from <language>] [--engine local|google|deepl|libre|llm] [--as <format>] [--out <place>]
                convertino translate --languages [--engine …]     what an engine speaks
                convertino translate --key google|deepl|libre|llm  keep a key for it, read from standard input (empty: forget it)

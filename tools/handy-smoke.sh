@@ -163,6 +163,15 @@ for f in slip drive device link bomb id bidi out path; do no "$BIN" plugin insta
 [ -z "$(ls -A settings/plugins | grep -v '^word-count$' || true)" ] || fail "leftovers: $(ls -A settings/plugins)"; ok "no leftovers"
 "$BIN" plugin remove word-count > /dev/null
 
+echo "== --help does nothing else"
+for c in update convert run pdf actions model watch preview recipe fetch clip rename send receive plugin petals media translate lang-check menu; do
+  "$BIN" $c --help < /dev/null > help.txt 2>&1 || fail "$c --help: exit $?"
+  grep -q "convertino $c" help.txt || fail "$c --help: $(head -3 help.txt)"
+done
+"$BIN" update -h > help.txt && grep -q usage help.txt || fail "update -h"
+"$BIN" rename none.txt --pattern x --apply -h > help.txt && grep -q usage help.txt || fail "help after other options"
+ok "every command"
+
 echo "== windows"
 mkdir win
 case "$(uname -s)" in

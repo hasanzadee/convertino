@@ -495,7 +495,7 @@ public static partial class Renames
 
     // ---------- command line ----------
 
-    const string Usage = """
+    internal const string Usage = """
         usage: convertino rename <files…> [--pattern "{taken}_{n:3}"] [--find <text> --replace <text>] [--match-case]
                                  [--case keep|lower|upper|title|sentence] [--ext-case keep|lower|upper]
                                  [--start 1] [--step 1] [--order given|name|date] [--apply]

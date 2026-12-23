@@ -15,7 +15,21 @@ public static class Cli
     public static readonly string Version = typeof(Cli).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
     public static bool IsCommand(string[] args) =>
-        args.Length > 0 && args[0] is "convert" or "run" or "pdf" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "rename" or "send" or "receive" or "plugin" or "petals" or "lang-check" or "media" or "translate" or "photo-selftest" or "update" or "--help" or "-h" or "help" or "--version" or "-v";
+        args.Length > 0 && args[0] is "convert" or "run" or "pdf" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "rename" or "send" or "receive" or "plugin" or "petals" or "lang-check" or "media" or "translate" or "photo-selftest" or "update" or "--help" or "-h" or "help" or "--version" or "-v" || AsksHelp(args);
+
+    /// <summary>--help after a command explains it and does nothing else, whatever else is there.</summary>
+    static bool AsksHelp(string[] args) => args.Skip(1).Any(a => a is "--help" or "-h");
+
+    static void HelpFor(string command, TextWriter o)
+    {
+        string? usage = command switch
+        {
+            "pdf" => PdfCli.Usage, "media" => MediaCli.Usage, "translate" => TranslateCli.Usage, "recipe" => RecipeUsage, "watch" => WatchUsage,
+            "clip" => ClipUsage, "fetch" => FetchUsage, "petals" => Layouts.Usage, "plugin" => Plugins.Usage, "send" or "receive" => Services.PhoneShare.Usage,
+            "rename" => Services.Renames.Usage, "update" => "usage: convertino update [--check]   install the latest release (--check: only look)", _ => null,
+        };
+        if (usage != null) o.WriteLine(usage); else Help(o);
+    }
 
     public static async Task<int> Run(string[] args, TextWriter? output = null)
     {
@@ -23,6 +37,7 @@ public static class Cli
         L.Reset(); // the command line speaks English, whatever the desktop app is set to
         try
         {
+            if (AsksHelp(args)) { HelpFor(args[0], o); return 0; }
             // --out <place> for convert, run and recipe run: where results go (default: next to the original)
             string? outPlace = null;
             if (args[0] is "convert" or "run" or "pdf" or "translate" || args is ["recipe", "run", ..])
