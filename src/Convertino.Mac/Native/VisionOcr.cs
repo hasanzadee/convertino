@@ -41,6 +41,7 @@ public static class VisionOcr
                 var sb = new StringBuilder();
                 var lines = new List<RectD>();
                 var words = new List<RectD>();
+                var said = new List<(string, int)>();
                 var results = ObjC.Send(request, "results");
                 for (nuint i = 0, n = ObjC.Count(results); i < n; i++)
                 {
@@ -61,12 +62,16 @@ public static class VisionOcr
                         if (e > s)
                         {
                             var box = ObjC.Send(best, "boundingBoxForRange:error:", new NSRange(s, e - s), IntPtr.Zero);
-                            if (box != IntPtr.Zero) words.Add(ToPixels(ObjC.SendRect(box, "boundingBox"), W, H));
+                            if (box != IntPtr.Zero)
+                            {
+                                words.Add(ToPixels(ObjC.SendRect(box, "boundingBox"), W, H));
+                                said.Add((text[s..e], lines.Count - 1));
+                            }
                         }
                         s = e;
                     }
                 }
-                return new OcrResult(sb.ToString().Trim(), lines, words);
+                return new OcrResult(sb.ToString().Trim(), lines, words) { Said = said };
             }
             finally
             {

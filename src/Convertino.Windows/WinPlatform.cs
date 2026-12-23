@@ -28,24 +28,34 @@ public sealed class WinPlatform : IPlatform
         {
             ct.ThrowIfCancellationRequested();
             progress?.Invoke(i / (double)n);
-            using var page = doc.GetPage(i);
-            using var ras = new InMemoryRandomAccessStream();
-            var opts = new WinPdf.PdfPageRenderOptions
-            {
-                // page size is in DIPs (1/96 in)
-                DestinationWidth = (uint)Math.Max(1, page.Size.Width * dpi / 96.0),
-                BackgroundColor = Windows.UI.Color.FromArgb(255, 255, 255, 255),
-            };
-            await page.RenderToStreamAsync(ras, opts);
-            var bytes = new byte[ras.Size];
-            using (var reader = new DataReader(ras.GetInputStreamAt(0)))
-            {
-                await reader.LoadAsync((uint)ras.Size);
-                reader.ReadBytes(bytes);
-            }
-            list.Add(bytes);
+            list.Add(await Render(doc, i, dpi));
         }
         return list;
+    }
+
+    public async Task<byte[]> RenderPdfPage(string path, int page, double dpi, CancellationToken ct)
+    {
+        var doc = await WinPdf.PdfDocument.LoadFromFileAsync(await StorageFile.GetFileFromPathAsync(path));
+        ct.ThrowIfCancellationRequested();
+        return await Render(doc, (uint)page - 1, dpi);
+    }
+
+    static async Task<byte[]> Render(WinPdf.PdfDocument doc, uint index, double dpi)
+    {
+        using var page = doc.GetPage(index);
+        using var ras = new InMemoryRandomAccessStream();
+        var opts = new WinPdf.PdfPageRenderOptions
+        {
+            // page size is in DIPs (1/96 in)
+            DestinationWidth = (uint)Math.Max(1, page.Size.Width * dpi / 96.0),
+            BackgroundColor = Windows.UI.Color.FromArgb(255, 255, 255, 255),
+        };
+        await page.RenderToStreamAsync(ras, opts);
+        var bytes = new byte[ras.Size];
+        using var reader = new DataReader(ras.GetInputStreamAt(0));
+        await reader.LoadAsync((uint)ras.Size);
+        reader.ReadBytes(bytes);
+        return bytes;
     }
 
     public Task<OcrResult> Ocr(byte[] image) => WinOcr.Recognize(image);
@@ -62,6 +72,7 @@ public sealed class WinPlatform : IPlatform
         "annotate" => EditorHost.Annotate,
         "addbg" => EditorHost.Background,
         "redact" => EditorHost.Redact,
+        "sign" or "watermark" or "lock" or "unlock" or "fillform" => PdfEditors.ById(id),
         _ => null,
     };
 

@@ -162,6 +162,36 @@ public sealed class LibreOffice : IOffice
 /// <summary>PDF page rendering with poppler's <c>pdftoppm</c>, or ImageMagick + Ghostscript as a fallback.</summary>
 public static class Poppler
 {
+    /// <summary>One page, counted from 1: the part that shows (its crop box).</summary>
+    public static async Task<byte[]> Page(string path, int page, double dpi, CancellationToken ct)
+    {
+        if (Paths.Which("pdftoppm") is { } exe)
+        {
+            var stem = Path.Combine(Paths.Temp, "page-" + Guid.NewGuid().ToString("N")[..8]);
+            var psi = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
+            foreach (var a in new[] { "-png", "-cropbox", "-singlefile", "-r", ((int)Math.Round(dpi)).ToString(), "-f", page.ToString(), "-l", page.ToString(), path, stem }) psi.ArgumentList.Add(a);
+            try
+            {
+                using var p = System.Diagnostics.Process.Start(psi)!;
+                using var stop = ct.Register(() => { try { p.Kill(true); } catch { } });
+                var err = await p.StandardError.ReadToEndAsync(CancellationToken.None);
+                await p.WaitForExitAsync(CancellationToken.None);
+                ct.ThrowIfCancellationRequested();
+                if (!File.Exists(stem + ".png")) throw new IOException("pdftoppm: " + err.Trim());
+                return await File.ReadAllBytesAsync(stem + ".png", ct);
+            }
+            finally { try { File.Delete(stem + ".png"); } catch { } }
+        }
+        return await Task.Run(() =>
+        {
+            var rs = new MagickReadSettings { Density = new Density(dpi), BackgroundColor = MagickColors.White, FrameIndex = (uint)page - 1, FrameCount = 1 };
+            rs.SetDefine(MagickFormat.Pdf, "use-cropbox", "true");
+            using var img = new MagickImage(path, rs);
+            img.Alpha(AlphaAction.Remove);
+            return img.ToByteArray(MagickFormat.Png);
+        }, ct);
+    }
+
     public static async Task<List<byte[]>> Render(string path, double dpi, CancellationToken ct, Action<double>? progress, int maxPages)
     {
         var pdftoppm = Paths.Which("pdftoppm");
