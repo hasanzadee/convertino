@@ -188,7 +188,7 @@ public static class HtmlPdf
         try
         {
             var html = Path.Combine(work, "doc.html");
-            await File.WriteAllTextAsync(html, await Task.Run(() => Docs.ToHtml(src), ct), new UTF8Encoding(false), ct);
+            await File.WriteAllTextAsync(html, await Task.Run(() => Docs.ToHtml(src, Browser != null), ct), new UTF8Encoding(false), ct);
             await Print(html, pdf, offline: true, ct);
         }
         finally { Drop(work); }

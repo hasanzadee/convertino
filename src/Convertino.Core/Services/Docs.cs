@@ -47,7 +47,8 @@ public static class Docs
     /// <summary>What one document may grow to, all its pictures and repeated parts together: a small file can ask for the same big picture a thousand times.</summary>
     public static void Spend(long chars) { if ((_spent += chars) > 400L << 20) throw new IOException(L.En("The document unpacks to more than it should")); }
 
-    public static string ToHtml(string src)
+    /// <param name="draw">The page will be looked at, so charts are drawn; for text they stay tables.</param>
+    public static string ToHtml(string src, bool draw = false)
     {
         _spent = 0;
         var name = Path.GetFileNameWithoutExtension(src);
@@ -55,9 +56,9 @@ public static class Docs
         switch (ext)
         {
             case "html" or "htm" or "xhtml": return File.ReadAllText(src, Encoding.UTF8) is var h && h.Contains('\uFFFD') ? TextFiles.Decode(File.ReadAllBytes(src)) : h;
-            case "docx" or "docm" or "dotx" or "dotm": return Ooxml.Word(src);
-            case "xlsx" or "xlsm" or "xltx": return Ooxml.Excel(src);
-            case "pptx" or "pptm" or "ppsx" or "potx": return Ooxml.PowerPoint(src);
+            case "docx" or "docm" or "dotx" or "dotm": return Ooxml.Word(src, draw);
+            case "xlsx" or "xlsm" or "xltx": return Ooxml.Excel(src, draw);
+            case "pptx" or "pptm" or "ppsx" or "potx": return Ooxml.PowerPoint(src, draw);
             case "odt" or "ott" or "ods" or "ots" or "odp" or "otp" or "fodt" or "fods": return Odf.ToHtml(src);
             case "rtf": return Rtf(src);
             case "md" or "markdown":
@@ -571,7 +572,7 @@ public static class Docs
             var dst = Paths.Beside(src, to);
             await Task.Run(() =>
             {
-                var html = ToHtml(src);
+                var html = ToHtml(src, to == "html");
                 if (to == "html") { File.WriteAllText(dst, html, new UTF8Encoding(false)); return; }
                 var tree = Html.Parse(html);
                 var dir = Path.GetDirectoryName(src)!;

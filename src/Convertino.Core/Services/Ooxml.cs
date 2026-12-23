@@ -9,7 +9,7 @@ namespace Convertino.Services;
 /// <summary>
 /// DOCX, XLSX and PPTX → HTML that prints like the original, with no office suite: styles and their inheritance, numbering,
 /// tables, pictures, headers, sheets with formats and merged cells, slides with their master, theme colours and shapes.
-/// Not drawn: charts (their data is listed), equations, WordArt, animations, tracked changes (shown as accepted).
+/// Charts are drawn by <see cref="Charts"/> for a page that prints, and listed as a table for text. Not drawn: equations, WordArt, animations, tracked changes (shown as accepted).
 /// </summary>
 public static class Ooxml
 {
@@ -47,7 +47,7 @@ public static class Ooxml
         public Props Copy() { var p = new Props(); foreach (var (k, v) in this) p[k] = v; return p; }
     }
 
-    public static string Word(string src)
+    public static string Word(string src, bool draw = false)
     {
         using var z = ZipFile.OpenRead(src);
         var part = MainPart(z, "word/document.xml");
@@ -59,6 +59,7 @@ public static class Ooxml
         var byId = styles.K("style").GroupBy(s => s.A("styleId")).ToDictionary(g => g.Key, g => g.First());
         var normal = styles.K("style").FirstOrDefault(s => s.A("type") == "paragraph" && s.A("default") is "1" or "true").A("styleId");
         var theme = Part("theme");
+        var colors = new Theme(theme, Part("settings").One("clrSchemeMapping") is { } map ? new XElement("m", map.Attributes().Select(a => new XAttribute(a.Name.LocalName, a.Value switch { "dark1" => "dk1", "light1" => "lt1", "dark2" => "dk2", "light2" => "lt2", var o => o }))) : null);
         string major = theme.One("themeElements", "fontScheme", "majorFont", "latin").A("typeface"), minor = theme.One("themeElements", "fontScheme", "minorFont", "latin").A("typeface");
         var numbering = Part("numbering");
         var nums = numbering.K("num").GroupBy(n => n.A("numId")).ToDictionary(g => g.Key, g => g.First());
@@ -209,7 +210,11 @@ public static class Ooxml
             if (depth < 4)
                 foreach (var box in c.Descendants().Where(e => e.Name.LocalName == "txbxContent" && !e.Ancestors().Any(a => a.Name.LocalName == "Fallback")))
                     pic += $"<span class=\"box\">{Blocks(box, rels, depth + 1)}</span>";
-            if (c.Descendants().FirstOrDefault(e => e.Name.LocalName == "chart" && e.A("id").Length > 0) is { } ch && rels.TryGetValue(ch.A("id"), out var r)) pic += Chart(Docs.Xml(Docs.Entry(z, r.Target)));
+            if (c.Descendants().FirstOrDefault(e => e.Name.LocalName == "chart" && e.A("id").Length > 0) is { } ch && rels.TryGetValue(ch.A("id"), out var r))
+            {
+                var ext = c.Descendants().FirstOrDefault(e => e.Name.LocalName == "extent");
+                pic += Chart(ChartPart(z, r.Target), draw ? colors : null, D(ext.A("cx"), 5486400) / 12700, D(ext.A("cy"), 3200400) / 12700);
+            }
             return pic;
         }
 
@@ -439,13 +444,21 @@ public static class Ooxml
         }
     }
 
-    /// <summary>A chart isn't drawn: its cached numbers as a table.</summary>
-    static string Chart(XElement? c)
+    /// <summary>One damaged chart doesn't cost the document.</summary>
+    static XElement? ChartPart(ZipArchive z, string part) { try { return Docs.Xml(Docs.Entry(z, part)); } catch (System.Xml.XmlException) { return null; } }
+
+    /// <summary>Drawn when there is a theme to draw with and the kind is known; else its cached numbers as a table.</summary>
+    static string Chart(XElement? c, Theme? theme, double w, double h, Func<string, bool, (List<string> V, string Format)?>? cells = null)
     {
         if (c == null) return "";
+        if (theme != null && Charts.Svg(c, w, h, new(x => theme.Fill(x), i => theme.Named($"accent{i + 1}"), cells)) is { } svg) { Docs.Spend(svg.Length); return svg; }
         var title = string.Concat(c.Descendants().FirstOrDefault(e => e.Name.LocalName == "title")?.Descendants().Where(e => e.Name.LocalName == "t").Select(e => e.Value) ?? []);
         var series = c.Descendants().Where(e => e.Name.LocalName == "ser").Take(12).ToList();
-        static List<string> Pts(XElement? e) => e?.Descendants().Where(p => p.Name.LocalName == "pt").Take(200).Select(p => p.One("v")?.Value ?? "").ToList() ?? [];
+        List<string> Pts(XElement? e)
+        {
+            var list = e?.Descendants().Where(p => p.Name.LocalName == "pt").Take(200).Select(p => p.One("v")?.Value ?? "").ToList() ?? [];
+            return list.Count == 0 && cells != null && e?.Descendants().FirstOrDefault(f => f.Name.LocalName == "f")?.Value is { } from && cells(from, true) is { } read ? [.. read.V.Take(200)] : list;
+        }
         var cats = Pts(series.FirstOrDefault().One("cat"));
         var vals = series.Select(s => Pts(s.One("val") ?? s.One("yVal"))).ToList();
         if (vals.Count == 0) return "";
@@ -535,7 +548,7 @@ public static class Ooxml
 
     // ================= Excel =================
 
-    public static string Excel(string src)
+    public static string Excel(string src, bool draw = false)
     {
         using var z = ZipFile.OpenRead(src);
         var part = MainPart(z, "xl/workbook.xml");
@@ -602,11 +615,46 @@ public static class Ooxml
             return cache[s] = (sb.ToString(), fmt);
         }
 
+        // charts written by a program often come without a copy of their numbers: those are read from the cells
+        var sheets = new Dictionary<string, Dictionary<(int R, int C), (string V, bool Number, int Style)>>();
+        (List<string> V, string Format)? Cells(string reference, bool text)
+        {
+            if (Regex.Match(reference.Trim(), @"^(?:'((?:[^']|'')+)'|([^'!]+))!\$?([A-Za-z]{1,3})\$?(\d{1,7})(?::\$?([A-Za-z]{1,3})\$?(\d{1,7}))?$") is not { Success: true } m) return null;
+            var name = m.Groups[1].Success ? m.Groups[1].Value.Replace("''", "'") : m.Groups[2].Value;
+            if (!sheets.TryGetValue(name, out var map))
+            {
+                sheets[name] = map = [];
+                var part = wb.One("sheets").K("sheet").FirstOrDefault(s => s.A("name").Equals(name, StringComparison.OrdinalIgnoreCase));
+                if (part != null && rels.TryGetValue(part.A("id"), out var r))
+                    foreach (var c in Docs.Xml(Docs.Entry(z, r.Target)).One("sheetData").K("row").SelectMany(r => r.K("c")).Take(400_000))
+                    {
+                        var v = c.One("v")?.Value ?? "";
+                        map[(Row(c.A("r")), Col(c.A("r")))] = c.A("t") switch
+                        {
+                            "s" => (shared.ElementAtOrDefault((int)D(v, -1)) ?? "", false, 0), "inlineStr" => (string.Concat(c.One("is")?.Descendants().Where(e => e.Name.LocalName == "t").Select(e => e.Value) ?? []), false, 0),
+                            "str" or "e" or "d" or "b" => (v, false, 0), _ => (v, v.Length > 0, (int)D(c.A("s"))),
+                        };
+                    }
+            }
+            int r1 = Row(m.Groups[4].Value), c1 = Col(m.Groups[3].Value), r2 = m.Groups[6].Success ? Row(m.Groups[6].Value) : r1, c2 = m.Groups[5].Success ? Col(m.Groups[5].Value) : c1;
+            if (r2 < r1 || c2 < c1 || (long)(r2 - r1 + 1) * (c2 - c1 + 1) > 20_001) return null;
+            var list = new List<string>();
+            string? format = null;
+            for (int r = r1; r <= r2; r++)
+                for (int c = c1; c <= c2; c++)
+                {
+                    if (!map.TryGetValue((r, c), out var x)) { list.Add(""); continue; }
+                    if (x.Number) format ??= Style(x.Style).Fmt;
+                    list.Add(text && x.Number ? Number(D(x.V), Style(x.Style).Fmt, d1904) : x.V);
+                }
+            return (list, format ?? "General");
+        }
+
         var pages = new StringBuilder();
         int shown = 0;
         foreach (var sh in wb.One("sheets").K("sheet"))
         {
-            if (sh.A("state") is "hidden" or "veryHidden" || !rels.TryGetValue(sh.A("id"), out var rel) || rel.Type != "worksheet" || Docs.Xml(Docs.Entry(z, rel.Target)) is not { } ws) continue;
+            if (sh.A("state") is "hidden" or "veryHidden" || !rels.TryGetValue(sh.A("id"), out var rel) || rel.Type is not ("worksheet" or "chartsheet") || Docs.Xml(Docs.Entry(z, rel.Target)) is not { } ws) continue;
             var cells = new Dictionary<(int R, int C), (string Html, string Css)>();
             var heights = new Dictionary<int, double>();
             var digits = new Dictionary<int, int>();
@@ -654,7 +702,7 @@ public static class Ooxml
                 merges[(r1, c1)] = (r2 - r1 + 1, c2 - c1 + 1);
                 for (int r = r1; r <= r2; r++) for (int c = c1; c <= c2; c++) if (r != r1 || c != c1) covered.Add((r, c));
             }
-            var pics = SheetPictures(z, rel.Target, ws);
+            var pics = SheetPictures(z, rel.Target, ws, draw ? theme : null, Cells);
             if (maxR == 0 && pics.Length == 0) continue;
             double def = D(ws.One("sheetFormatPr").A("defaultColWidth"), 9.14);
             var widths = new Dictionary<int, double>();
@@ -708,14 +756,33 @@ public static class Ooxml
     static int Col(string a) { int c = 0; foreach (var ch in a.TakeWhile(char.IsAsciiLetter).Take(3)) c = c * 26 + (char.ToUpperInvariant(ch) - 'A' + 1); return c; }
     static int Row(string a) => int.TryParse(string.Concat(a.SkipWhile(char.IsAsciiLetter)), out var r) ? r : 1;
 
-    static string SheetPictures(ZipArchive z, string sheet, XElement ws)
+    static string SheetPictures(ZipArchive z, string sheet, XElement ws, Theme? theme, Func<string, bool, (List<string> V, string Format)?> cells)
     {
+        // how big a chart is: from its anchor, in columns and rows
+        var widths = ws.One("cols").K("col").SelectMany(c => Enumerable.Range((int)Math.Clamp(D(c.A("min"), 1), 1, 16384), (int)Math.Clamp(D(c.A("max"), 1) - D(c.A("min"), 1) + 1, 0, 300)).Select(i => (I: i, W: c.A("hidden") is "1" or "true" ? 0 : D(c.A("width"), 9.14)))).GroupBy(c => c.I).ToDictionary(g => g.Key, g => g.First().W);
+        var heights = ws.One("sheetData").K("row").Where(r => r.A("ht").Length > 0).GroupBy(r => (int)D(r.A("r"))).ToDictionary(g => g.Key, g => D(g.First().A("ht"), 15));
+        double colW = D(ws.One("sheetFormatPr").A("defaultColWidth"), 9.14), rowH = D(ws.One("sheetFormatPr").A("defaultRowHeight"), 15);
+        (double W, double H) Size(XElement e)
+        {
+            var an = e.Ancestors().FirstOrDefault(x => x.Name.LocalName.EndsWith("Anchor", StringComparison.Ordinal));
+            if (an.One("ext") is { } ext) return (D(ext.A("cx")) / 12700, D(ext.A("cy")) / 12700);
+            if (an.One("from") is not { } f || an.One("to") is not { } t) return (480, 288);
+            static double V(XElement x, string n) => D(x.One(n)?.Value);
+            int c0 = (int)V(f, "col"), c1 = Math.Min((int)V(t, "col"), c0 + 300), r0 = (int)V(f, "row"), r1 = Math.Min((int)V(t, "row"), r0 + 1000);
+            return (Enumerable.Range(c0, Math.Max(0, c1 - c0)).Sum(c => widths.GetValueOrDefault(c + 1, colW) * 5.25 + 3) + (V(t, "colOff") - V(f, "colOff")) / 12700,
+                Enumerable.Range(r0, Math.Max(0, r1 - r0)).Sum(r => heights.GetValueOrDefault(r + 1, rowH)) + (V(t, "rowOff") - V(f, "rowOff")) / 12700);
+        }
         if (ws.One("drawing").A("id") is not { Length: > 0 } id || !Rels(z, sheet).TryGetValue(id, out var d)) return "";
         var rels = Rels(z, d.Target);
         var sb = new StringBuilder();
         foreach (var e in Docs.Xml(Docs.Entry(z, d.Target))?.Descendants() ?? [])
             if (e.Name.LocalName == "blip" && rels.TryGetValue(e.A("embed"), out var r) && !r.External && Docs.Inline(r.Target, Docs.Entry(z, r.Target)) is { } u) sb.Append($"<p><img src=\"{u}\" style=\"max-height:170mm\"></p>");
-            else if (e.Name.LocalName == "chart" && rels.TryGetValue(e.A("id"), out var c)) sb.Append(Chart(Docs.Xml(Docs.Entry(z, c.Target))));
+            else if (e.Name.LocalName == "chart" && rels.TryGetValue(e.A("id"), out var c))
+            {
+                var (w, h) = Size(e);
+                double k = Math.Min(1, Math.Min(780 / Math.Max(1, w), 500 / Math.Max(1, h)));
+                sb.Append($"<div style=\"margin:8pt 0\">{Chart(ChartPart(z, c.Target), theme, w * k, h * k, cells)}</div>");
+            }
         return sb.ToString();
     }
 
@@ -850,7 +917,7 @@ public static class Ooxml
 
     // ================= PowerPoint =================
 
-    public static string PowerPoint(string src)
+    public static string PowerPoint(string src, bool draw = false)
     {
         using var z = ZipFile.OpenRead(src);
         var part = MainPart(z, "ppt/presentation.xml");
@@ -872,7 +939,7 @@ public static class Ooxml
             var layout = Load(Of(slide.R, "slideLayout"));
             var master = Load(Of(layout.R, "slideMaster"));
             var theme = new Theme(Load(Of(master.R, "theme")).X, master.X.One("clrMap"));
-            sb.Append(new Slide(z, theme, slide, layout, master, pres, no).Render(W, H));
+            sb.Append(new Slide(z, theme, slide, layout, master, pres, no, draw).Render(W, H));
         }
         if (no == 0) throw new IOException(L.En("This presentation is empty"));
         return Docs.Shell(Path.GetFileNameWithoutExtension(src), sb.ToString(),
@@ -881,7 +948,7 @@ public static class Ooxml
     }
 
     sealed class Slide(ZipArchive z, Theme theme, (XElement? X, Dictionary<string, (string Target, string Type, bool External)> R) slide,
-        (XElement? X, Dictionary<string, (string Target, string Type, bool External)> R) layout, (XElement? X, Dictionary<string, (string Target, string Type, bool External)> R) master, XElement pres, int no)
+        (XElement? X, Dictionary<string, (string Target, string Type, bool External)> R) layout, (XElement? X, Dictionary<string, (string Target, string Type, bool External)> R) master, XElement pres, int no, bool draw)
     {
         public string Render(double w, double h)
         {
@@ -1110,7 +1177,7 @@ public static class Ooxml
 
         void Frame(XElement e, Dictionary<string, (string Target, string Type, bool External)> rels, StringBuilder sb, (double Sx, double Sy, double Dx, double Dy) m)
         {
-            var box = Box(e.One("xfrm"), m, out var w, out _).Split('|')[0];
+            var box = Box(e.One("xfrm"), m, out var w, out var h).Split('|')[0];
             var data = e.One("graphic", "graphicData");
             if (data.One("tbl") is { } t)
             {
@@ -1142,7 +1209,7 @@ public static class Ooxml
                 sb.Append("</table></div>");
                 return;
             }
-            if (data.One("chart").A("id") is { Length: > 0 } cid && rels.TryGetValue(cid, out var cr)) { sb.Append($"<div style=\"{box}overflow:hidden;font-size:10pt\">{Chart(Docs.Xml(Docs.Entry(z, cr.Target)))}</div>"); return; }
+            if (data.One("chart").A("id") is { Length: > 0 } cid && rels.TryGetValue(cid, out var cr)) { sb.Append($"<div style=\"{box}overflow:hidden;font-size:10pt\">{Chart(ChartPart(z, cr.Target), draw ? theme : null, w, h)}</div>"); return; }
             // SmartArt keeps a drawn copy of itself
             string? Drawn()
             {
