@@ -113,7 +113,7 @@ sealed class Markup
             if (Skips(t)) { if (Whole(t)) { if (!InsideLine(t)) line.Clear(); i = t.Match; } else if (!InsideLine(t)) line.Clear(); continue; }
             if (t.Kind is 't' or 'x' || t.Kind == 'v' && t.Name is "br" or "img" or "wbr" or "input") continue;
             if (!InlineTags.Contains(t.Name) || t.Match < 0) { line.Clear(); continue; }
-            if (t.Kind == 'o') { line.Add(i); continue; }
+            if (t.Kind == 'o') { if (line.Count < 60) line.Add(i); else line.Clear(); continue; } // nobody nests that deep to be read
             int k = line.LastIndexOf(t.Match);
             if (k < 0) continue;
             if (k == line.Count - 1) { t.Inline = _tokens[t.Match].Inline = true; line.RemoveAt(k); } else line.RemoveRange(k, line.Count - k);

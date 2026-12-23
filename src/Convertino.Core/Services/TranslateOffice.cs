@@ -13,6 +13,8 @@ public abstract class Translatable : IDisposable
     public List<Segment> Segments { get; } = [];
     /// <summary>What the person should know about the result, translated.</summary>
     public List<string> Notes { get; } = [];
+    /// <summary>Can it be written in this language? Asked before anything is translated.</summary>
+    public virtual void Check(string to) { }
     public abstract void Save(string dst, string to, CancellationToken ct);
     public virtual void Dispose() { }
 

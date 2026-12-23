@@ -229,7 +229,7 @@ has('pdf', s, ru('Annual report'), ru('This paragraph has three lines'), ru('put
 check('  the old words are gone', not re.search('[a-z]{3}', s), s)
 check('  the paragraph went as one text', any('and the translation has' in s for p, q, h in heard if q for s in q.get('q', [])))
 o = tr('paper.pdf', '--as', 'docx'); has('pdf as docx', text(part(o, 'word/document.xml')), ru('Annual report'), ru('Second paragraph stands alone.'))
-o = tr('contract.docx', '--as', 'txt'); has('docx as txt', read(o), ru('The rental agreement'), ru('Cell one'))
+o = tr('contract2.docx', '--as', 'txt'); has('docx as txt', read(o), ru('The rental agreement'), ru('Cell one'))
 pdf('empty.pdf', '1 0 0 RG 60 500 200 60 re S')
 code, said = run('translate', 'empty.pdf', '--to', 'ru', '--engine', 'google'); check('a page without text says so', code != 0 and 'Searchable' in said, said)
 
@@ -258,7 +258,7 @@ def refused(f, *more, says=''):
     t = time.time(); code, said = run('translate', f, '--to', 'ru', '--engine', 'google', *more)
     stem, ext = os.path.splitext(f)
     check(f'{f} is refused, not a crash ({time.time() - t:.1f} s)', code not in (0, 134, 139) and code >= 0 and code < 1 << 16 and 'Unhandled' not in said and says in said and not os.path.exists(f'{stem} (ru){ext}'), f'{code} {said[:600]}')
-with zipfile.ZipFile('contract.docx' if os.path.exists('contract.docx') else 'contract2.docx') as z: good = {n: z.read(n) for n in z.namelist()}
+with zipfile.ZipFile('contract2.docx') as z: good = {n: z.read(n) for n in z.namelist()}
 write('secret.key', 'TOP SECRET')
 zipped('xxe.docx', {**good, 'word/document.xml': f'<!DOCTYPE d [<!ENTITY x SYSTEM "file:///{HERE}/secret.key">]><w:document {W_}><w:body><w:p>{r("Hello &x; there")}</w:p></w:body></w:document>'}); refused('xxe.docx')
 zipped('deep.docx', {**good, 'word/document.xml': f'<w:document {W_}><w:body>' + '<w:sdt><w:sdtContent>' * 60000 + '</w:sdtContent></w:sdt>' * 60000 + '</w:body></w:document>'}); refused('deep.docx')

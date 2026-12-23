@@ -127,6 +127,7 @@ public static class Translate
         using (var doc = await Task.Run(() => Translatable.Open(file, job.Token), job.Token))
         {
             tr = new TextTranslator(engine, c.From, c.To);
+            doc.Check(c.To);
             tr.Settle(doc.Segments);
             if (!doc.Segments.Any(s => TextTranslator.Worth(s.Text))) throw new InvalidDataException(L.En("There are no words to translate in {0}", Path.GetFileName(src)));
             if (!engine.Detects) await LocalTranslator.Require(job, tr.From!, c.To, c.Agreed);
