@@ -36,8 +36,8 @@ public static class EditorHost
         [(s, i) => new EraseEditor(s, i), (s, i) => new PickFacesEditor(s, i), (s, i) => new IdPhotoEditor(s, i, null), (s, i) => new ScanEditor(s, i)];
 
     /// <summary>
-    /// Dev: a photo window as a PNG (CONVERTINO_PHOTO_SNAPSHOT="image|out.png|0 erase, 1 faces, 2 ID photo, 3 scan|theme|width|height|v",
-    /// v = its other state), on a private display (tools/x11-sandbox.sh).
+    /// Dev: a photo window as a PNG (CONVERTINO_PHOTO_SNAPSHOT="image|out.png|0 erase, 1 faces, 2 ID photo, 3 scan|theme|width|height|v|seconds",
+    /// v = its other state, seconds = how long it stays open first, to try it with xdotool), on a private display (tools/x11-sandbox.sh).
     /// </summary>
     public static async Task Snapshot(string spec)
     {
@@ -48,8 +48,8 @@ public static class EditorHost
         await ed.DevPrepareAsync();
         var win = new EditorWindow(ed, Path.GetFileName(a[0]), new Size(double.Parse(a[4]), double.Parse(a[5])));
         win.Show();
-        if (a.Length > 6) { ed.DevVariant(); await Task.Delay(which == 2 ? 40000 : 2000); }
-        await Task.Delay(1500);
+        if (a.Length > 6 && a[6] == "v") { ed.DevVariant(); await Task.Delay(which == 2 ? 40000 : 2000); }
+        await Task.Delay(a.Length > 7 ? int.Parse(a[7]) * 1000 : 1500);
         var bmp = new RenderTargetBitmap(new PixelSize((int)win.Width, (int)win.Height), new Vector(96, 96));
         bmp.Render(win);
         using (var f = File.Create(a[1])) bmp.Save(f, PngBitmapEncoderOptions.Default);
