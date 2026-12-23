@@ -21,7 +21,7 @@ public static class Speech
     public const string Default = "whisper-small";
 
     /// <summary>The languages the window offers; Whisper itself knows about a hundred (any code works on the command line).</summary>
-    public static readonly string[] Languages = ["az", "tr", "ru", "en", "uk", "de", "fr", "es", "it", "pt", "pl", "ka", "kk", "uz", "fa", "ar", "hi", "zh", "ja", "ko"];
+    public static readonly string[] Languages = ["az", "tr", "ru", "en", "uk", "de", "fr", "es", "it", "pt", "pl", "ka", "fa", "ar", "zh", "ja"];
 
     public static readonly string[] Formats = ["txt", "srt", "vtt"];
 
@@ -56,7 +56,10 @@ public static class Speech
     /// <summary>Whisper is fed ten minutes at a time, cut where it's quiet, so a three-hour recording takes no more memory than a short one.</summary>
     const int Chunk = 600 * Rate, Search = 30 * Rate;
 
-    // one at a time: each run already takes half of the processor and up to a gigabyte
+    /// <summary>Three quarters of the processor: the rest keeps the computer usable.</summary>
+    static readonly int Threads = Math.Clamp(Environment.ProcessorCount * 3 / 4, 1, 16);
+
+    // one at a time: each run takes most of the processor and up to a gigabyte
     static readonly SemaphoreSlim Gate = new(1, 1);
 
     public static async Task Run(Job job, string model, IReadOnlyList<string> formats, string? language)
@@ -120,7 +123,7 @@ public static class Speech
                 var part = buf[..cut];
                 lang ??= Detect(factory, part);
                 double from = (double)at / Rate, len = (double)cut / Rate;
-                await using var p = factory.CreateBuilder().WithThreads(Math.Clamp(Environment.ProcessorCount / 2, 1, 8)).WithLanguage(lang ?? "auto")
+                await using var p = factory.CreateBuilder().WithThreads(Threads).WithLanguage(lang ?? "auto")
                     .WithProgressHandler(v => report((from + len * v / 100) / seconds)).Build();
                 await foreach (var s in p.ProcessAsync(part, ct))
                 {
@@ -142,8 +145,8 @@ public static class Speech
     }
 
     /// <summary>
-    /// Whisper often takes Azerbaijani for Turkish, and then writes it down in Turkish. On a computer that itself speaks Azerbaijani
-    /// "Turkish" is far more likely to be that.
+    /// The smaller models often take Azerbaijani for Turkish, and then write it down in Turkish. Of real Turkish they are sure (0.92 and
+    /// up on FLEURS clips), so an unsure "Turkish" is Azerbaijani; and on a computer that itself speaks Azerbaijani any "Turkish" is.
     /// </summary>
     static string? Detect(WhisperFactory factory, float[] samples)
     {
@@ -151,10 +154,10 @@ public static class Speech
         int from = 0;
         while (from + 2 * Rate < samples.Length && !Loud(samples.AsSpan(from, Rate))) from += Rate;
         var probe = samples[from..Math.Min(samples.Length, from + 30 * Rate)];
-        using var p = factory.CreateBuilder().WithLanguageDetection().Build();
+        using var p = factory.CreateBuilder().WithThreads(Threads).WithLanguageDetection().Build();
         var (lang, sure) = p.DetectLanguageWithProbability(probe);
         Log.Info($"speech: language {lang} ({sure:0.00})");
-        return lang == "tr" && (L.Code == "az" || CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "az") ? "az" : lang;
+        return lang == "tr" && (sure < 0.85 || L.Code == "az" || CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "az") ? "az" : lang;
     }
 
     static bool Loud(ReadOnlySpan<float> x)

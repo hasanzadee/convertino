@@ -134,6 +134,9 @@ public sealed class EditorShell : Window
         };
     }
 
+    /// <summary>As if the accent button was pressed.</summary>
+    public void Confirm() => _ = DoSave();
+
     public void SetSubtitle(string s) => _subtitle.Text = s;
 
     void ApplyBackdrop()

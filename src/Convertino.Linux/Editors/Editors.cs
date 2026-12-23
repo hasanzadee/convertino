@@ -25,7 +25,7 @@ public static class EditorHost
         "adjust" => j => Open(j, (s, i) => new AdjustEditor(s, i)),
         "annotate" => j => Open(j, (s, i) => new AnnotateEditor(s, i)),
         "addbg" => j => Open(j, (s, i) => new BackgroundEditor(s, i)),
-        _ => null,
+        _ => MediaWindows.ById(id),
     };
 
     public static async Task<List<string>> DevSaveAll(string src)

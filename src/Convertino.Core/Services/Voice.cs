@@ -9,9 +9,6 @@ namespace Convertino.Services;
 /// </summary>
 public static class Voice
 {
-    /// <summary>Rumble below the voice goes, then a spectral denoiser that keeps following the noise floor.</summary>
-    const string Filters = "highpass=f=75,afftdn=nr=24:nf=-45:tn=1:gs=8";
-
     public static async Task Denoise(Job job)
     {
         int n = job.Inputs.Count;
@@ -20,15 +17,64 @@ public static class Voice
             int k = i;
             var src = job.Inputs[i];
             NeedsSound(src);
+            var filters = await Task.Run(() => Filters(src, job.Token), job.Token);
             var (dst, back) = Pcm.Back(src, "(denoised)");
             try
             {
                 // the same arguments as for the model's sound, except that input 0 is the original's own track, filtered
-                await Media.Run(["-vn", "-i", src, .. back[..^1], "-af", Filters, back[^1]], Media.Duration(src), p => job.Report(k, n, p), job.Token);
+                await Media.Run(["-vn", "-i", src, .. back[..^1], "-af", filters, back[^1]], Media.Duration(src), p => job.Report(k, n, p), job.Token);
             }
             catch { Media.TryDelete(dst); throw; }
             job.Outputs.Add(dst);
         }
+    }
+
+    /// <summary>
+    /// Rumble below the voice goes, then ffmpeg's spectral denoiser. That one is only as good as what it is told about the noise,
+    /// so the noise is measured first: its loudness and its colour, from the quietest tenth of the recording.
+    /// </summary>
+    static string Filters(string src, CancellationToken ct)
+    {
+        const int Rate = 48000, Size = 2048, Bands = 15, Longest = Rate / Size * 1200; // 20 minutes tell enough
+        // the filter's own 15 bands
+        var centre = new double[Bands];
+        centre[0] = 80;
+        for (int i = 1; i < Bands; i++) centre[i] = Math.Round(1.5 * centre[i - 1] + 5);
+
+        var seen = new List<(double Power, double[] Bands)>();
+        var fft = new Fft(Size);
+        float[] x = new float[Size], re = new float[Size], im = new float[Size], or = new float[Size], oi = new float[Size];
+        using (var reader = new Pcm.Reader(src, Rate, 1, ct))
+            while (seen.Count < Longest && reader.Read(x) == Size)
+            {
+                double power = 0;
+                for (int i = 0; i < Size; i++)
+                {
+                    power += x[i] * x[i];
+                    re[i] = x[i] * (0.5f - 0.5f * MathF.Cos(2 * MathF.PI * i / Size));
+                }
+                power /= Size;
+                if (power < 1e-9) continue; // digital silence says nothing
+                fft.Forward(re, im, or, oi);
+                var b = new double[Bands];
+                for (int i = 0; i < Bands; i++)
+                {
+                    int lo = Math.Max(1, (int)(centre[i] / 1.25 * Size / Rate)), hi = Math.Clamp((int)(centre[i] * 1.25 * Size / Rate), lo, Size / 2 - 1);
+                    for (int k = lo; k <= hi; k++) b[i] += (or[k] * or[k] + oi[k] * oi[k]) / (0.375 * Size) / (hi - lo + 1);
+                }
+                seen.Add((power, b));
+            }
+        // the denoiser hands everything over 25 ms late: enough to see on lips
+        const string Rumble = "highpass=f=75", InStep = ",apad=pad_dur=0.025,atrim=start=0.025,asetpts=PTS-STARTPTS";
+        if (seen.Count < 8) return Rumble + ",afftdn=nr=12" + InStep;
+        double all = seen.Average(s => s.Power);
+        var quiet = seen.OrderBy(s => s.Power).Take(Math.Max(4, seen.Count / 10)).ToList();
+        var db = Enumerable.Range(0, Bands).Select(i => 10 * Math.Log10(quiet.Average(q => q.Bands[i]) + 1e-14)).ToArray();
+        double floor = db.Order().ElementAt(Bands / 2);
+        // no pauses at all: that is music or a steady tone, not noise between words, so tread lightly
+        double lift = quiet.Average(q => q.Power) > all / 2 ? -12 : 2;
+        string N(double d) => d.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+        return $"{Rumble},afftdn=nr=20:nf={N(Math.Clamp(floor + lift, -80, -20))}:nt=custom:bn={string.Join(' ', db.Select(d => N(Math.Clamp(d - floor, -24, 24))))}" + InStep;
     }
 
     internal static void NeedsSound(string src)

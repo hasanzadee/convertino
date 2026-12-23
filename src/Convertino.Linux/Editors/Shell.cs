@@ -24,6 +24,7 @@ public abstract class Editor
     public abstract string Title { get; }
     public abstract Control Preview { get; }
     public abstract Control Controls { get; }
+    public virtual string SaveLabel => L.T("Save");
     public virtual void Reset() { }
     public abstract Task<string?> Save();
     public virtual void OnKey(KeyEventArgs e) { }
@@ -66,7 +67,7 @@ public sealed class EditorWindow : Window
         cancel.Click += (_, _) => Close();
         _save = new Button
         {
-            Content = L.T("Save"), MinWidth = 110, FontWeight = FontWeight.SemiBold,
+            Content = editor.SaveLabel, MinWidth = 110, FontWeight = FontWeight.SemiBold,
             Background = t.AccentGradient(), Foreground = B(t.AccentText), HorizontalContentAlignment = HorizontalAlignment.Center,
         };
         _save.Click += async (_, _) => await DoSave();
@@ -97,6 +98,9 @@ public sealed class EditorWindow : Window
         };
     }
 
+    /// <summary>As if the accent button was pressed.</summary>
+    public void Confirm() => _ = DoSave();
+
     async Task DoSave()
     {
         if (_saving) return;
@@ -113,7 +117,7 @@ public sealed class EditorWindow : Window
             Log.Error("editor save", ex);
             Title = L.T("Couldn't save: {0}", L.Saved(ex.Message));
         }
-        _save.Content = L.T("Save");
+        _save.Content = _editor.SaveLabel;
         _save.IsEnabled = true;
         _saving = false;
     }
