@@ -78,7 +78,7 @@ abstract class ChoiceEditor : Editor
     /// <summary>The files in another order, if the window changed it.</summary>
     public virtual IReadOnlyList<string>? Files => null;
     protected readonly CancellationTokenSource Stop = new();
-    public void Closed() => Stop.Cancel();
+    public override void Closed() => Stop.Cancel();
     internal virtual Task Ready() => Task.CompletedTask;
 
     protected abstract PetalAction Choose();
