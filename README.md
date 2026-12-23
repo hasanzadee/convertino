@@ -169,6 +169,8 @@ brew install ghostscript             # PDF compression
 brew install --cask libreoffice      # Excel / PowerPoint petals (Word works without it, via macOS's own text system)
 ```
 
+On an Intel Mac Homebrew no longer has ready-made ffmpeg builds and compiles it for an hour or more; [MacPorts](https://www.macports.org) (`sudo port install ffmpeg`) is found too.
+
 PDF rendering and OCR use what's built into macOS (CoreGraphics, the Vision framework), so they need nothing extra.
 
 **Permissions.** Convertino watches the mouse buttons and the trigger key by polling their state (no keyboard tap). That works without any permission (seen on a MacBook M4 with macOS 27 and in CI), and no Accessibility or Screen Recording access is needed either: the frosted glass is the system's own blur. Only *Capture an area* asks for Screen Recording, the first time you use it. If the flower doesn't open on your Mac, macOS may be holding back the Shift key: click the first-start card (or *Input Monitoring…* in the menu you get by right-clicking the menu-bar icon), switch Convertino on in *System Settings → Privacy & Security → Input Monitoring*, then quit and reopen Convertino.
