@@ -274,7 +274,6 @@ public static class Catalog
                 bool sheets = files.All(Sheets.IsSheet), viaOffice = hasOffice(Kind.Excel);
                 if (viaOffice) conv.Add(Fmt("pdf", "print", j => office!.Convert(j, "pdf"))); else Print("print");
                 if (single && ext is "csv" or "tsv" && Pim.LooksLikeContacts(files[0])) conv.Add(Fmt("vcf", "contacts", Pim.CsvToVcf));
-                if (!viaOffice && prints) formats.Add(Fmt("png", "pages", j => HtmlPdf.ToImages(j, "png")));
                 if (!sheets && !viaOffice) { As(("html", "table"), ("txt", "plain"), ("md", "table")); tools.AddRange([ZipA, PathA, HashA]); break; }
                 if (ext != "xlsx") conv.Add(Fmt("xlsx", "Excel", j => sheets ? Data.Convert(j, "xlsx") : office!.Convert(j, "xlsx")));
                 if (ext != "csv") conv.Add(Fmt("csv", "UTF-8", j => sheets ? Data.Convert(j, "csv") : office!.Convert(j, "csv")));
@@ -282,6 +281,7 @@ public static class Catalog
                 conv.Add(Fmt("html", sheets ? "table" : "web", j => sheets ? Data.Convert(j, "html") : office!.Convert(j, "html")));
                 if (sheets) conv.Add(Fmt("json", "data", j => Data.Convert(j, "json")));
                 if (sheets) conv.Add(Fmt("md", "table", j => Data.Convert(j, "md")));
+                if (!viaOffice && prints) conv.Add(Fmt("png", "pages", j => HtmlPdf.ToImages(j, "png")));
                 tools.AddRange([ZipA, PathA, HashA]);
                 break;
             }

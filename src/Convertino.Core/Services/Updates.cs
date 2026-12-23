@@ -162,6 +162,9 @@ public static class Updates
     {
         _ = Task.Run(async () =>
         {
+            // what the last update left behind; a moment later, its installer may still be finishing
+            await Task.Delay(TimeSpan.FromMinutes(1));
+            try { if (Directory.Exists(Path.Combine(Paths.Temp, "update"))) Directory.Delete(Path.Combine(Paths.Temp, "update"), true); } catch { }
             while (true)
             {
                 try

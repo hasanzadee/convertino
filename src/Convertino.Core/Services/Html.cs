@@ -155,7 +155,7 @@ public sealed class Html
             // Word's lists arrive as paragraphs with their number or bullet in front
             case "span" when n["class"] == "num":
             {
-                var mark = n.ToText().Trim();
+                var mark = string.Concat(n.Kids.Select(k => k.Text)).Trim();
                 sb.Append(char.IsAsciiLetterOrDigit(mark.FirstOrDefault()) || mark.StartsWith('(') ? mark + " " : "- ");
                 return;
             }

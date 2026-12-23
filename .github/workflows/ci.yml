@@ -28,6 +28,9 @@ jobs:
           $p = Start-Process dist/win-x64/Convertino.exe -ArgumentList 'recipe','run','Web-ready','smoke.png' -Wait -PassThru
           if (-not (Test-Path 'smoke (Web-ready).webp')) { throw "recipe run failed ($($p.ExitCode))" }
           if (Get-ChildItem (Join-Path $env:TEMP 'convertino') -Filter 'recipe-*' -ErrorAction SilentlyContinue) { throw "a recipe work folder was left behind" }
+      - name: Documents, books, mail, CAD, fonts, 3D
+        shell: bash
+        run: bash tools/formats-smoke.sh dist/win-x64/Convertino.exe
       - name: Browser drop self-test
         shell: pwsh
         run: |
@@ -95,6 +98,8 @@ jobs:
         run: bash tools/files-smoke.sh dist/linux-x64/convertino
       - name: Recipes and custom commands
         run: bash tools/recipes-smoke.sh dist/linux-x64/convertino
+      - name: Documents, books, mail, CAD, fonts, 3D
+        run: bash tools/formats-smoke.sh dist/linux-x64/convertino
       - name: Browser drops (self-test, fetch)
         run: |
           ./dist/linux-x64/convertino --browser-drop-selftest webtest
@@ -139,6 +144,8 @@ jobs:
         env:
           CUTOUT: ${{ matrix.arch == 'arm64' && '1' || '' }}
         run: tools/mac-smoke.sh dist/Convertino.app ${{ matrix.arch == 'arm64' && '--gui' || '' }}
+      - name: Documents, books, mail, CAD, fonts, 3D
+        run: bash tools/formats-smoke.sh dist/Convertino.app/Contents/MacOS/convertino
       - name: Zip the app
         if: always()
         run: ditto -c -k --keepParent dist/Convertino.app convertino-macos-${{ matrix.arch }}-ci.zip

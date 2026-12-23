@@ -25,7 +25,7 @@ WizardStyle=modern
 CloseApplications=no
 
 [InstallDelete]
-Type: filesandordirs; Name: "{app}\*"
+Type: files; Name: "{app}\*.dll"
 
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion

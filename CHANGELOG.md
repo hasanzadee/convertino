@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.5.0 — 2026-12-23
+
+Twice as many formats, and documents that convert with nothing else installed.
+
+- **HTML → PDF**, and several pages → **One PDF** with bookmarks, in natural order (`page2` before `page10`). Also → PNG, DOCX, Markdown, TXT and EPUB. **One PDF** works for any mix of documents that can print.
+- **DOCX, XLSX, PPTX, ODT, ODS, ODP and RTF → PDF without Microsoft Office or LibreOffice**, on Windows, Linux and macOS, through the Chromium browser you already have (hidden, offline, with a throwaway profile). If you do have an office suite, it still does the job. Charts come out as tables of their numbers.
+- **Books**: EPUB, FB2, MOBI / AZW → PDF, DOCX, EPUB, TXT, Markdown; documents → EPUB. **Comics**: CBZ / CBR / CB7 → PDF, pictures → CBZ. Copy-protected books can't be read.
+- **Mail**: EML, MSG (Outlook) and MBOX → PDF, HTML, TXT, and **Attachments** saves the attached files. Scripts and remote pictures in a message never load.
+- **AutoCAD**: DWG ⇄ DXF, and either → PDF, SVG, PNG.
+- **Fonts**: TTF / OTF ⇄ WOFF2 ⇄ WOFF, TTC → its fonts, a PDF specimen.
+- **3D models**: STL, OBJ, PLY, OFF, 3MF, GLB between each other, glTF in, a shaded PNG out.
+- **Maps, contacts, calendars**: GPX ⇄ KML ⇄ GeoJSON ⇄ CSV and the track drawn; vCard and iCalendar ⇄ CSV.
+- **Also**: Jupyter notebooks → PDF / Markdown / Python, highlighted source code → PDF, INI / ENV / PLIST → JSON / YAML / TOML / XML, JPEG 2000, PSD, DDS, TGA, EXR and PPM output, camera RAW of every big maker, more video, audio and archive types (JAR, APK…).
+- **Updates install themselves**: the "new version" card has an **Update** button (it asks first; the download is checked against its SHA-256). On the command line, `convertino update`. 1.4 and older still need this one installed by hand.
+- **Windows**: a normal `Convertino-Setup.exe`, per user and without admin rights, next to the ZIP.
+- YamlDotNet 18.1.2 (security fix).
+
 ## 1.4.2 — 2026-10-22
 
 - macOS: Word documents convert with nothing installed. Without LibreOffice, DOCX · DOC · RTF · ODT → **PDF**, DOCX, TXT, RTF, ODT, HTML and PNG pages (and TXT / Markdown → PDF, DOCX) go through macOS's own text system: `textutil`, and AppKit's print engine for PDF (paginated like TextEdit prints). Plain layouts come out well; LibreOffice is still used, and looks better for complex layouts, whenever it's installed.

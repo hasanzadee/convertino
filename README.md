@@ -37,7 +37,14 @@ Converting a file usually means opening an app, finding *Export…*, picking a f
 | ✿ **Rings** | **Convert** (formats), **Tools** (editors & actions) and, for images, **More tools** (one tap: Half, Full HD, B&W) and **More formats** (TIFF, ICO, BMP, JPEG XL, QOI…). Tap the key again, press <kbd>Tab</kbd> or turn the mouse wheel mid-drag to flip between them. |
 | 🖼 **Images** | PNG · JPG · WEBP · AVIF · GIF · PDF · TIFF · ICO · BMP · JPEG XL · QOI, from anything ImageMagick reads (HEIC, PSD, RAW, SVG…); **Half**, **Full HD** (fit in 1920 × 1080) and **B&W** in one tap |
 | 🌐 **From the browser** | Drag a picture, a file or a link straight out of Chrome, Edge, Firefox or Safari and tap <kbd>Shift</kbd>: **Save** it, convert it, edit it — or for a link **Download**, **QR** and **Shortcut**. Results land in Downloads, marked as coming from the internet |
-| 📄 **Documents** | PDF ⇄ DOCX, DOCX/XLSX/PPTX → PDF, slides → PNG, Markdown → HTML/PDF/DOCX (Microsoft Office or LibreOffice; on a Mac, Word documents need neither) |
+| 📄 **Documents** | DOCX · XLSX · PPTX · ODT · ODS · ODP · RTF → PDF **without an office suite** (with Microsoft Office or LibreOffice installed, those do it), PDF ⇄ DOCX, slides → PNG, Markdown → PDF/DOCX/EPUB |
+| 🌍 **Web pages** | HTML / MHTML → PDF, PNG, DOCX, Markdown, EPUB; drop several and **One PDF** joins them, with bookmarks |
+| 📚 **Books & comics** | EPUB · FB2 · MOBI/AZW → PDF, DOCX, EPUB, TXT, Markdown; CBZ → PDF, pictures → CBZ |
+| ✉️ **Mail** | EML · MSG · MBOX → PDF, HTML, TXT, and **Attachments** saves what's attached. Scripts and remote pictures (trackers) in a message never load |
+| 📐 **AutoCAD** | DWG ⇄ DXF, → PDF, SVG, PNG (no AutoCAD needed) |
+| 🧊 **3D models** | STL · OBJ · PLY · OFF · 3MF · GLB between each other, or a shaded PNG; glTF is read too |
+| 🅰️ **Fonts** | TTF / OTF ⇄ WOFF2 ⇄ WOFF, TTC → its fonts, a PDF specimen |
+| 🗺 **Maps & contacts** | GPX ⇄ KML/KMZ ⇄ GeoJSON ⇄ CSV, or the track drawn; vCard and iCalendar ⇄ CSV |
 | 🧾 **Data** | JSON ⇄ YAML ⇄ TOML ⇄ XML, JSON / CSV ⇄ XLSX (every sheet), CSV / XLSX → Markdown and HTML tables, JSON Lines, Pretty / Minify for JSON, XML and CSS; no office suite needed ([rules](docs/data-formats.md)) |
 | 🎞 **Video & audio** | MP4 · WEBM · GIF · MOV · MKV · MP3 · WAV · FLAC · OGG · OPUS · M4A, plus compress, 720p, mute, grab frame, loudness, trim silence |
 | 💬 **Subtitles** | SRT ⇄ VTT ⇄ ASS/SSA (and LRC) with exact timings and italics, a video's subtitle track → SRT |
@@ -75,7 +82,11 @@ Converting a file usually means opening an app, finding *Export…*, picking a f
 
 ### Windows 10 / 11
 
-1. Download **`convertino-win-x64.zip`** from the [latest release](https://github.com/hasanzadee/convertino/releases/latest) and unzip it.
+Download **`Convertino-Setup.exe`** from the [latest release](https://github.com/hasanzadee/convertino/releases/latest) and run it. It isn't code-signed, so SmartScreen may ask first (*More info → Run anyway*).
+
+Or without a setup program:
+
+1. Download **`convertino-win-x64.zip`** from the same page and unzip it.
 2. Run `install.ps1` (right-click → *Run with PowerShell*, or):
 
    ```powershell
@@ -216,7 +227,7 @@ No file to drag? Two global shortcuts open the same flower anyway (on Linux, <kb
 | **Several images** | same, as a batch; PDF merges them | Compress · Clean · Cut out · Text · Zip |
 | **Images + PDFs** | Merge into one PDF · Zip · Path | |
 | **PDF** | DOCX · JPG · TXT · PNG | Text (OCR) · Split · Rotate · Clean · Merge · Zip |
-| **Word / RTF / ODT** | PDF · DOCX · TXT · PNG pages · RTF · ODT · HTML | Zip · Path · SHA-256 |
+| **Word / RTF / ODT** | PDF · DOCX · TXT · PNG pages · HTML · MD · EPUB *(RTF · ODT with an office suite)* | Zip · Path · SHA-256 |
 | **Excel / CSV / ODS** | PDF · XLSX · CSV · ODS · HTML · JSON · MD *(CSV ⇄ XLSX, JSON and the HTML / Markdown tables without an office suite)* | Zip · Path · SHA-256 |
 | **JSON / YAML / TOML / XML** | JSON · YAML · TOML · XML · CSV · XLSX *(+ JSONL for JSON)* | Pretty · Minify *(JSON, XML)* · Copy · Zip · Path · SHA-256 · Base64 |
 | **CSS** | Pretty · Minify · Copy | Zip · Path · SHA-256 · Base64 |
@@ -238,7 +249,26 @@ No file to drag? Two global shortcuts open the same flower anyway (on Linux, <kb
 
 Images (one or several) also get **More tools**: Half · Full HD · B&W, and **More formats**: HEIC *(where the codec allows)* · TIFF · ICO · BMP · JXL · QOI. Half, Full HD and B&W keep the source's format and write beside it: `photo (2016x1512).jpg`, `photo (1920x1080).jpg`, `photo (grayscale).jpg`. Full HD only ever shrinks (portrait images fit in 1080 × 1920), and animated GIF / WebP stay animated. No ring shows more than 10 petals; a longer list carries on in a second ring of the same name.
 
-Petals only appear when the engine behind them is available (e.g. office formats need Microsoft Office or LibreOffice).
+Newer kinds:
+
+| Files | Becomes |
+|---|---|
+| **HTML / MHTML** | PDF · PNG · DOCX · TXT · MD · EPUB; several → **One PDF** (also for any mix of documents that can print) |
+| **EPUB · FB2 · MOBI · AZW** | PDF · DOCX · EPUB · TXT · MD · HTML *(copy-protected books can't be read)* |
+| **CBZ · CBR · CB7** | PDF · CBZ; pictures → CBZ |
+| **EML · MSG · MBOX** | PDF · HTML · TXT · Attachments |
+| **DWG · DXF** | PDF · DXF / DWG · SVG · PNG *(the model space; DWG is written as AutoCAD 2010 or newer)* |
+| **STL · OBJ · PLY · OFF · 3MF · GLB · GLTF** | each other · PNG *(shape only: no colours or textures)* |
+| **TTF · OTF · TTC · WOFF · WOFF2** | TTF / OTF · WOFF2 · WOFF · PDF specimen |
+| **GPX · KML · KMZ · GeoJSON** | each other · CSV · SVG · PDF |
+| **VCF · ICS** | CSV · PDF; a CSV of contacts → VCF |
+| **Jupyter notebook** | PDF · HTML · MD · PY |
+| **Source code** | PDF · HTML, highlighted |
+| **SVG** | PDF and the picture formats, still sharp in the PDF |
+| **INI · ENV · PLIST** | JSON · YAML · TOML · XML |
+| **Pictures, also to** | JPEG 2000 · PSD · DDS · TGA · EXR · PPM, from camera RAW of every big maker |
+
+Petals only appear when the engine behind them is available. Without Microsoft Office or LibreOffice, Convertino lays documents out itself and prints them with the Chromium browser you already have (Chrome, Edge, Brave…; hidden, offline and with a throwaway profile). That keeps text, styles, tables, pictures and slides; charts become tables of their numbers, and PDF → DOCX carries the text only.
 Plain-text files of any kind (TXT, Markdown, CSV/TSV, JSON, YAML, XML, INI, HTML, scripts, subtitles…) also get **UTF-8** and **LF** or **CRLF** (whichever the file doesn't use) at the front of their tools; files with NUL bytes are treated as binary and never get them.
 
 ## Recipes and your own commands
@@ -307,6 +337,9 @@ convertino menu photo.png notes.md                # open the flower for them (us
 convertino menu --clipboard                       # the flower for the clipboard (bind it to a key on Wayland); --capture: an area
 convertino clip                                   # save the clipboard: a picture → PNG, text → .txt, copied files listed
 convertino clip --to jpg --out ~/Desktop          # also webp, pdf…; text: md, json, csv, qr; copied files: --to <format> converts them
+convertino convert page.html --to pdf             # web pages, books, mail, DWG, fonts, 3D…
+convertino run mergepdf *.html                    # one PDF, in page1, page2, page10 order
+convertino update                                 # install the latest release (--check: only look)
 convertino model install | status | remove        # the AI cut-out model
 convertino watch ~/Inbox --to pdf                 # convert every new file there, until Ctrl+C
 convertino watch add ~/Inbox --to webp            # same, run by the desktop app (also: watch list | remove)
@@ -325,6 +358,8 @@ On Windows the executable is `Convertino.exe` (in `%LOCALAPPDATA%\Programs\Conve
 | PDF render | Windows.Data.Pdf | poppler `pdftoppm` (or Ghostscript) | CoreGraphics (poppler / Ghostscript fallback) |
 | PDF text / merge / split | PdfPig · PDFsharp | PdfPig · PDFsharp | PdfPig · PDFsharp |
 | Office documents | Microsoft Office (COM), else LibreOffice | LibreOffice (headless) | LibreOffice (headless); Word, RTF, ODT, TXT, Markdown without it: `textutil` + AppKit printing |
+| Documents without one, HTML, books, mail | built in, printed by Chrome / Edge / Brave… | same (Chromium) | same; else `textutil` + AppKit |
+| Mail · AutoCAD · RTF | MimeKit · OpenMcdf · ACadSharp · RtfPipe | same | same |
 | Data (JSON, YAML, TOML, XML, CSV, XLSX) | System.Text.Json · YamlDotNet · Tomlyn · LINQ to XML · MiniExcel | same | same |
 | OCR | Windows OCR (installed language packs), else Tesseract | Tesseract | Vision framework, else Tesseract |
 | QR codes | ZXing.Net (read) · QRCoder (make) | ZXing.Net · QRCoder | ZXing.Net · QRCoder |
@@ -370,7 +405,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for developer flags (render the flower to
 
 ## FAQ
 
-**Does it upload anything?** No. Nothing leaves your machine, except a one-time download of the cut-out model if you ask for it and, if you say yes when Convertino asks, a daily check of the latest release on GitHub. That check is one anonymous request, with no ID or usage data, and it only shows a card when a new version is out. Turn it off any time with *Tell me about new versions* in the tray panel or menu, or check by hand with *Check for updates…*.
+**Does it upload anything?** No. Nothing leaves your machine, except a one-time download of the cut-out model if you ask for it and, if you say yes when Convertino asks, a daily check of the latest release on GitHub. That check is one anonymous request, with no ID or usage data, and it only shows a card when a new version is out. Press **Update** on that card and Convertino downloads the release from GitHub, checks it against the SHA-256 GitHub lists for it, and installs it; nothing is downloaded before you do. Your own HTML page printed to PDF may load what it links to, as in a browser; books, mail and documents may not. Turn it off any time with *Tell me about new versions* in the tray panel or menu, or check by hand with *Check for updates…*.
 
 **Shift-drag already means "move" in Explorer — does Convertino break that?** No. The flower only takes the drop if you release over a petal. Drag away from the flower and it fades after half a second, so a normal Shift-move carries on.
 
