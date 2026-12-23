@@ -105,6 +105,8 @@ jobs:
         run: bash tools/recipes-smoke.sh dist/linux-x64/convertino
       - name: Documents, books, mail, CAD, fonts, 3D
         run: bash tools/formats-smoke.sh dist/linux-x64/convertino
+      - name: ffmpeg
+        run: command -v ffmpeg || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg > /dev/null; }
       - name: PDF, photo, sound and handling
         run: for t in docs photo media handy hostile; do echo "== $t"; bash tools/$t-smoke.sh dist/linux-x64/convertino > $t.log 2>&1 || { tail -40 $t.log; echo "::error::$t $(grep -iE 'fail|error' $t.log | tail -3 | tr '\n' ' ')"; exit 1; }; tail -1 $t.log; done
       - name: Browser drops (self-test, fetch)
