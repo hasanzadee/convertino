@@ -83,7 +83,9 @@ public static class HtmlPdf
                 "--user-data-dir=" + Path.Combine(work, "profile"), "--virtual-time-budget=10000", "--print-to-pdf=" + made }) psi.ArgumentList.Add(a);
             // an address nothing listens on: every request fails at once
             if (offline) { psi.ArgumentList.Add("--proxy-server=127.0.0.1:9"); psi.ArgumentList.Add("--proxy-bypass-list=<-loopback>"); }
-            psi.ArgumentList.Add(new Uri(Path.GetFullPath(html)).AbsoluteUri);
+            // a page of the user's own comes from a small loopback server: see PageServer for why not from the disk
+            using var server = offline ? null : new PageServer(html);
+            psi.ArgumentList.Add(server?.Url ?? new Uri(Path.GetFullPath(html)).AbsoluteUri);
             using var p = Process.Start(psi)!;
             var err = p.StandardError.ReadToEndAsync(ct);
             _ = p.StandardOutput.ReadToEndAsync(ct);
@@ -180,8 +182,8 @@ public static class HtmlPdf
 
     static async Task One(string src, string pdf, CancellationToken ct)
     {
-        // the user's own page: printed from where it is, so its pictures and styles load as they do when it's opened
-        if (Docs.IsPage(src)) { await Print(src, pdf, offline: false, ct); return; }
+        // the user's own page: with the pictures and styles around it, as when it's opened (an MHTML file carries its own)
+        if (Docs.IsPage(src)) { await Print(src, pdf, offline: Kinds.Ext(src) is "mht" or "mhtml", ct); return; }
         var work = Work();
         try
         {

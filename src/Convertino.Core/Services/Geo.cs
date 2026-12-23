@@ -12,7 +12,7 @@ public static class Geo
 {
     public enum Shape { Point, Line, Area }
     public readonly record struct P(double Lon, double Lat, double? Ele = null, string? Time = null);
-    public sealed record Feature(string Name, string Note, Shape Kind, List<P> Points);
+    public sealed record Feature(string Name, string Note, Shape Kind, List<P> Points, List<List<P>>? Holes = null);
 
     static string F(double v) => v.ToString("0.#######", CultureInfo.InvariantCulture);
     static double? N(string? s) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v : null;
@@ -63,7 +63,7 @@ public static class Geo
                         {
                             case "Point": res.Add(new(name, note, Shape.Point, Co(g.One("coordinates")))); break;
                             case "LineString": res.Add(new(name, note, Shape.Line, Co(g.One("coordinates")))); break;
-                            case "Polygon": res.Add(new(name, note, Shape.Area, Co(g.One("outerBoundaryIs", "LinearRing", "coordinates")))); break;
+                            case "Polygon": res.Add(new(name, note, Shape.Area, Co(g.One("outerBoundaryIs", "LinearRing", "coordinates")), [.. g.K("innerBoundaryIs").SelectMany(b => b.K("LinearRing")).Select(r => Co(r.One("coordinates"))).Where(r => r.Count > 2)])); break;
                             case "Track":
                             {
                                 var when = g.K("when").Select(w => w.Value).ToList();
@@ -78,6 +78,7 @@ public static class Geo
             {
                 static P Pt(JsonNode? a) => new(a![0]!.GetValue<double>(), a[1]!.GetValue<double>(), a.AsArray().Count > 2 ? a[2]?.GetValue<double>() : null);
                 static List<P> Pts(JsonNode? a) => [.. a!.AsArray().Select(Pt)];
+                static List<List<P>> Inner(JsonNode? a) => [.. a!.AsArray().Skip(1).Select(Pts).Where(r => r.Count > 2)];
                 void Geom(JsonNode? g, string name, string note)
                 {
                     var c = g?["coordinates"];
@@ -87,8 +88,8 @@ public static class Geo
                         case "MultiPoint": foreach (var p in c!.AsArray()) res.Add(new(name, note, Shape.Point, [Pt(p)])); break;
                         case "LineString": res.Add(new(name, note, Shape.Line, Pts(c))); break;
                         case "MultiLineString": foreach (var l in c!.AsArray()) res.Add(new(name, note, Shape.Line, Pts(l))); break;
-                        case "Polygon": res.Add(new(name, note, Shape.Area, Pts(c![0]))); break;
-                        case "MultiPolygon": foreach (var p in c!.AsArray()) res.Add(new(name, note, Shape.Area, Pts(p![0]))); break;
+                        case "Polygon": res.Add(new(name, note, Shape.Area, Pts(c![0]), Inner(c))); break;
+                        case "MultiPolygon": foreach (var p in c!.AsArray()) res.Add(new(name, note, Shape.Area, Pts(p![0]), Inner(p))); break;
                         case "GeometryCollection": foreach (var k in g["geometries"]!.AsArray()) Geom(k, name, note); break;
                     }
                 }
@@ -129,7 +130,7 @@ public static class Geo
             {
                 Shape.Point => new XElement(k + "Point", new XElement(k + "coordinates", Co(f.Points))),
                 Shape.Line => new XElement(k + "LineString", new XElement(k + "tessellate", 1), new XElement(k + "coordinates", Co(f.Points))),
-                _ => new XElement(k + "Polygon", new XElement(k + "outerBoundaryIs", new XElement(k + "LinearRing", new XElement(k + "coordinates", Co(f.Points))))),
+                _ => new XElement(k + "Polygon", new XElement(k + "outerBoundaryIs", new XElement(k + "LinearRing", new XElement(k + "coordinates", Co(f.Points)))), f.Holes?.Select(r => new XElement(k + "innerBoundaryIs", new XElement(k + "LinearRing", new XElement(k + "coordinates", Co(r)))))),
             }))));
     }
 
@@ -137,6 +138,7 @@ public static class Geo
     {
         JsonNode Pt(P p) => p.Ele is { } e ? new JsonArray(p.Lon, p.Lat, e) : new JsonArray(p.Lon, p.Lat);
         JsonArray Pts(List<P> p) => new([.. p.Select(q => (JsonNode?)Pt(q))]);
+        static List<P> Closed(List<P> r) => r[0] == r[^1] ? r : [.. r, r[0]];
         var root = new JsonObject
         {
             ["type"] = "FeatureCollection",
@@ -148,7 +150,7 @@ public static class Geo
                 {
                     Shape.Point => new JsonObject { ["type"] = "Point", ["coordinates"] = Pt(f.Points[0]) },
                     Shape.Line => new JsonObject { ["type"] = "LineString", ["coordinates"] = Pts(f.Points) },
-                    _ => new JsonObject { ["type"] = "Polygon", ["coordinates"] = new JsonArray(Pts(f.Points[0] == f.Points[^1] ? f.Points : [.. f.Points, f.Points[0]])) },
+                    _ => new JsonObject { ["type"] = "Polygon", ["coordinates"] = new JsonArray([Pts(Closed(f.Points)), .. (f.Holes ?? []).Select(r => (JsonNode?)Pts(Closed(r)))]) },
                 },
             })]),
         };
@@ -186,7 +188,7 @@ public static class Geo
                 sb.Append($"<circle cx=\"{S(x)}\" cy=\"{S(y)}\" r=\"5\" fill=\"#d1242f\" stroke=\"#fff\" stroke-width=\"1.5\"/>");
                 if (f.Name.Length > 0 && fs.Count < 400) sb.Append($"<text x=\"{S(x + 8)}\" y=\"{S(y + 4)}\" font-size=\"12\" fill=\"#24292f\" stroke=\"#fbfaf7\" stroke-width=\"3\" paint-order=\"stroke\">{Html.Esc(Html.Clean(f.Name))}</text>");
             }
-            else if (f.Kind == Shape.Area) sb.Append($"<path d=\"{D(f.Points)}Z\" fill=\"{col}\" fill-opacity=\".18\" stroke=\"{col}\" stroke-width=\"1.4\"/>");
+            else if (f.Kind == Shape.Area) sb.Append($"<path d=\"{D(f.Points)}Z{string.Concat((f.Holes ?? []).Select(r => D(r) + "Z"))}\" fill-rule=\"evenodd\" fill=\"{col}\" fill-opacity=\".18\" stroke=\"{col}\" stroke-width=\"1.4\"/>");
             else
             {
                 sb.Append($"<path d=\"{D(f.Points)}\" fill=\"none\" stroke=\"{col}\" stroke-width=\"2.6\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>");
@@ -225,7 +227,7 @@ public static class Pim
         var text = TextFiles.Decode(File.ReadAllBytes(src)).Replace("\r\n", "\n");
         text = Regex.Replace(text, @"\n[ \t]", "");
         // vCard 2.1's quoted-printable soft breaks
-        text = Regex.Replace(text, @"(?im)^([^\n:]*ENCODING=QUOTED-PRINTABLE[^\n:]*:[^\n]*?)=\n", "$1");
+        text = Regex.Replace(text, @"(?im)^[^\n:]*QUOTED-PRINTABLE[^\n:]*:(?:[^\n]*=\n)+", m => m.Value.Replace("=\n", ""));
         foreach (var l in text.Split('\n'))
         {
             int c = 0;
@@ -311,15 +313,22 @@ public static class Pim
         (new("web|url|sayt|сайт", RegexOptions.IgnoreCase), "URL"), (new("note|qeyd|заметк|примеч", RegexOptions.IgnoreCase), "NOTE"),
     ];
 
+    /// <summary>What each column is; "Ad" / "Имя" beside a surname column is the first name, alone the whole one.</summary>
+    static List<string?> Props(IEnumerable<string> head)
+    {
+        var h = head.Select(x => x.Trim(' ', '"', '\uFEFF')).ToList();
+        var props = h.Select(x => (string?)Heads.FirstOrDefault(y => y.Rx.IsMatch(x)).Prop).ToList();
+        if (props.Contains("N2")) for (int i = 0; i < h.Count; i++) if (props[i] == "FN" && Regex.IsMatch(h[i], "^(ad|имя|name)$", RegexOptions.IgnoreCase)) props[i] = "N1";
+        return props;
+    }
+
     /// <summary>Does this table look like contacts (a name and a phone or an address to write to)?</summary>
     public static bool LooksLikeContacts(string csv)
     {
         try
         {
             using var r = new StreamReader(csv);
-            var head = r.ReadLine()?.Split(',', ';', '\t').Select(h => h.Trim(' ', '"', '\uFEFF')).ToList() ?? [];
-            string? P(string h) => Heads.FirstOrDefault(x => x.Rx.IsMatch(h)).Prop;
-            var props = head.Select(P).ToHashSet();
+            var props = Props(r.ReadLine()?.Split(',', ';', '\t') ?? []);
             return (props.Contains("FN") || props.Contains("N1")) && (props.Contains("TEL") || props.Contains("EMAIL"));
         }
         catch { return false; }
@@ -330,7 +339,7 @@ public static class Pim
         foreach (var src in job.Inputs)
         {
             var rows = await Task.Run(() => Docs.ReadCsv(src), job.Token);
-            var props = rows[0].Select(h => Heads.FirstOrDefault(x => x.Rx.IsMatch(h.Trim(' ', '\uFEFF'))).Prop).ToList();
+            var props = Props(rows[0]);
             static string E(string s) => s.Replace("\\", "\\\\").Replace("\r", "").Replace("\n", "\\n").Replace(",", "\\,").Replace(";", "\\;");
             var sb = new StringBuilder();
             int n = 0;

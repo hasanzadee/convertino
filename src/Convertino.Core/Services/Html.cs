@@ -270,13 +270,28 @@ public sealed class Html
         foreach (var k in Body.Kids) X(k);
         return sb.ToString();
 
+        // the one picture an <svg> consists of
+        static Html? Only(Html svg)
+        {
+            var at = svg;
+            while (at.Kids.Where(k => k.Tag != "" || k.Text.Trim().Length > 0).ToList() is [var only]) { if (only.Tag == "image") return only; at = only; }
+            return null;
+        }
+
         void X(Html n)
         {
             if (n.Tag == "") { sb.Append(Esc(Clean(n.Text))); return; }
             if (n.Tag is "script" or "iframe" or "object" or "embed" or "base" or "meta" or "link" or "noscript" or "template" or "title" or "head" or "style") return;
             if (n.Tag is "form" or "root" || !Regex.IsMatch(n.Tag, "^[a-z][a-z0-9]*$")) { foreach (var k in n.Kids) X(k); return; }
             // a picture that may not come along leaves nothing behind
-            if (n.Tag == "img" && image != null && image(n["src"]) == null) return;
+            string? shown = null;
+            // books wrap their cover as <svg><image xlink:href>
+            if (n.Tag == "svg" && image != null && Only(n) is { } pic)
+            {
+                if (image(pic["xlink:href"] is { Length: > 0 } x ? x : pic["href"]) is { } u) sb.Append("<img src=\"").Append(Esc(Clean(u))).Append("\"/>");
+                return;
+            }
+            if (n.Tag == "img" && image != null && (shown = image(n["src"])) == null) return;
             sb.Append('<').Append(n.Tag);
             foreach (var (a, v0) in n.Attr)
             {
@@ -284,7 +299,7 @@ public sealed class Html
                 if (a.StartsWith("on", StringComparison.OrdinalIgnoreCase) || !Regex.IsMatch(a, "^[A-Za-z][A-Za-z0-9-]*$") || a.Equals("srcset", StringComparison.OrdinalIgnoreCase)) continue;
                 if (n.Tag == "img" && a.Equals("src", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (image != null) { if (image(v) is not { } m) continue; v = m; }
+                    if (shown != null) v = shown;
                 }
                 else if (v.TrimStart().StartsWith("javascript:", StringComparison.OrdinalIgnoreCase)) continue;
                 sb.Append(' ').Append(a.ToLowerInvariant()).Append("=\"").Append(Esc(Clean(v))).Append('"');

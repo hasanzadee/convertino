@@ -42,8 +42,14 @@ public static class Docs
         + "body{margin:0;font-family:'Segoe UI',Calibri,'Helvetica Neue',Arial,'Noto Sans',sans-serif;font-size:11pt;line-height:1.45;color:#1b1c1f}img{max-width:100%}pre{white-space:pre-wrap;word-wrap:break-word}"
         + css + "</style></head><body>" + body + "</body></html>";
 
+    [ThreadStatic] static long _spent;
+
+    /// <summary>What one document may grow to, all its pictures and repeated parts together: a small file can ask for the same big picture a thousand times.</summary>
+    public static void Spend(long chars) { if ((_spent += chars) > 400L << 20) throw new IOException(L.En("The document unpacks to more than it should")); }
+
     public static string ToHtml(string src)
     {
+        _spent = 0;
         var name = Path.GetFileNameWithoutExtension(src);
         var ext = Kinds.Ext(src);
         switch (ext)
@@ -148,6 +154,7 @@ public static class Docs
     public static string? Inline(string name, byte[]? data)
     {
         if (data == null || data.Length == 0) return null;
+        Spend(data.Length * 4L / 3);
         if (Mime(name) is { } mime) return $"data:{mime};base64,{Convert.ToBase64String(data)}";
         try
         {
@@ -402,6 +409,14 @@ public static class Docs
         return css.Length > 0 ? $"<style>{css.Replace("</", "<\\/")}</style>" : "";
     }
 
+    /// <summary>Attachments, and files a mail program marked "inline" (Apple Mail does so with PDFs) unless the message itself shows them.</summary>
+    static IEnumerable<MimeEntity> Attached(MimeMessage m)
+    {
+        var html = m.HtmlBody ?? "";
+        return m.BodyParts.Where(p => p.IsAttachment || p is MessagePart || p is MimePart { FileName.Length: > 0 } f
+            && (string.IsNullOrEmpty(f.ContentId) || !html.Contains("cid:" + f.ContentId.Trim('<', '>'), StringComparison.OrdinalIgnoreCase) && !html.Contains("cid:" + Uri.EscapeDataString(f.ContentId.Trim('<', '>')), StringComparison.OrdinalIgnoreCase)));
+    }
+
     static string Mail(MimeMessage m)
     {
         var inline = m.BodyParts.OfType<MimePart>().Where(p => !string.IsNullOrEmpty(p.ContentId) && p.Content != null).GroupBy(p => p.ContentId!.Trim('<', '>')).ToDictionary(g => g.Key, g => g.First());
@@ -412,10 +427,11 @@ public static class Docs
             if (!a.StartsWith("cid:", StringComparison.OrdinalIgnoreCase) || !inline.TryGetValue(Uri.UnescapeDataString(a[4..]), out var p)) return null;
             using var ms = new MemoryStream();
             p.Content!.DecodeTo(ms);
+            Spend(ms.Length * 4 / 3);
             return $"data:{(p.ContentType.IsMimeType("image", "*") ? p.ContentType.MimeType : "image/png")};base64,{Convert.ToBase64String(ms.ToArray())}";
         }
         string body = m.HtmlBody is { Length: > 0 } h ? Html.Parse(h) is var t ? Styles(t) + t.ToXhtml(Img) : "" : $"<pre style=\"font-family:inherit\">{Html.Esc(m.TextBody)}</pre>";
-        var files = string.Join(", ", m.Attachments.Select(a => a is MimePart p ? p.FileName : a.ContentDisposition?.FileName ?? "message.eml").Where(f => !string.IsNullOrEmpty(f)));
+        var files = string.Join(", ", Attached(m).Select(a => a is MimePart p ? p.FileName : a.ContentDisposition?.FileName ?? "message.eml").Where(f => !string.IsNullOrEmpty(f)));
         return Head(m.Subject ?? "", (L.T("From"), m.From.ToString()), (L.T("To"), m.To.ToString()), ("Cc", m.Cc.ToString()), (L.T("Date"), m.Date == default ? "" : m.Date.ToString("f", L.Culture)), (L.T("Attachments"), files)) + body;
     }
 
@@ -520,7 +536,14 @@ public static class Docs
     /// <summary>A drawing on a page of its own size. As an &lt;img&gt; it can't run or load anything.</summary>
     static string Svg(string svg, string name)
     {
-        var root = Xml(Encoding.UTF8.GetBytes(svg.TrimStart('\uFEFF')));
+        System.Xml.Linq.XElement? root = null;
+        try { root = Xml(Encoding.UTF8.GetBytes(svg.TrimStart('\uFEFF'))); }
+        catch (XmlException)
+        {
+            // Illustrator writes entities (&ns_svg;) that aren't followed here; the browser knows them, only the size is needed
+            root = new("svg");
+            foreach (Match a in Regex.Matches(Regex.Match(svg, @"<svg\b[^>]*>", RegexOptions.IgnoreCase).Value, @"\s(width|height|viewBox)\s*=\s*[""']([^""'<]*)[""']")) root.SetAttributeValue(a.Groups[1].Value, a.Groups[2].Value);
+        }
         static double Num(string s) => double.TryParse(Regex.Match(s, @"^\s*[\d.]+").Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v * (s.Contains("mm") ? 96 / 25.4 : s.Contains("cm") ? 96 / 2.54 : s.Contains("in") ? 96 : s.Contains("pt") ? 96 / 72.0 : 1) : 0;
         double w = root.A("width").Contains('%') ? 0 : Num(root.A("width")), h = root.A("height").Contains('%') ? 0 : Num(root.A("height"));
         var vb = root.A("viewBox").Split([' ', ','], StringSplitOptions.RemoveEmptyEntries);
@@ -623,13 +646,31 @@ public static class Docs
                     {
                         var at = root.OpenStorage(e.Name);
                         string? Name(string id) { if (!at.TryOpenStream("__substg1.0_" + id, out var s)) return null; using (s) { var b = new byte[Math.Min(s!.Length, 4096)]; s.ReadExactly(b); return id.EndsWith('F') ? Encoding.Unicode.GetString(b) : TextFiles.Decode(b); } }
+                        // a message inside the message: the same thing without the wrapping, so it becomes a .msg of its own
+                        if (at.TryOpenStorage("__substg1.0_3701000D", out var inner))
+                        {
+                            using var o = OpenMcdf.RootStorage.Create(Place((Name("3707001F") ?? Name("3001001F") ?? Name("3001001E") ?? "message") + ".msg"));
+                            inner!.CopyTo(o);
+                            if (root.TryOpenStorage("__nameid_version1.0", out var names) && !o.ContainsEntry("__nameid_version1.0")) names!.CopyTo(o.CreateStorage("__nameid_version1.0"));
+                            if (o.TryOpenStream("__properties_version1.0", out var ps))
+                            {
+                                byte[] b;
+                                using (ps) { b = new byte[Math.Min(ps!.Length, 16 << 20)]; ps.ReadExactly(b); }
+                                // the outermost message has eight more reserved bytes in front of its properties
+                                o.Delete("__properties_version1.0");
+                                using var w = o.CreateStream("__properties_version1.0");
+                                w.Write(b, 0, Math.Min(24, b.Length)); w.Write(new byte[8]);
+                                if (b.Length > 24) w.Write(b, 24, b.Length - 24);
+                            }
+                            continue;
+                        }
                         if (!at.TryOpenStream("__substg1.0_37010102", out var data)) continue;
                         using (data) using (var o = File.Create(Place(Name("3707001F") ?? Name("3707001E") ?? Name("3704001F") ?? "attachment.bin"))) data!.CopyTo(o);
                     }
                     return;
                 }
                 using var f = File.OpenRead(src);
-                foreach (var a in MimeMessage.Load(f, job.Token).Attachments)
+                foreach (var a in Attached(MimeMessage.Load(f, job.Token)))
                     if (a is MimePart { Content: not null } p) { using var o = File.Create(Place(p.FileName ?? "attachment.bin")); p.Content.DecodeTo(o, job.Token); }
                     else if (a is MessagePart { Message: { } m }) { using var o = File.Create(Place((m.Subject ?? "message") + ".eml")); m.WriteTo(o, job.Token); }
             }, job.Token);

@@ -357,7 +357,7 @@ public static class Recipes
         if (id.StartsWith("to-"))
         {
             // a document's pages: one picture or a folder of them, depending on how many it has
-            bool pages = Kinds.Of("x." + type) is Kind.Pdf or Kind.Word or Kind.Slides or Kind.Excel or Kind.Web or Kind.Book or Kind.Mail or Kind.Drawing && Kinds.Of("x." + id[3..]) == Kind.Image;
+            bool pages = Kinds.Of("x." + type) is Kind.Pdf or Kind.Word or Kind.Slides or Kind.Excel or Kind.Web or Kind.Book or Kind.Mail or Kind.Drawing && Kinds.Of("x." + id[3..]) == Kind.Image && id != "to-svg";
             return pages ? null : id[3..];
         }
         if (Same.Contains(id)) return type;

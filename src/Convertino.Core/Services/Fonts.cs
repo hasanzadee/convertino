@@ -199,6 +199,7 @@ public static class Fonts
         var raw = Unpack(new BrotliStream(new MemoryStream(Cut(d, p, U32(d, 20))), CompressionMode.Decompress), all);
         var tables = new List<(string, byte[])>();
         byte[]? glyf = null, loca = null;
+        bool wide = false;
         short[]? xMin = null;
         byte[]? hhea = null, hmtx = null;
         int glyphs = 0;
@@ -207,12 +208,17 @@ public static class Fonts
         {
             var data = Cut(raw, at, len);
             at += len;
-            if (tag == "glyf" && ver == 0) (glyf, loca, xMin, glyphs) = Outlines(data);
+            if (tag == "glyf" && ver == 0) (glyf, loca, xMin, glyphs, wide) = Outlines(data);
             else if (tag == "loca" && ver == 0) { }
             else if (tag == "hmtx" && ver == 1) hmtx = data;
             else { if (tag == "hhea") hhea = data; tables.Add((tag, data)); }
         }
-        if (glyf != null) { tables.Add(("glyf", glyf)); tables.Add(("loca", loca!)); }
+        if (glyf != null)
+        {
+            tables.Add(("glyf", glyf)); tables.Add(("loca", loca!));
+            int hi = tables.FindIndex(t => t.Item1 == "head");
+            if (hi >= 0 && tables[hi].Item2.Length >= 52) { var hd = (byte[])tables[hi].Item2.Clone(); hd[50] = 0; hd[51] = (byte)(wide ? 1 : 0); tables[hi] = ("head", hd); }
+        }
         if (hmtx != null)
         {
             // left side bearings left out because they equal xMin
@@ -230,7 +236,7 @@ public static class Fonts
     }
 
     /// <summary>Undo WOFF2's rearranged glyf table (W3C WOFF2 §5.1).</summary>
-    static (byte[] Glyf, byte[] Loca, short[] XMin, int Count) Outlines(byte[] d)
+    static (byte[] Glyf, byte[] Loca, short[] XMin, int Count, bool Wide) Outlines(byte[] d)
     {
         int opts = U16(d, 2), n = U16(d, 4), fmt = U16(d, 6);
         var at = new long[8];
@@ -244,11 +250,11 @@ public static class Fonts
         int B(ref int p) => p >= 0 && p < d.Length ? d[p++] : throw Bad;
         int U255(ref int p) { int c = B(ref p); return c == 253 ? B(ref p) << 8 | B(ref p) : c == 255 ? B(ref p) + 253 : c == 254 ? B(ref p) + 506 : c; }
         var o = new Out();
-        var loca = new Out();
+        var offsets = new List<long>(n + 1);
         var xs = new short[n];
         for (int g = 0; g < n; g++)
         {
-            if (fmt == 0) loca.U16((int)(o.Length / 2)); else loca.U32((uint)o.Length);
+            offsets.Add(o.Length);
             int nc = (short)U16(d, cont);
             cont += 2;
             bool has = (d[map + (g >> 3)] & 0x80 >> (g & 7)) != 0;
@@ -316,8 +322,12 @@ public static class Fonts
             o.Write(xo.ToArray()); o.Write(yo.ToArray()); o.Pad();
             if (o.Length > Max) throw Bad;
         }
-        if (fmt == 0) loca.U16((int)(o.Length / 2)); else loca.U32((uint)o.Length);
-        return (o.ToArray(), loca.ToArray(), xs, n);
+        offsets.Add(o.Length);
+        // rebuilt outlines can come out a little bigger than the originals and outgrow the short offsets
+        bool wide = fmt != 0 || o.Length > 131070;
+        var loca = new Out();
+        foreach (var at0 in offsets) if (wide) loca.U32((uint)at0); else loca.U16((int)(at0 / 2));
+        return (o.ToArray(), loca.ToArray(), xs, n, wide);
     }
 
     static string Name(Font f)

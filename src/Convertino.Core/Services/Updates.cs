@@ -31,6 +31,13 @@ public static class Updates
         : OperatingSystem.IsMacOS() ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Applications", "Convertino.app", "Contents", "MacOS")
         : Path.Combine(Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } x ? x : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share"), "convertino");
 
+    /// <summary>Not /tmp on Linux: everyone can write there, and what's checked here is run a moment later.</summary>
+    static string Work => OperatingSystem.IsLinux()
+        ? Path.Combine(Environment.GetEnvironmentVariable("XDG_CACHE_HOME") is { Length: > 0 } x ? x : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache"), "convertino", "update")
+        : Path.Combine(Paths.Temp, "update");
+
+    static void Clean() { try { if (Directory.Exists(Work)) Directory.Delete(Work, true); } catch { } }
+
     public static bool CanInstall(Release r) => r.Package != null && r.Sha256 != null
         && string.Equals(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), Home, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 
@@ -40,10 +47,10 @@ public static class Updates
     public static async Task Install(Release r, Action<double>? progress = null, CancellationToken ct = default)
     {
         if (!CanInstall(r) || !r.Package!.StartsWith("https://github.com/hasanzadee/convertino/releases/download/", StringComparison.Ordinal)) throw new InvalidOperationException(L.En("This copy can't update itself"));
-        var root = Path.Combine(Paths.Temp, "update");
-        try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { }
-        var dir = Path.Combine(root, r.Version.ToString());
-        Directory.CreateDirectory(dir);
+        Clean();
+        var dir = Path.Combine(Work, r.Version.ToString());
+        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(dir);
+        else Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var file = Path.Combine(dir, PackageName);
         using (var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan })
         {
@@ -78,9 +85,12 @@ public static class Updates
             psi = new(OperatingSystem.IsMacOS() ? "/usr/bin/ditto" : "tar") { UseShellExecute = false, WorkingDirectory = dir };
             foreach (var a in OperatingSystem.IsMacOS() ? new[] { "-x", "-k", file, dir } : ["-xzf", file, "-C", dir]) psi.ArgumentList.Add(a);
             using (var p = Process.Start(psi)!) { await p.WaitForExitAsync(ct); if (p.ExitCode != 0) throw new IOException(L.En("The update doesn't look right")); }
-            // nohup: the installer outlives the app it's about to close
-            psi = new("/usr/bin/nohup") { UseShellExecute = false, WorkingDirectory = dir, RedirectStandardOutput = false };
-            foreach (var a in new[] { "/bin/bash", Path.Combine(dir, "convertino", "install.sh") }) psi.ArgumentList.Add(a);
+            // in a session of its own: the installer has to outlive the app it's about to close, and launchd ends a login item's whole process group
+            var sh = Path.Combine(dir, "convertino", "install.sh");
+            var setsid = OperatingSystem.IsLinux() ? Paths.Which("setsid") : null;
+            string[] run = OperatingSystem.IsMacOS() ? ["/usr/bin/perl", "-MPOSIX", "-e", "fork and exit; POSIX::setsid(); exec @ARGV", "/bin/bash", sh] : setsid != null ? [setsid, "--fork", "/bin/bash", sh] : ["/usr/bin/nohup", "/bin/bash", sh];
+            psi = new(run[0]) { UseShellExecute = false, WorkingDirectory = dir };
+            foreach (var a in run[1..]) psi.ArgumentList.Add(a);
         }
         progress?.Invoke(1);
         Process.Start(psi);
@@ -164,7 +174,7 @@ public static class Updates
         {
             // what the last update left behind; a moment later, its installer may still be finishing
             await Task.Delay(TimeSpan.FromMinutes(1));
-            try { if (Directory.Exists(Path.Combine(Paths.Temp, "update"))) Directory.Delete(Path.Combine(Paths.Temp, "update"), true); } catch { }
+            Clean();
             while (true)
             {
                 try

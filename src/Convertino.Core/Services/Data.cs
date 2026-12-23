@@ -82,7 +82,7 @@ public static partial class Data
     {
         var root = new JsonObject();
         var at = root;
-        foreach (var raw in text.Replace("\\\r\n", "").Replace("\\\n", "").Split('\n'))
+        foreach (var raw in (format == "properties" ? text.Replace("\\\r\n", "").Replace("\\\n", "") : text).Split('\n'))
         {
             var l = raw.Trim().TrimStart('\uFEFF');
             if (l.Length == 0 || l[0] is '#' or ';' || format == "properties" && l[0] == '!') continue;

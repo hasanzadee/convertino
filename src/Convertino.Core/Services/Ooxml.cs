@@ -128,7 +128,8 @@ public static class Ooxml
         string Picture(XElement holder, Dictionary<string, (string Target, string Type, bool External)> rels)
         {
             var sb = new StringBuilder();
-            foreach (var blip in holder.Descendants().Where(e => e.Name.LocalName is "blip" or "imagedata"))
+            // (a picture inside a text box is drawn with the box)
+            foreach (var blip in holder.Descendants().Where(e => e.Name.LocalName is "blip" or "imagedata" && !e.Ancestors().TakeWhile(a => a != holder).Any(a => a.Name.LocalName == "txbxContent")))
             {
                 var id = blip.Name.LocalName == "blip" ? blip.A("embed") : blip.A("id");
                 if (!rels.TryGetValue(id, out var r) || r.External || Docs.Inline(r.Target, Docs.Entry(z, r.Target)) is not { } u) continue;
@@ -608,11 +609,13 @@ public static class Ooxml
             if (sh.A("state") is "hidden" or "veryHidden" || !rels.TryGetValue(sh.A("id"), out var rel) || rel.Type != "worksheet" || Docs.Xml(Docs.Entry(z, rel.Target)) is not { } ws) continue;
             var cells = new Dictionary<(int R, int C), (string Html, string Css)>();
             var heights = new Dictionary<int, double>();
+            var digits = new Dictionary<int, int>();
             var hiddenRows = new HashSet<int>();
             int maxR = 0, maxC = 0, minR = int.MaxValue, minC = int.MaxValue, ri = 0;
             foreach (var row in ws.One("sheetData").K("row"))
             {
                 ri = (int)D(row.A("r"), ri + 1);
+                if (ri is < 1 or > 1_048_576) break;
                 if (row.A("hidden") is "1" or "true") hiddenRows.Add(ri);
                 if (row.A("customHeight") is "1" or "true") heights[ri] = D(row.A("ht"));
                 int ci = 0;
@@ -629,7 +632,7 @@ public static class Ooxml
                         case "str" or "e" or "d": text = v; break;
                         case "b": text = v == "1" ? "TRUE" : "FALSE"; if (!css.Contains("text-align")) css += "text-align:center;"; break;
                         default:
-                            if (v.Length > 0) { text = Number(D(v), fmt, d1904); if (!css.Contains("text-align")) css += "text-align:right;"; }
+                            if (v.Length > 0) { text = Number(D(v), fmt, d1904); digits[ci] = Math.Max(digits.GetValueOrDefault(ci), Math.Min(text.Length, 40)); if (!css.Contains("text-align")) css += "text-align:right;"; }
                             break;
                     }
                     if (text.Length == 0 && !css.Contains("background") && !css.Contains("border")) continue;
@@ -647,7 +650,7 @@ public static class Ooxml
                 var p = m.A("ref").Split(':');
                 if (p.Length != 2) continue;
                 int r1 = Row(p[0]), c1 = Col(p[0]), r2 = Math.Min(Row(p[1]), Math.Max(maxR, r1)), c2 = Math.Min(Col(p[1]), Math.Max(maxC, c1));
-                if ((long)(r2 - r1 + 1) * (c2 - c1 + 1) > 200_000 || r2 < r1 || c2 < c1) continue;
+                if (r1 < 1 || c1 < 1 || r2 < r1 || c2 < c1 || (long)(r2 - r1 + 1) * (c2 - c1 + 1) > 200_000 || covered.Count > 2_000_000) continue;
                 merges[(r1, c1)] = (r2 - r1 + 1, c2 - c1 + 1);
                 for (int r = r1; r <= r2; r++) for (int c = c1; c <= c2; c++) if (r != r1 || c != c1) covered.Add((r, c));
             }
@@ -662,18 +665,21 @@ public static class Ooxml
             double total = 0;
             if (maxR > 0)
             {
+                // a stray value a thousand columns or a million rows away: the emptiness in between is cut short
+                var usedC = cells.Keys.Select(k => k.C).Concat(covered.Select(k => k.Item2)).ToHashSet();
+                var usedR = new SortedSet<int>(cells.Keys.Select(k => k.R).Concat(covered.Select(k => k.Item1)).Where(r => r >= minR && r <= maxR));
+                for (int c = minC, gap = 0; c <= maxC; c++) { gap = usedC.Contains(c) ? 0 : gap + 1; if (gap > 40) hiddenCols.Add(c); }
                 var cols = Enumerable.Range(minC, maxC - minC + 1).Where(c => !hiddenCols.Contains(c)).ToList();
-                double W(int c) => widths.GetValueOrDefault(c, def) * 5.25 + 3.75;
+                if ((long)usedR.Count * cols.Count > 3_000_000) throw new IOException(L.En("This sheet is too big to print (400,000 cells at most)"));
+                IEnumerable<int> Shown() { int last = minR - 1; foreach (var r in usedR) { for (int g = last + 1; g < r && g <= last + 40; g++) yield return g; yield return last = r; } }
+                // a number is never cut: half of one reads as another (Excel shows #### there)
+                double W(int c) => Math.Max(widths.GetValueOrDefault(c, def), digits.GetValueOrDefault(c) * 1.02 + .6) * 5.25 + 3.75;
                 total = cols.Sum(W);
                 bool lines = !(ws.One("sheetViews", "sheetView").A("showGridLines") is "0" or "false");
                 sb.Append($"<table class=\"x{(lines ? " g" : "")}\" style=\"width:{F(total)}pt\"><colgroup>{string.Concat(cols.Select(c => $"<col style=\"width:{F(W(c))}pt\">"))}</colgroup>");
-                int empty = 0;
-                for (int r = minR; r <= maxR; r++)
+                foreach (int r in Shown())
                 {
                     if (hiddenRows.Contains(r)) continue;
-                    bool any = cols.Any(c => cells.ContainsKey((r, c)) || covered.Contains((r, c)));
-                    empty = any ? 0 : empty + 1;
-                    if (empty > 40) continue;
                     sb.Append(heights.TryGetValue(r, out var ht) && ht > 0 ? $"<tr style=\"height:{F(ht)}pt\">" : "<tr>");
                     foreach (var c in cols)
                     {
@@ -718,21 +724,33 @@ public static class Ooxml
     {
         if (fmt is "General" or "@" or "") return Math.Abs(v) is >= 1e11 or (< 1e-4 and > 0) ? v.ToString("0.#####E+0", CultureInfo.InvariantCulture) : Math.Round(v, 9).ToString("0.#########", CultureInfo.InvariantCulture);
         var parts = Regex.Split(fmt, @";(?=(?:[^""]*""[^""]*"")*[^""]*$)");
-        bool neg = v < 0 && parts.Length > 1;
-        var f = neg ? parts[1] : v == 0 && parts.Length > 2 ? parts[2] : parts[0];
-        if (f is "General") return Number(neg ? -v : v, "General");
+        // [>=1000]0.0,"K";0 : sections that say themselves what they are for
+        static bool? Fits(string p, double v) => Regex.Match(p, @"^(?:\[[^\]<>=]*\])*\[(<=|>=|<>|<|>|=)\s*(-?[\d.]+)\]") is { Success: true } m && double.TryParse(m.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var than)
+            ? m.Groups[1].Value switch { "<" => v < than, "<=" => v <= than, ">" => v > than, ">=" => v >= than, "=" => v == than, _ => v != than } : null;
+        bool neg, own = parts.Any(p => Fits(p, v) != null);
+        string f;
+        if (own) { f = parts.FirstOrDefault(p => Fits(p, v) ?? true) ?? "General"; neg = false; }
+        else { neg = v < 0 && parts.Length > 1; f = neg ? parts[1] : v == 0 && parts.Length > 2 ? parts[2] : parts[0]; }
+        if (f.Contains("General", StringComparison.OrdinalIgnoreCase))
+        {
+            var g = Number(neg ? -v : v, "General");
+            var lit = Regex.Replace(f, @"\[\$([^\]-]*)[^\]]*\]", "\"$1\"");
+            return Regex.Replace(lit, @"""([^""]*)""|\\(.)|_.|\*.|\[[^\]]*\]|General", m => m.Value.Equals("General", StringComparison.OrdinalIgnoreCase) ? g : m.Groups[1].Value + m.Groups[2].Value, RegexOptions.IgnoreCase);
+        }
         // [$₼-42C] keeps its currency, [Red] and conditions go
         f = Regex.Replace(f, @"\[\$([^\]-]*)[^\]]*\]", "\"$1\"");
         var bare = Regex.Replace(f, @"""[^""]*""|\\.|_.|\*.", "");
         bool elapsed = Regex.IsMatch(bare, @"\[[hms]+\]", RegexOptions.IgnoreCase);
         var core = Regex.Replace(bare, @"\[[^\]]*\]", "");
+        core = Regex.Replace(core, @"(s+)\.0+", "$1", RegexOptions.IgnoreCase);
         if (elapsed || Regex.IsMatch(core, "[ymdhs]", RegexOptions.IgnoreCase) && !Regex.IsMatch(core, "[0#]{1}(?![.,]?0*s)", RegexOptions.IgnoreCase) || Regex.IsMatch(core, "[yd]", RegexOptions.IgnoreCase))
         {
             if (v is < 0 or > 2958465) return v.ToString(CultureInfo.InvariantCulture);
             if (elapsed) { var ts = TimeSpan.FromDays(v); return $"{(int)ts.TotalHours}:{ts.Minutes:00}{(core.Contains('s', StringComparison.OrdinalIgnoreCase) ? $":{ts.Seconds:00}" : "")}"; }
             // Excel believes 1900 was a leap year
             var t = d1904 ? new DateTime(1904, 1, 1).AddDays(v) : new DateTime(1899, 12, 30).AddDays(v < 60 ? v + 1 : v);
-            t = t.AddMilliseconds(500);
+            int tenths = Regex.Match(bare, @"s\.(0+)", RegexOptions.IgnoreCase).Groups[1].Length;
+            t = tenths > 0 ? t.AddMilliseconds(.5) : t.AddMilliseconds(500);
             bool pm = Regex.IsMatch(f, "AM/PM|A/P", RegexOptions.IgnoreCase);
             var clean = Regex.Replace(f, @"\[[^\]]*\]", "");
             var sb = new StringBuilder();
@@ -753,6 +771,10 @@ public static class Ooxml
                     case 'd': sb.Append(n switch { 1 => t.Day.ToString(), 2 => t.Day.ToString("00"), 3 => t.ToString("ddd", ci), _ => t.ToString("dddd", ci) }); break;
                     case 'h': { int h = pm ? (t.Hour + 11) % 12 + 1 : t.Hour; sb.Append(n > 1 ? h.ToString("00") : h.ToString()); hour = true; break; }
                     case 's': sb.Append(n > 1 ? t.Second.ToString("00") : t.Second.ToString()); break;
+                    case '.' when i + 1 < clean.Length && clean[i + 1] == '0' && tenths > 0:
+                        sb.Append('.').Append(t.ToString("fffffff", CultureInfo.InvariantCulture), 0, Math.Min(tenths, 3));
+                        n = 1 + tenths;
+                        break;
                     case 'm':
                         // minutes right after hours or right before seconds, otherwise months
                         if (n <= 2 && (hour || Regex.IsMatch(clean[(i + n)..], @"^[^a-z0-9]*s", RegexOptions.IgnoreCase))) { sb.Append(n > 1 ? t.Minute.ToString("00") : t.Minute.ToString()); hour = false; }
@@ -765,6 +787,33 @@ public static class Ooxml
             return sb.ToString();
         }
         double x = Math.Abs(v);
+        string sign = v < 0 && !neg ? "-" : "";
+        // fractions: # ?/?, # ??/??, # ?/8
+        if (Regex.Match(core, @"([#0?]*)(\s*)[#0?]+\s*/\s*([#0?]+|\d+)") is { Success: true } fr && !core.Contains('.'))
+        {
+            bool mixed = fr.Groups[2].Length > 0 && fr.Groups[1].Length > 0;
+            double wh = mixed ? Math.Floor(x) : 0, rest = x - wh;
+            int fixedDen = int.TryParse(fr.Groups[3].Value, out var fd) && fd > 0 ? fd : 0, max = (int)Math.Pow(10, Math.Min(3, fr.Groups[3].Length)) - 1, bd = Math.Max(1, fixedDen);
+            if (fixedDen == 0) for (int q = 1; q <= max; q++) if (Math.Abs(rest - Math.Round(rest * q) / q) < Math.Abs(rest - Math.Round(rest * bd) / bd) - 1e-9) bd = q;
+            long bn = (long)Math.Round(rest * bd);
+            if (bn == bd && mixed) { wh++; bn = 0; }
+            return sign + (bn == 0 ? F(wh) : wh > 0 ? $"{F(wh)} {bn}/{bd}" : $"{bn}/{bd}");
+        }
+        // 000-00-0000: the digits spread over the pattern, from the right
+        if (Regex.IsMatch(core, @"[0#][^0#?.,E%\s][0#]") && !core.Contains('.') && !core.Contains(',') && x < 1e15)
+        {
+            var left = Math.Round(x).ToString("0", CultureInfo.InvariantCulture);
+            var plain = Regex.Replace(f, @"\[[^\]]*\]", "");
+            int at = left.Length, first = plain.IndexOfAny(['0', '#']);
+            var back = new StringBuilder();
+            for (int i = plain.Length - 1; i >= 0; i--)
+            {
+                char c = plain[i];
+                if (c is '0' or '#') { if (at > 0) back.Insert(0, left[--at]); else if (c == '0') back.Insert(0, '0'); if (i == first && at > 0) { back.Insert(0, left[..at]); at = 0; } }
+                else if (c is not ('"' or '\\')) back.Insert(0, c);
+            }
+            return sign + back.ToString().Trim();
+        }
         int pct = core.Count(c => c == '%');
         for (int i = 0; i < pct; i++) x *= 100;
         var digits = Regex.Match(core, @"[0#?][0#?,. ]*(?:E[+-]?0+)?");
@@ -1095,7 +1144,13 @@ public static class Ooxml
             }
             if (data.One("chart").A("id") is { Length: > 0 } cid && rels.TryGetValue(cid, out var cr)) { sb.Append($"<div style=\"{box}overflow:hidden;font-size:10pt\">{Chart(Docs.Xml(Docs.Entry(z, cr.Target)))}</div>"); return; }
             // SmartArt keeps a drawn copy of itself
-            if (data.One("relIds") != null && rels.Values.FirstOrDefault(r => r.Type == "diagramDrawing").Target is { } dd && Docs.Xml(Docs.Entry(z, dd)).One("spTree") is { } tree)
+            string? Drawn()
+            {
+                // its data part names the drawing; a slide may hold several
+                if (rels.TryGetValue(data.One("relIds").A("dm"), out var dm) && Docs.Xml(Docs.Entry(z, dm.Target))?.Descendants().FirstOrDefault(x => x.Name.LocalName == "dataModelExt").A("relId") is { Length: > 0 } rid && rels.TryGetValue(rid, out var dr)) return dr.Target;
+                return rels.Values.FirstOrDefault(r => r.Type == "diagramDrawing").Target;
+            }
+            if (data.One("relIds") != null && Drawn() is { } dd && Docs.Xml(Docs.Entry(z, dd)).One("spTree") is { } tree)
             {
                 var x = e.One("xfrm");
                 Tree(tree, Rels(z, dd), sb, (m.Sx, m.Sy, m.Dx + m.Sx * D(x.One("off").A("x")), m.Dy + m.Sy * D(x.One("off").A("y"))), false, 1);

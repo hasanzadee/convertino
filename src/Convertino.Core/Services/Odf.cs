@@ -193,12 +193,14 @@ public static class Odf
                         blank = 0;
                         int cs = (int)Num(c.A("number-columns-spanned"), 1), rs = (int)Num(c.A("number-rows-spanned"), 1);
                         var css = Style("table-cell", c.A("style-name"), "table-cell-properties") + Style("table-cell", c.A("style-name"), "text-properties") + Style("table-cell", c.A("style-name"), "paragraph-properties") + (c.A("value-type") is "float" or "currency" or "percentage" or "date" ? "text-align:right;" : "");
+                        Docs.Spend(text.Length * (long)Math.Min(rep, 100));
                         for (int i = 0; i < Math.Min(rep, 100); i++) cells.Append($"<td{(cs > 1 ? $" colspan=\"{cs}\"" : "")}{(rs > 1 ? $" rowspan=\"{rs}\"" : "")} style=\"{css}\">{text}</td>");
                     }
                     int rows = (int)Math.Clamp(Num(r.A("number-rows-repeated"), 1), 1, 1_100_000);
                     if (cells.Length == 0) { blankRows += rows; continue; }
                     if (sb.Length > 7) sb.Append(string.Concat(Enumerable.Repeat("<tr><td>&nbsp;</td></tr>", Math.Min(blankRows, 20))));
                     blankRows = 0;
+                    Docs.Spend(cells.Length * (long)Math.Min(rows, 1000));
                     for (int i = 0; i < Math.Min(rows, 1000); i++) { sb.Append("<tr>").Append(cells).Append("</tr>"); if (++total > 100_000) throw new IOException(L.En("This sheet is too big to print (400,000 cells at most)")); }
                 }
             }

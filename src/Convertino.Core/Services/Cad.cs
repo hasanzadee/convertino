@@ -69,12 +69,15 @@ public static class Cad
     {
         var doc = Load(src);
         var items = new List<Item>();
-        int group = 0, skipped = 0;
+        int group = 0, skipped = 0, visits = 0;
+        // blocks inside blocks multiply: count what is looked at, not only what is drawn
+        void Visit() { if (++visits > 4_000_000) throw new IOException(L.En("This drawing is too big to draw here")); }
 
         static string Hex(ACadSharp.Color c) => c.IsByLayer || c.IsByBlock ? "#000000" : c.Index is 7 or 0 or 255 && !c.IsTrueColor ? "#000000" : c is { R: > 235, G: > 235, B: > 235 } ? "#000000" : $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
         void Draw(Entity e, M m, string block, string? layer, int depth)
         {
+            Visit();
             if (items.Count > MaxItems) throw new IOException(L.En("This drawing is too big to draw here"));
             if (e.IsInvisible) return;
             if (e.Layer is { } l && (!l.IsOn || l.Flags.HasFlag(ACadSharp.Tables.LayerFlags.Frozen))) return;
@@ -156,6 +159,7 @@ public static class Cad
                     for (int r = 0; r < Math.Clamp((int)ins.RowCount, 1, 500); r++)
                         for (int c = 0; c < Math.Clamp((int)ins.ColumnCount, 1, 500); c++)
                         {
+                            Visit();
                             double ox = c * ins.ColumnSpacing, oy = r * ins.RowSpacing;
                             var t = new M(1, 0, 0, 1, -b.X, -b.Y).Then(new(ins.XScale, 0, 0, ins.YScale, ox, oy)).Then(new(cs, sn, -sn, cs, ins.InsertPoint.X, ins.InsertPoint.Y));
                             if (ins.Normal.Z < 0) t = t.Then(new(-1, 0, 0, 1, 0, 0));

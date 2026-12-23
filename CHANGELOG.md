@@ -15,6 +15,7 @@ Twice as many formats, and documents that convert with nothing else installed.
 - **Also**: Jupyter notebooks → PDF / Markdown / Python, highlighted source code → PDF, INI / ENV / PLIST → JSON / YAML / TOML / XML, JPEG 2000, PSD, DDS, TGA, EXR and PPM output, camera RAW of every big maker, more video, audio and archive types (JAR, APK…).
 - **Updates install themselves**: the "new version" card has an **Update** button (it asks first; the download is checked against its SHA-256). On the command line, `convertino update`. 1.4 and older still need this one installed by hand.
 - **Windows**: a normal `Convertino-Setup.exe`, per user and without admin rights, next to the ZIP.
+- An HTML page is printed from a small loopback server, not from the disk, so it cannot reach network shares or read other files of yours.
 - YamlDotNet 18.1.2 (security fix).
 
 ## 1.4.2 — 2026-10-22

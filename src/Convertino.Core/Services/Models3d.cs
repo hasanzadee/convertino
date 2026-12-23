@@ -115,12 +115,15 @@ public static class Models3d
 
     static Mesh ReadOff(string src)
     {
-        var t = File.ReadLines(src).Select(l => l.Split('#')[0]).SelectMany(Words).ToList();
-        int p = t[0].EndsWith("OFF", StringComparison.OrdinalIgnoreCase) ? 1 : 0, nv = int.Parse(t[p], Inv), nf = int.Parse(t[p + 1], Inv);
-        p += 3;
+        // line by line: a vertex or a face may be followed by its colour
+        using var e = File.ReadLines(src).Select(l => Words(l.Split('#')[0])).Where(w => w.Length > 0).GetEnumerator();
+        string[] Next() => e.MoveNext() ? e.Current : throw Bad;
+        var h = Next();
+        if (h[0].EndsWith("OFF", StringComparison.OrdinalIgnoreCase)) h = h.Length > 2 ? h[1..] : Next();
+        int nv = int.Parse(h[0], Inv), nf = int.Parse(h[1], Inv);
         var m = new Mesh();
-        for (int i = 0; i < nv; i++, p += 3) m.V.Add(new(N(t[p]), N(t[p + 1]), N(t[p + 2])));
-        for (int i = 0; i < nf; i++) { int k = int.Parse(t[p++], Inv); m.Poly([.. t.GetRange(p, k).Select(x => int.Parse(x, Inv))]); p += k; }
+        for (int i = 0; i < nv; i++) { var w = Next(); m.V.Add(new(N(w[0]), N(w[1]), N(w[2]))); }
+        for (int i = 0; i < nf; i++) { var w = Next(); m.Poly([.. w.Skip(1).Take(int.Parse(w[0], Inv)).Select(x => int.Parse(x, Inv))]); }
         return m;
     }
 
@@ -157,6 +160,7 @@ public static class Models3d
             }
         }
         var m = new Mesh();
+        if (els.Any(x => x.Props.Count == 0 && x.Count > 0)) throw Bad;
         foreach (var (name, count, props) in els)
             for (int i = 0; i < count; i++)
             {
@@ -180,17 +184,49 @@ public static class Models3d
         return m;
     }
 
+    static void Limit(Mesh m) { if (m.F.Count > MaxFaces || m.V.Count > 3 * MaxFaces) throw new IOException(L.En("This 3D model is too big")); }
+
     static Mesh Read3mf(string src)
     {
         using var z = ZipFile.OpenRead(src);
         var m = new Mesh();
+        var parts = new Dictionary<string, System.Xml.Linq.XElement>(StringComparer.OrdinalIgnoreCase);
         foreach (var e in z.Entries.Where(e => e.FullName.EndsWith(".model", StringComparison.OrdinalIgnoreCase)).ToList())
-            foreach (var mesh in Docs.Xml(Docs.Entry(z, e.FullName))?.Descendants().Where(x => x.Name.LocalName == "mesh") ?? [])
+            if (Docs.Xml(Docs.Entry(z, e.FullName)) is { } x) parts[e.FullName] = x;
+        var objects = new Dictionary<(string Part, string Id), System.Xml.Linq.XElement>();
+        foreach (var (part, x) in parts) foreach (var o in x.One("resources").K("object")) objects[(part, o.A("id"))] = o;
+        // twelve numbers, row by row, for row vectors: the same way round as Matrix4x4
+        static Matrix4x4 At(string t)
+        {
+            var w = Words(t);
+            if (w.Length != 12) return Matrix4x4.Identity;
+            var f = w.Select(N).ToArray();
+            return new(f[0], f[1], f[2], 0, f[3], f[4], f[5], 0, f[6], f[7], f[8], 0, f[9], f[10], f[11], 1);
+        }
+        int visits = 0;
+        void Put(string part, string id, Matrix4x4 at, int depth)
+        {
+            if (depth > 16 || !objects.TryGetValue((part, id), out var o)) return;
+            if (++visits > 200_000) throw new IOException(L.En("This 3D model is too big"));
+            if (o.One("mesh") is { } mesh)
             {
                 int b = m.V.Count;
-                foreach (var v in mesh.One("vertices").K("vertex")) m.V.Add(new(N(v.A("x")), N(v.A("y")), N(v.A("z"))));
-                foreach (var t in mesh.One("triangles").K("triangle")) m.F.Add((b + int.Parse(t.A("v1"), Inv), b + int.Parse(t.A("v2"), Inv), b + int.Parse(t.A("v3"), Inv)));
+                bool flip = at.GetDeterminant() < 0;
+                foreach (var v in mesh.One("vertices").K("vertex")) m.V.Add(Vector3.Transform(new Vector3(N(v.A("x")), N(v.A("y")), N(v.A("z"))), at));
+                foreach (var t in mesh.One("triangles").K("triangle"))
+                {
+                    int v1 = b + int.Parse(t.A("v1"), Inv), v2 = b + int.Parse(t.A("v2"), Inv), v3 = b + int.Parse(t.A("v3"), Inv);
+                    m.F.Add(flip ? (v1, v3, v2) : (v1, v2, v3));
+                }
+                Limit(m);
             }
+            foreach (var c in o.One("components").K("component"))
+                Put(c.A("path") is { Length: > 0 } p ? p.TrimStart('/') : part, c.A("objectid"), At(c.A("transform")) * at, depth + 1);
+        }
+        foreach (var (part, x) in parts)
+            foreach (var i in x.One("build").K("item")) Put(i.A("path") is { Length: > 0 } p ? p.TrimStart('/') : part, i.A("objectid"), At(i.A("transform")), 0);
+        // no build list: whatever it holds
+        if (m.F.Count == 0) foreach (var (part, id) in objects.Where(o => o.Value.One("mesh") != null).Select(o => o.Key).ToList()) Put(part, id, Matrix4x4.Identity, 16);
         return m;
     }
 
@@ -223,11 +259,16 @@ public static class Models3d
             if (a["sparse"] != null || a["bufferView"] == null) throw new IOException(L.En("This glTF uses features Convertino doesn't read"));
             var v = j["bufferViews"]![a["bufferView"]!.GetValue<int>()]!;
             int type = a["componentType"]!.GetValue<int>(), size = (type is 5120 or 5121 ? 1 : type is 5122 or 5123 ? 2 : 4) * (a["type"]!.ToString() == "VEC3" ? 3 : 1);
-            return (buffers[v["buffer"]!.GetValue<int>()], (v["byteOffset"]?.GetValue<int>() ?? 0) + (a["byteOffset"]?.GetValue<int>() ?? 0), v["byteStride"]?.GetValue<int>() ?? size, a["count"]!.GetValue<int>(), type);
+            var data = buffers[v["buffer"]!.GetValue<int>()];
+            int at = (v["byteOffset"]?.GetValue<int>() ?? 0) + (a["byteOffset"]?.GetValue<int>() ?? 0), step = v["byteStride"]?.GetValue<int>() ?? size, count = a["count"]!.GetValue<int>();
+            if (at < 0 || count < 0 || step < size || count > 0 && at + (long)(count - 1) * step + size > data.Length) throw Bad;
+            return (data, at, step, count, type);
         }
+        var seen = new HashSet<int>();
         void Node(int i, Matrix4x4 up, int depth)
         {
-            if (depth > 64) return;
+            // a scene is a tree: a node met twice is a damaged file, or one made to never end
+            if (depth > 500 || !seen.Add(i)) return;
             var n = j["nodes"]![i]!;
             Matrix4x4 l;
             if (n["matrix"] is JsonArray mx) { var f = mx.Select(x => x!.GetValue<float>()).ToArray(); l = new(f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], f[12], f[13], f[14], f[15]); }
@@ -252,6 +293,7 @@ public static class Models3d
                     if (p["indices"] is { } ii) { var (ib, ia, ist, ic, it) = Acc(ii.GetValue<int>()); for (int k = 0; k < ic; k++) idx.Add(first + (it == 5121 ? ib[ia + k * ist] : it == 5123 ? BitConverter.ToUInt16(ib, ia + k * ist) : (int)BitConverter.ToUInt32(ib, ia + k * ist))); }
                     else idx.AddRange(Enumerable.Range(first, c));
                     for (int k = 0; k + 2 < idx.Count; k += 3) m.F.Add((idx[k], idx[k + 1], idx[k + 2]));
+                    Limit(m);
                 }
             foreach (var k in n["children"]?.AsArray() ?? []) Node(k!.GetValue<int>(), w, depth + 1);
         }

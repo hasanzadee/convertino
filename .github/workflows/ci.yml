@@ -133,7 +133,8 @@ jobs:
       - name: Build Convertino.app
         run: |
           chmod +x packaging/macos/*.sh tools/mac-smoke.sh
-          packaging/macos/build-app.sh ${{ matrix.arch }} dist
+          set -o pipefail
+          packaging/macos/build-app.sh ${{ matrix.arch }} dist 2>&1 | tee build.log || { echo "::error::$(tail -4 build.log | tr '\n' ' ')"; exit 1; }
       - name: Cut-out model cache
         if: matrix.arch == 'arm64'
         uses: actions/cache@v6

@@ -12,6 +12,21 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 say() { printf '\033[1;35m✿\033[0m %s\n' "$*"; }
 
+# by the program itself, not its command line: started from the menu it runs as ~/.local/bin/convertino
+stop_app() {
+  local p exe real pids=""
+  real="$(readlink -f "$APP_DIR/convertino" 2>/dev/null || true)"
+  [ -n "$real" ] || return 0
+  for p in /proc/[0-9]*; do
+    exe="$(readlink "$p/exe" 2>/dev/null || true)"
+    if [ "${exe% (deleted)}" = "$real" ]; then pids="$pids ${p#/proc/}"; fi
+  done
+  [ -n "$pids" ] || return 0
+  kill $pids 2>/dev/null || true
+  for p in 1 2 3 4 5 6 7 8 9 10; do kill -0 $pids 2>/dev/null || return 0; sleep 0.3; done
+  kill -9 $pids 2>/dev/null || true
+}
+
 integrations() {
   local action="$1"   # install | remove
   local nautilus="$HOME/.local/share/nautilus/scripts/Convertino"
@@ -54,7 +69,7 @@ S
 }
 
 if [ "${1:-}" = "--uninstall" ]; then
-  pkill -f "$APP_DIR/convertino" 2>/dev/null || true
+  stop_app
   rm -rf "$APP_DIR" "$BIN_DIR/convertino" "$APPS_DIR/convertino.desktop" "$HOME/.config/autostart/convertino.desktop"
   find "$ICON_DIR" -name 'convertino.png' -delete 2>/dev/null || true
   integrations remove
@@ -74,7 +89,7 @@ else
   echo "Can't find Convertino binaries next to this script."; exit 1
 fi
 
-pkill -f "$APP_DIR/convertino" 2>/dev/null || true
+stop_app
 say "Installing to $APP_DIR"
 rm -rf "$APP_DIR"; mkdir -p "$APP_DIR" "$BIN_DIR" "$APPS_DIR"
 cp -r "$SRC/." "$APP_DIR/"
