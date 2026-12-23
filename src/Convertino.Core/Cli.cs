@@ -15,7 +15,7 @@ public static class Cli
     public static readonly string Version = typeof(Cli).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
     public static bool IsCommand(string[] args) =>
-        args.Length > 0 && args[0] is "convert" or "run" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "lang-check" or "update" or "--help" or "-h" or "help" or "--version" or "-v";
+        args.Length > 0 && args[0] is "convert" or "run" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "lang-check" or "photo-selftest" or "update" or "--help" or "-h" or "help" or "--version" or "-v";
 
     public static async Task<int> Run(string[] args, TextWriter? output = null)
     {
@@ -55,6 +55,8 @@ public static class Cli
                 }
                 case "lang-check":
                     return LangCheck.Run(args.Length > 1 ? args[1] : null, o);
+                case "photo-selftest": // dev
+                    return await Services.PhotoSelfTest.Run(args.Length > 1 ? args[1] : Path.Combine(Paths.Temp, "photo-selftest"), o);
                 case "--version" or "-v":
                     o.WriteLine($"Convertino {Version}");
                     return 0;
