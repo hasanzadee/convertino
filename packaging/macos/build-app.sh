@@ -35,8 +35,16 @@ rm -rf "$(dirname "$ICONSET")"
 # Ad-hoc signature (no Apple Developer ID): every file in MacOS/ (codesign wants the managed .dlls signed too),
 # then the bundle, which signs the main executable and seals Info.plist, so macOS keeps one identity for Convertino
 # in Privacy & Security. Gatekeeper still treats it as unsigned — see the README.
-find "$APP/Contents/MacOS" -type f ! -name convertino -print0 | xargs -0 codesign --force --sign - --timestamp=none
-codesign --force --sign - --timestamp=none "$APP"
-codesign --verify --strict --verbose=1 "$APP"
+sign_app() {
+  find "$APP/Contents/MacOS" -type f ! -name convertino -print0 | xargs -0 codesign --force --sign - --timestamp=none &&
+  codesign --force --sign - --timestamp=none "$APP" &&
+  codesign --verify --strict --verbose=1 "$APP"
+}
+# a CI Mac whose clock is being corrected fails with "timestamps differ by … seconds": once it has settled, signing works
+for try in 1 2 3 4 5; do
+  if sign_app; then break; fi
+  if [ "$try" = 5 ]; then echo "codesign failed"; exit 1; fi
+  echo "signing failed, trying again in 20 s"; sleep 20
+done
 
 echo "$APP ($VERSION, $ARCH)"
