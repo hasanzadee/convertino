@@ -45,6 +45,8 @@ public static partial class Receipts
         public double Less, More;
         /// <summary>Every amount called a total, 0 the plainest, 2 a balance; and whether its line has others.</summary>
         public List<(Num Value, int Rank, bool Several)> Said = [];
+        /// <summary>Amounts under the last of the totals.</summary>
+        public List<Num> Below = [];
         /// <summary>Which pages of the file it is on, when there are several papers in it.</summary>
         public string Part = "";
         public void Doubt(string key, string note) => Notes[key] = Join(Notes.GetValueOrDefault(key, ""), note);
@@ -288,7 +290,7 @@ public static partial class Receipts
         static string Tidy(string s)
         {
             s = Regex.Replace(s, @"^\s*(000|OOO)(?=\s*[«""“”„\p{L}])", "ООО");
-            s = Regex.Replace(s, @"[,;]?\s*\b(ИНН|VÖEN|VOEN|КПП|VAT|Tax)\b.*$", "", RegexOptions.IgnoreCase);
+            s = Regex.Replace(s, @"[,;]?\s*\b(ИНН|V[ÖO0]EN|КПП|VKN|TCKN|V\.?D|VAT|Tax|EIN|GSTIN)\b.*$", "", RegexOptions.IgnoreCase);
             return Regex.Replace(s, @"\s+", " ").Trim(' ', ',', ':', ';', '-', '|', '_', '.', '~').Trim() is var t && Regex.IsMatch(s, @"\.\s*$") && t.Length > 0 && LegalRx.IsMatch(Fold(t + ".")) ? t + "." : t;
         }
         for (int i = 0; i < lines.Count; i++)
@@ -328,7 +330,7 @@ public static partial class Receipts
         (Col.Other, Rx(@"^(скидка.*|discount.*|vat.*|ндс.*|edv.*|kdv.*|tax.*|ставка.*)$")),
     ];
 
-    static bool Ends(string fold) => Less.IsMatch(fold) || Balance.IsMatch(fold) || TotalRx.IsMatch(fold) || NetRx.IsMatch(fold) || VatRx.IsMatch(fold) || PaidRx.IsMatch(fold);
+    static bool Ends(string fold) => Off(fold) || Balance.IsMatch(fold) || TotalRx.IsMatch(fold) || NetRx.IsMatch(fold) || VatRx.IsMatch(fold) || PaidRx.IsMatch(fold);
 
     /// <summary>A table under a line of headings; null when there is none.</summary>
     static List<Item>? Table(IReadOnlyList<PaperText.Line> lines, List<string> fold, bool comma)
@@ -341,6 +343,7 @@ public static partial class Receipts
             for (int c = 0; c < cells.Count; c++)
             {
                 var name = Fold(PaperText.Line.Say(cells[c])).Trim(' ', ':', '.', '|');
+                name = Regex.Replace(name, @"[,\s]*[(]?\b(azn|man\w*|tl|try|eur|usd|gbp|rub|руб\w*|р)\.?[)]?$|[,\s]*[(]?[$€£₼₺₽][)]?$", ""); // "Amount, EUR"
                 cols.Add((Heads.FirstOrDefault(x => x.Is.IsMatch(name)).Col, lines[h].X1(c), lines[h].X2(c)));
             }
             var kinds = cols.Select(c => c.Col).Where(c => c != Col.None).Distinct().ToList();

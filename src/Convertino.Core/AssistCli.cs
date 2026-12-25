@@ -32,9 +32,13 @@ static class AssistCli
                convertino ask <file> --summary         a short summary
                … [--out answer.md]                     keep it as Markdown or .txt (a new file)
 
-        exit code: 0 answered, 3 the document doesn't say, 1 failed, 2 wrong call
+          --hidden                                take the hidden sheets, rows and columns of a workbook too (left out without it)
 
-        PDFs, Word and other documents, text, books, mail, spreadsheets and subtitles. Quotes are checked against the file.
+        exit code: 0 answered, 4 answered but not confirmed by the quotes, 3 the document doesn't say, 1 failed, 2 wrong call
+
+        PDFs, Word and other documents, text, books, mail, spreadsheets and subtitles. What is checked: that the quotes stand in
+        the file, and that the numbers, dates and "not"s of the answer stand in the quotes. Not whether they answer the question:
+        check what matters in the document itself.
 
         {Engines}
         """;
@@ -42,7 +46,7 @@ static class AssistCli
     sealed class Options
     {
         public string? Engine, Url, Model, Save, Out;
-        public bool Agree, Dry, Yes, Summary, Help;
+        public bool Agree, Dry, Yes, Summary, Hidden, Help;
         public List<string> Rest = [];
         public string? Bad;
     }
@@ -64,6 +68,7 @@ static class AssistCli
                 case "--dry-run": o.Dry = true; break;
                 case "--yes" or "-y": o.Yes = true; break;
                 case "--summary": o.Summary = true; break;
+                case "--hidden": o.Hidden = true; break;
                 case "--help" or "-h": o.Help = true; break;
                 default:
                     if (a[i].StartsWith("--")) o.Bad ??= a[i]; else o.Rest.Add(a[i]);
@@ -99,14 +104,16 @@ static class AssistCli
         Console.CancelKeyPress += h;
         try
         {
-            var doc = await Asking.Open(files[0], _ => { }, stop.Token);
+            if (!Assistant.Offered) { o.WriteLine(L.T("AI petals are turned off in the panel, so no model is used")); return 1; }
+            var doc = await Asking.Open(files[0], _ => { }, stop.Token, opt.Hidden);
+            // before anything is sent
+            if (doc.Hidden != null) o.WriteLine((opt.Hidden ? L.T("Hidden in this file and used too: {0}", doc.Hidden) : L.T("Hidden in this file and left out: {0}", doc.Hidden) + " (--hidden)") + "\n");
             var chat = await Open(opt, Sent.Document, stop.Token);
             var question = opt.Summary ? null : opt.Rest[1];
             var r = question == null ? await Asking.Summary(doc, chat, "the language it is written in", _ => { }, stop.Token) : await Asking.Answer(doc, chat, question, _ => { }, stop.Token);
             o.WriteLine(Asking.AsText(r));
-            if (doc.Left != null && !opt.Summary) o.WriteLine("\n" + doc.Left);
             if (opt.Out != null) o.WriteLine("\n" + Asking.Save(files[0], question, r, Path.GetFullPath(opt.Out)));
-            return r.Found ? 0 : 3;
+            return !r.Found ? 3 : r.Unsure != null ? 4 : 0;
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { return 130; }
         catch (Exception ex) when (ex is not OutOfMemoryException) { Log.Error("ask", ex); o.WriteLine(Jobs.Friendly(ex)); return 1; }

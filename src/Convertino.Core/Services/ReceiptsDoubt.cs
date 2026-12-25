@@ -16,6 +16,9 @@ public static partial class Receipts
         More = Rx(@"^\W*(shipping|delivery|postage|freight|handling|service\s*(charge|fee)|tip|gratuity|доставка|обслуживание|catdirilma|kargo|nakliye|servis\s*(ucreti|haqqi)|xidmet\s*haqqi)\b"),
         Rates = Rx(@"\b(rate|rates|exchange|equivalent|курс\w*|эквивалент\w*|mezenne\w*|kurs\w*|kur|ekvivalent\w*|karsiligi)\b");
 
+    /// <summary>A line about a discount, "Di scount" too: engines put spaces where the letters stand apart.</summary>
+    static bool Off(string fold) => Less.IsMatch(fold) || Less.IsMatch(Regex.Replace(fold, @"(?<=\p{L}) (?=\p{L})", ""));
+
     /// <summary>What the paper says it comes to, by how plainly it says so.</summary>
     readonly record struct Said(Num Value, int Rank, int Line, bool Several);
 
@@ -34,7 +37,7 @@ public static partial class Receipts
         {
             var f = fold[i];
             if (TaxRx.IsMatch(f)) continue;
-            if (Less.IsMatch(f)) { if (Last(i).Item1 is { } d) p.Less += Math.Abs(d.Value); continue; }
+            if (Off(f)) { if (Last(i).Item1 is { } d) p.Less += Math.Abs(d.Value); continue; }
             if (More.IsMatch(f)) { if (!Fuller(i) && Last(i).Item1 is { } d) p.More += d.Value; continue; }
             if (NetRx.IsMatch(f)) { if (Last(i) is ({ } net, var two)) { if (p.Net == null) { p.Net = net; if (two) p.Doubt("net", L.T("More than one amount on this line")); } else if (p.Net.Value.Value != net.Value) p.Doubt("net", L.T("The paper also says {0}", net.Raw)); } continue; }
             if (VatRx.IsMatch(f) || OfTax.IsMatch(f))
@@ -60,6 +63,9 @@ public static partial class Receipts
             said.Add(new(t, m.Groups["a"].Success ? 0 : 1, i, several));
             if (Apart(lines[i].Text, comma) is { } whole) said.Add(new(whole, m.Groups["a"].Success ? 0 : 1, i, false));
         }
+        // "Cəmi 195.72" and further down, under a label that wasn't read, 219.40
+        if (said.Count > 0) p.Below = lines.Skip(said.Max(x => x.Line) + 1).Where((l, i) => l.Text.Any(char.IsLetter) && !PaidRx.IsMatch(Fold(l.Text)) && !Counted.IsMatch(Fold(l.Text)) && !TaxRx.IsMatch(Fold(l.Text)) && !VatRx.IsMatch(Fold(l.Text)) && !Rates.IsMatch(Fold(l.Text)))
+            .SelectMany(l => Numbers(l.Text, comma)).Where(n => n.Decimals == 2).ToList();
         p.Said = [.. said.Select(x => (x.Value, x.Rank, x.Several))];
 
         // "Shipping crate  2  15.00  30.00" is goods
@@ -84,6 +90,7 @@ public static partial class Receipts
         // "Cəmi 4 776,00 / Yekun 5 635,68": the first is the sum before tax
         if (p.Net == null && p.Vat is { } tax) p.Net = distinct.Where(x => Near(x.Value.Value + tax.Value, best.Value.Value, .02)).Select(x => (Num?)x.Value).FirstOrDefault();
         if (p.Said.Any(x => x.Several && x.Value.Value == best.Value.Value) && !Borne(p, best.Value.Value)) p.Doubt("total", L.T("More than one amount on this line"));
+        if (p.Below.FirstOrDefault(n => n.Value > best.Value.Value + .02 && n.Value < best.Value.Value * 2) is { Raw: not null } more) p.Doubt("total", L.T("A larger amount stands below it: {0}", more.Raw));
         // another total the sums don't account for: a balance, a second paper, a digit misread
         var other = distinct.Where(x => x.Value.Value != best.Value.Value && x.Value.Value != p.Net?.Value && !(x.Rank == 2 && Borne(p, best.Value.Value)) && !Near(x.Value.Value - p.Less + p.More, best.Value.Value, .02) && !(Borne(p, best.Value.Value) && Near(x.Value.Value, Sum(p), .02))).ToList();
         if (other.Count > 0) p.Doubt("total", L.T("The paper also says {0}", other[0].Value.Raw));
@@ -187,7 +194,7 @@ public static partial class Receipts
 
     // ---------- was it read right? ----------
 
-    static readonly Regex Broken = new(@"[|~{}\\<>^_¢©®¬¦§]|\p{IsCyrillic}[A-Za-zƏəıİ]|[A-Za-zƏəıİ]\p{IsCyrillic}|\p{L}[01](?=\p{Ll})|\p{Ll}\p{Lu}{1}\p{Ll}*(?!\p{L})(?<=\p{Ll}\p{Lu}\p{Ll}*)|[?!]\p{L}|[0oOоО]/[0oOоО]|(?<!\p{L})l[bcdfghjkmnpqrstvwxz]|\d\s*[1lIn]t?(?![\p{L}\d])(?<=\d\s*[lIn]t?|\d\s+1|\p{L}\s+11)|(?<!\p{L})\p{Lu}{2}\p{Ll}{2}", RegexOptions.CultureInvariant);
+    static readonly Regex Broken = new(@"[|~{}\\<>^_¢©®¬¦§]|\p{IsCyrillic}[A-Za-zƏəıİ]|[A-Za-zƏəıİ]\p{IsCyrillic}|\p{L}[01](?=\p{Ll})|\p{Ll}\p{Lu}{1}\p{Ll}*(?!\p{L})(?<=\p{Ll}\p{Lu}\p{Ll}*)|[?!]\p{L}|[0oOоО]/[0oOоО]|(?<!\p{L})l[bcdfghjkmnpqrstvwxz]|\d\s*[1lIn]t?(?![\p{L}\d])(?<=\d\s*[lIn]t?|\d\s+1|\p{L}\s+11)|(?<!\p{L})\p{Lu}{2}\p{Ll}{2}|(?<=\p{Ll}\s+)I+$|\p{Ll}\d+(?!\p{L}|\d)|^\d{4,}\s|\s\d+t?$", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// A picture can be misread without anything looking wrong. What the sums bear out stands; the rest has to come out the same when
@@ -213,16 +220,25 @@ public static partial class Receipts
         bool strange = !Regex.IsMatch(all, "[əƏ]") && fold.Any(f => Regex.IsMatch(f, @"\b(v[o0]en|e?dv|yekun|mebl\w*|cemi|manat|qaime|qebz)\b")) || !Regex.IsMatch(all, "[ışğİŞĞ]") && fold.Any(f => Regex.IsMatch(f, @"\b(vkn|kdv|topkdv|toplam|tutar|fatura)\b"));
         var letters = L.T("Read without some of the letters of its language");
 
-        if (p.Seller.Length > 0) { if (!Text(p.Seller)) p.Doubt("seller", twice); else if (strange) p.Doubt("seller", letters); }
+        foreach (var i in p.Items) if (i.Name.Length > 0 && !i.Name.Any(char.IsLetter)) i.Doubt(Cell.Name, L.T("No name was found"));
+        if (p.Seller.Length > 0) { if (!Text(p.Seller)) p.Doubt("seller", twice); else if (strange || Regex.IsMatch(p.Seller, @"\b(Sti|STI|A\.S)\b")) p.Doubt("seller", letters); }
         if (p.Tax.Length > 0 && !Same(p.Tax)) p.Doubt("tax", twice);
         if (p.Number.Length > 0 && !(Same(p.Number) && p.Source.Again.Any(a => a.Text.Contains(p.Number, StringComparison.Ordinal)))) p.Doubt("number", twice);
         if (p.Date != null && !Same(p.DateRaw)) p.Doubt("date", twice);
+        // "Сахар-песок" read with Latin letters that look the same
+        bool cyrillic = all.Count(c => c is >= 'Ѐ' and <= 'ӿ') > all.Count(char.IsLetter) / 2;
+        // "391.44" cut to "391": the paper writes its amounts with cents
+        bool cents = p.Items.SelectMany(i => new[] { i.Price, i.Sum }).Count(n => n is { Decimals: 2 }) * 2 > p.Items.Count;
         bool borne = p.Total is { } t && Borne(p, t.Value);
         foreach (var (key, n) in new[] { ("total", p.Total), ("net", p.Net), ("vat", p.Vat) }) if (n is { } x && !borne && !Digits(x)) p.Doubt(key, twice);
         foreach (var i in p.Items)
         {
             if (i.Name.Length > 0) { if (!Text(i.Name)) i.Doubt(Cell.Name, twice); else if (strange) i.Doubt(Cell.Name, letters); }
+            if (cyrillic && i.Name.Any(char.IsLetter) && !i.Name.Any(c => c is >= 'Ѐ' and <= 'ӿ')) i.Doubt(Cell.Name, L.T("Read with the letters of another alphabet"));
             if (i.Code.Length > 0 && !Same(i.Code)) i.Doubt(Cell.Code, twice);
+            if (cents) foreach (var (cell, n) in new[] { (Cell.Price, i.Price), (Cell.Sum, i.Sum) }) if (n is { Decimals: 0 }) i.Doubt(cell, L.T("Read without cents, unlike the rest"));
+            // a lone amount may have landed in the wrong column
+            if (i is { Qty: { } lone, Price: null } && lone.Decimals == 2) i.Doubt(Cell.Qty, L.T("Nothing on the paper confirms it"));
             if (i is { Qty: not null, Price: not null, Sum: not null } && (i.Marks & Cell.Numbers) == 0) continue;
             foreach (var (cell, n) in new[] { (Cell.Qty, i.Qty), (Cell.Price, i.Price), (Cell.Sum, i.Sum) }) if (n is { } x && !(cell == Cell.Sum && borne) && !Digits(x)) i.Doubt(cell, twice);
         }

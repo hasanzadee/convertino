@@ -196,7 +196,6 @@ public sealed class DoWindow : AssistWindow
     public DoWindow(IReadOnlyList<string> files) : base(Sent.Request, L.T("Do it"), Named(files), 640, 560)
     {
         _files = files;
-        _words.MaxLength = DoIt.MaxRequest;
         _words.TextWrapping = TextWrapping.Wrap;
         _words.MaxHeight = 90;
         var hint = Wrapped(L.T("Say what to do, for example: under 5 MB, without the GPS, as a PDF"), 12.5, dim: true);
@@ -353,19 +352,20 @@ public sealed class AskWindow : AssistWindow
     readonly TextBox _words = PdfEditors.Box("");
     readonly ScrollViewer _scroll;
     readonly Button _ask, _summary, _which;
+    /// <summary>Only there when the workbook hides something. Unticked: that isn't read, and so isn't sent.</summary>
+    readonly CheckBox _hidden = PdfEditors.Check("", false);
     Asking.Doc? _doc;
 
     public AskWindow(string file) : base(Sent.Document, L.T("Ask"), Path.GetFileName(file), 700, 640)
     {
         _file = file;
-        _words.MaxLength = 1000;
         _words.TextWrapping = TextWrapping.Wrap;
         _words.MaxHeight = 90;
         _ask = Accent(L.T("Ask"), () => _ = Ask(Words));
         _summary = Kit.Btn(L.T("Short summary"), () => _ = Ask(null));
         _which = Kit.Btn("", () => { SetupPanel.IsVisible = !SetupPanel.IsVisible; });
         SetupPanel.IsVisible = !AssistForm.Ready;
-        _talk.Children.Add(Wrapped(L.T("Ask about this document, in any language. Answers come with the places they rest on, and quotes are checked against the file."), 13, dim: true));
+        _talk.Children.Add(Wrapped(L.T("Ask about this document, in any language. Answers come with the places they rest on; check what matters in the document itself."), 13, dim: true));
 
         var all = new DockPanel();
         void Add(Control e, Dock d) { DockPanel.SetDock(e, d); all.Children.Add(e); }
@@ -377,6 +377,8 @@ public sealed class AskWindow : AssistWindow
         Add(Foot(_ask), Dock.Bottom);
         var question = new Border { Child = _words, Margin = new Thickness(16, 8, 16, 0) };
         Add(question, Dock.Bottom);
+        (_hidden.IsVisible, _hidden.Margin) = (false, new Thickness(16, 6, 16, 0));
+        Add(_hidden, Dock.Bottom);
         Add(Question, Dock.Bottom);
         _scroll = new ScrollViewer { Content = _talk, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         var box = new Border { Child = _scroll, ClipToBounds = true, Margin = new Thickness(16, 6, 16, 0), CornerRadius = new CornerRadius(10) };
@@ -386,9 +388,19 @@ public sealed class AskWindow : AssistWindow
         _words.AddHandler(KeyDownEvent, (_, e) => { if (e.Key == Key.Enter && !e.KeyModifiers.HasFlag(KeyModifiers.Shift)) { e.Handled = true; _ = Ask(Words); } }, RoutingStrategies.Tunnel);
         _words.TextChanged += (_, _) => _ask.IsEnabled = Working == null && Words.Trim().Length > 0;
         _ask.IsEnabled = false;
-        Opened += (_, _) => _words.Focus();
+        _hidden.IsCheckedChanged += (_, _) => _doc = null;
+        Opened += (_, _) => { _words.Focus(); _ = Secret(); };
         Chosen();
     }
+
+    async Task Secret()
+    {
+        if (!Sheets.IsSheet(_file)) return;
+        try { if (await Task.Run(() => Sheets.HiddenIn(_file).Said) is { Length: > 0 } said) DevHidden(said); }
+        catch (Exception ex) { Log.Error("ask: hidden", ex); } // asking will say what is wrong with the file
+    }
+
+    internal void DevHidden(string said) { _hidden.Content = Wrapped(L.T("This file hides something: {0}. Use that too", said), 12.5); _hidden.IsVisible = true; }
 
     protected override void Chosen()
     {
@@ -405,13 +417,13 @@ public sealed class AskWindow : AssistWindow
         await Work(question == null ? L.T("Reading and summing up…") : L.T("Looking for the answer…"), async (chat, progress, ct) =>
         {
             SetupPanel.IsVisible = false;
-            _doc ??= await Asking.Open(_file, progress, ct);
+            _doc ??= await Asking.Open(_file, progress, ct, _hidden.IsChecked == true);
             progress(0);
             var doc = _doc;
             var r = question == null ? await Task.Run(() => Asking.Summary(doc, chat, Asking.Tongue, progress, ct), ct) : await Task.Run(() => Asking.Answer(doc, chat, question, progress, ct), ct);
             Add(question, r);
             if (question != null && Words.Trim() == question) _words.Text = "";
-            Say(question != null && doc.Left != null ? doc.Left : "");
+            Say("");
         });
         _words.Focus();
     }
@@ -429,10 +441,13 @@ public sealed class AskWindow : AssistWindow
             bar.BorderBrush = B(T.AccentA);
             item.Children.Add(bar);
         }
-        if (r.Warning != null) { var w = Wrapped(r.Warning, 12); w.Foreground = B(T.Danger); w.Margin = new Thickness(0, 6, 0, 0); item.Children.Add(w); }
+        void Line(string? text, bool red) { if (text is not { Length: > 0 }) return; var w = Wrapped(text, 12, dim: !red); if (red) w.Foreground = B(T.Danger); w.Margin = new Thickness(0, 6, 0, 0); item.Children.Add(w); }
+        Line(r.Note, r.Unsure != null);
+        Line(r.Warning, true);
+        Line(r.Read, false);
         if (r.Found)
         {
-            var by = Wrapped(L.T("Answered by {0}. Check what matters in the document itself.", r.By), 11, dim: true);
+            var by = Wrapped(r.Foot, 11, dim: true);
             by.Margin = new Thickness(0, 6, 0, 6);
             item.Children.Add(by);
             var row = new WrapPanel();
@@ -465,6 +480,7 @@ public sealed class AskWindow : AssistWindow
     {
         base.Busy(on);
         _summary.IsEnabled = !on;
+        _hidden.IsEnabled = !on;
         _which.IsEnabled = !on;
         _ask.IsEnabled = !on && Words.Trim().Length > 0;
     }
