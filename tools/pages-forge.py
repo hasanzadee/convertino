@@ -3,7 +3,7 @@
 Needs Python and openssl; pyHanko judges too where it is installed. All of it is made for the test; no certificate here is worth anything.
 
 pages-forge.py odd                PDFs with something unusual about their pages, for arranging them
-pages-forge.py form               form.pdf, with an empty signature field called Later
+pages-forge.py form               form.pdf, with an empty signature field called Later; shared.pdf, the same with every list an object of its own and the pages turned
 pages-forge.py certs              a test root and people it vouches for, in the current folder
 pages-forge.py holds <pdf> <n>    it has n signatures; each one's bytes are as they were signed, says openssl, and the newest covers the whole file
 pages-forge.py hanko <pdf> <root.pem>  the same by pyHanko, which also looks at what each later signature added
@@ -65,6 +65,8 @@ def odd():
 
 def form():
     two('form.pdf', {9: '<</Type/Annot/Subtype/Widget/FT/Sig/T(Later)/F 4/Rect[50 50 250 100]/P 5 0 R>>', 5: '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 7 0 R/Annots[9 0 R]/Resources<</Font<</F 3 0 R>>>>>>'}, '/AcroForm<</Fields[9 0 R]>>')
+    page = '<</Type/Page/Parent 2 0 R/Rotate %d/MediaBox[0 0 595 842]/Contents %d 0 R/Annots %d 0 R/Resources<</Font<</F 3 0 R>>>>>>'
+    two('shared.pdf', {4: page % (0, 6, 12), 5: page % (90, 7, 13), 9: '<</Type/Annot/Subtype/Widget/FT/Sig/T(Later)/F 4/Rect[50 50 250 100]/P 5 0 R>>', 10: '<</Fields 11 0 R>>', 11: '[9 0 R]', 12: '[]', 13: '[9 0 R]'}, '/AcroForm 10 0 R')
 
 # ---------- judges ----------
 

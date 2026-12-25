@@ -195,7 +195,7 @@ public static class Seals
         {
             var d = new Doc(file, password);
             var sig = d.Repaired ? null : Fields(d).Where(f => f.V?.At("Contents") is Str c && c.From == from && c.To == to && d.Get(f.V.At("ByteRange")) is Arr r && r.SequenceEqual([0L, (long)from, (long)to, (long)(file.Length - to)])).Select(f => (Str)f.V!["Contents"]!).FirstOrDefault();
-            if (sig == null) throw new CryptographicException("it isn't where it should be");
+            if (sig == null) throw new CryptographicException(L.En("the signature isn't where it should be"));
             AsnDecoder.ReadEncodedValue(sig.Bytes, AsnEncodingRules.BER, out _, out _, out int n);
             var cms = new SignedCms(new ContentInfo(content()), true);
             cms.Decode(sig.Bytes.AsSpan(0, n));
@@ -299,7 +299,7 @@ public static class Seals
         var d = Open(src, password);
         Signable(d);
         var pages = d.Pages();
-        var fields = Fields(d);
+        var fields = Fields(d, pages);
         int next = d.Sections.Select(s => s.Trailer.At("Size") is long l and < 20_000_000 ? (int)l : 0).Append(d.Xref.Keys.Max() + 1).Max();
         var edits = new SortedDictionary<int, (int Gen, object? V)>();
         Ref New(object? v) { edits[next] = (0, v); return new(next++, 0); }

@@ -17,7 +17,7 @@ static class PdfSafe
         Check(path);
         try { return password == null ? PdfReader.Open(path, mode) : PdfReader.Open(path, password, mode); }
         // what PDFsharp does with a list of pages that names one which isn't there
-        catch (Exception ex) when (ex is NullReferenceException or InvalidCastException) { throw new IOException(L.En("The list of pages in this PDF is damaged. Save it once from the Pages window, then use that copy"), ex); }
+        catch (NullReferenceException ex) { throw new IOException(L.En("The list of pages in this PDF is damaged. Save it once from the Pages window, then use that copy"), ex); }
     }
 
     public static void Check(string path)

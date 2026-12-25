@@ -122,7 +122,7 @@ for f in no-page:T3,T1 stream-page:T2,T1; do
   grep -q 'should have 3 pages, but 2 could be read' run.log || { cat run.log; fail "${f%%:*}.pdf: nothing said about the page that is missing"; }
 done
 run pdf pages more-pages.pdf --order last-1; order 'more-pages (pages).pdf' 'T3 T2 T1'
-grep -q 'says it has 1 pages, but there are 3' run.log || { cat run.log; fail "more-pages.pdf: nothing said about the wrong number"; }
+grep -q 'is 1, but 3 were found' run.log || { cat run.log; fail "more-pages.pdf: nothing said about the wrong number"; }
 run pdf pages loop.pdf --order last-1; order 'loop (pages).pdf' 'T2 T1'
 run pdf pages broken.pdf --delete 1; grep -q 'is damaged' run.log || { cat run.log; fail "nothing said about the damage"; }
 run pdf pages a.pdf extras.pdf --delete 2-9; for w in 'tags for screen readers' 'scripts of added' 'article threads'; do grep -q "$w" run.log || { cat run.log; fail "nothing said about: $w"; }; done
@@ -146,7 +146,7 @@ for n in 'a (pages)' 'a (signed)'; do
   if [ "$(uname)" = Linux ]; then
     echo precious > target; ln -s target "$n.pdf.part"; run pdf "$@"; [ "$(cat target)" = precious ] && [ -L "$n.pdf.part" ] || fail "a link called $n.pdf.part was followed"; rm "$n.pdf.part" "$n.pdf"
     # a link that leads nowhere is somebody's, too
-    ln -s nowhere "$n.pdf"; "$BIN" pdf "$@" > out.log 2>&1 || true; [ -L "$n.pdf" ] && [ ! -e nowhere ] || fail "a link called $n.pdf was followed or replaced"; rm -f "$n"*.pdf
+    ln -s nowhere "$n.pdf"; run pdf "$@"; sound "$n (2).pdf"; [ -L "$n.pdf" ] && [ ! -e nowhere ] || fail "a link called $n.pdf was followed or replaced"; rm -f "$n"*.pdf
   fi
 done
 [ -z "$(find . -name '*.part')" ] || { find . -name '*.part'; fail "half a file was left"; }
@@ -205,13 +205,14 @@ if command -v openssl > /dev/null; then
     [ -z "$sigs" ] || { pdfsig -nocert "$1" > sig.log 2>&1 || true; [ "$(grep -c 'Signature is Valid' sig.log)" = "$2" ] || { cat sig.log; fail "$1: pdfsig"; }; }
   }
   # one after the other: unseen, with a picture, and once more; every earlier one must stay whole
-  for f in a b form; do
+  for f in a b form shared; do
     run pdf sign $f.pdf --cert anna.p12 --reason "I agree"; judged "$f (signed).pdf" 1
     run pdf sign "$f (signed).pdf" --cert ben.p12 --visible --image pic.png --page last; judged "$f (signed) (signed).pdf" 2
     run pdf sign "$f (signed) (signed).pdf" --cert anna.p12 --visible --page 1; judged "$f (signed) (signed) (signed).pdf" 3
     "$PY" -c 'import sys; a, b, c = (open(sys.argv[1] + " (signed)" * n + ".pdf", "rb").read() for n in (1, 2, 3)); assert b.startswith(a) and c.startswith(b)' $f || fail "$f: something was changed instead of added"
   done
   run pdf sign form.pdf --cert ben.p12 --field Later; judged 'form (signed) (2).pdf' 1
+  run pdf sign shared.pdf --cert ben.p12 --field Later --image pic.png; judged 'shared (signed) (2).pdf' 1
   echo "ok   up to three signatures in turn, each still whole by ${hanko:+pyHanko, }${sigs:+pdfsig, }openssl"
   # the judges are awake: a changed letter is noticed, and so is something at the end
   "$PY" - <<'E'

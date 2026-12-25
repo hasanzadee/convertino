@@ -196,9 +196,11 @@ static class NewFile
         try
         {
             using (f) write(f);
-            for (int tries = 0; ; tries++)
+            for (int tries = 0, next = 1; ; tries++)
             {
-                var dst = Paths.Beside(src, "pdf", suffix);
+                var dst = Paths.Beside(src, "pdf", next == 1 ? suffix : $"{suffix} ({next})");
+                // a link that leads nowhere doesn't count as a file, but the name is taken
+                if (tries < 20 && new FileInfo(dst).LinkTarget != null) { next++; continue; }
                 try { File.Move(half, dst, false); return dst; }
                 catch (IOException) when (tries < 20 && File.Exists(dst)) { } // somebody took the name just now: the next one
             }

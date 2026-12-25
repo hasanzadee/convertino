@@ -43,7 +43,7 @@ public sealed class PageSource
         long said = doc.Get(doc.DictAt(doc.Root.At("Pages"))?.At("Count")) is long n ? n : pages.Count;
         var name = System.IO.Path.GetFileName(path);
         var trouble = doc.Repaired ? L.T("{0} is damaged, and its pages were gathered again. Check that none is missing or in the wrong place", name)
-            : doc.Unread == 0 && said < pages.Count ? L.T("{0} says it has {1} pages, but there are {2}. Check that all of them belong there", name, said, pages.Count)
+            : doc.Unread == 0 && said < pages.Count ? L.T("The number of pages written in {0} is {1}, but {2} were found. Check that all of them belong there", name, said, pages.Count)
             : doc.Unread > 0 || said > pages.Count ? L.T("{0} should have {1} pages, but {2} could be read. Check that none is missing", name, Math.Max(said, pages.Count + doc.Unread), pages.Count) : null;
         bool Script(object? v) => doc.DictAt(v)?.At("S") is Name { V: "JavaScript" };
         return new()
@@ -53,7 +53,7 @@ public sealed class PageSource
             Scripts = doc.DictAt(doc.Root.At("Names"))?.At("JavaScript") != null || doc.Root.ContainsKey("AA") || Script(doc.Root.At("OpenAction")),
             // another program may count the pages of a file like this differently
             _open = doc.Crypt != null || trouble != null || pages.Where(p => p.Id != null).Select(p => p.Id).Distinct().Count() < pages.Count(p => p.Id != null) ? doc : null,
-            Pages = [.. pages.Select((p, i) => { var f = doc.Frame(p.All); return (f.ViewW, f.ViewH, labels[i].Text); })],
+            Pages = [.. pages.Select((p, i) => { var f = doc.Frame(p.All); return (f.ViewW, f.ViewH, Seals.Clean(labels[i].Text)); })],
         };
     }
 
