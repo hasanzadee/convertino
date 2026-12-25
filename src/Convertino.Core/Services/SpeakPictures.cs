@@ -116,7 +116,7 @@ public static partial class SpeakText
             {
                 var text = new StringBuilder();
                 foreach (var line in g.GroupBy(w => w.Line)) text.AppendJoin(' ', line.Select(w => w.Text)).Append('\n');
-                if (text.ToString().Count(char.IsLetterOrDigit) >= 3) g.Key.Text = Seen(text.ToString(), no, g.Key.Big && has == 0 ? pages : 1, left);
+                if (Worded(text.ToString())) g.Key.Text = Seen(text.ToString(), no, g.Key.Big && has == 0 ? pages : 1, left);
             }
         }
         catch (Exception e) when (e is not (OperationCanceledException or OutOfMemoryException)) { failed = true; Log.Info($"read aloud: page {no + 1}: {e.Message}"); }
@@ -127,6 +127,20 @@ public static partial class SpeakText
         // a word or two of a whole page: the rest of the scan couldn't be read
         foreach (var s in sheet.Spots.Where(s => s.Big && s.Text.Count > 0 && s.Over < 600 && s.Text.Sum(t => t.Count(char.IsLetterOrDigit)) < 25)) left.Add(LeftOut.PartPages, 1);
         sheet.Spots.RemoveAll(s => s.Text.Count == 0);
+    }
+
+    /// <summary>Words, not the scattered letters that recognition sees in a photo or in a page that lies on its side.</summary>
+    static bool Worded(string text)
+    {
+        int all = 0, good = 0;
+        foreach (var w in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            int n = w.Count(char.IsLetterOrDigit);
+            all += n;
+            // Chinese and Japanese signs may come one by one
+            if (n > 1 || w.Any(c => c >= '\u2E80')) good += n;
+        }
+        return all >= 3 && good * 2 > all;
     }
 
     // ---------- documents, books, pages ----------
@@ -157,7 +171,7 @@ public static partial class SpeakText
             try
             {
                 var text = (await Platform.Current.Ocr(await Task.Run(() => Large(data), ct))).Text;
-                if (text.Count(char.IsLetterOrDigit) >= 3) r[src] = Seen(text, 0, 1, new());
+                if (Worded(text)) r[src] = Seen(text, 0, 1, new());
             }
             catch (Exception e) when (e is not (OperationCanceledException or OutOfMemoryException)) { Log.Info($"read aloud: picture: {e.Message}"); }
         }

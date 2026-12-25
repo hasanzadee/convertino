@@ -425,9 +425,9 @@ E
   begin; kill -9 $P; wait $P 2> /dev/null || true; gone "$C" 5 || fail "it records on after the app is gone"; echo "ok   it ends with the app"
   begin deaf; kill -9 $P; wait $P 2> /dev/null || true; gone "$C" 45 || fail "one that doesn't listen records on"; echo "ok   even if it doesn't listen"
   # a program at a path of its own, so that it can be told from others; and two of the user's that only look at its file
-  rm -rf prog; "$BIN" record-selftest prog hang tool "$(command -v tail)" -f {} > tool.log 2>&1 & P=$!
+  rm -rf prog; mkfifo nothing; "$BIN" record-selftest prog hang tool "$(command -v cp)" nothing {} > tool.log 2>&1 & P=$!
   for _ in $(seq 60); do grep -q "^recording" tool.log && break; sleep .5; done; sleep 2; C="$(sed -n 's/^recording //p' tool.log)"; kill -0 "$C" || { cat tool.log; fail "the stand-in doesn't run"; }
-  F="$(find "$PWD/prog" -name '*.part.mov')"; tail -f "$F" & O=$!; "$PY" -c 'import time; time.sleep(600)' "$F" & O2=$!
+  F="$(ps -ww -o command= -p "$C" | sed 's/.*nothing //')"; case "$F" in *.part.mov) echo x > "$F" ;; *) fail "no file on its command line: $F" ;; esac; tail -f "$F" > /dev/null & O=$!; "$PY" -c 'import time; time.sleep(600)' "$F" & O2=$!
   L="$(ps -A -o pid= -o ppid= | awk -v c="$C" '$2 == c { print $1 }')"; kill -9 $P $L; wait $P 2> /dev/null || true; sleep 2; kill -0 "$C" || fail "the leftover ended by itself, so nothing was tested"
   "$BIN" record-selftest prog recover > rec.log 2>&1 || { cat rec.log; fail "recover"; }
   gone "$C" 2 || fail "a leftover records on after the next start"; kill -0 $O && kill -0 $O2 || fail "a stranger's program was ended"; kill -9 $O $O2; wait $O $O2 2> /dev/null || true
@@ -456,7 +456,7 @@ E
     rm -rf prog; "$BIN" record-selftest prog tool "$PY" late.py {} slow > tool.log 2>&1 || { cat tool.log; fail "a stretch that takes long to finish"; }
     f="$(find prog -type f)"; [ "$(printf '%s\n' "$f" | wc -l | tr -d ' ')" = 1 ] && [ "$(DUR "$f")" -ge 3 ] && ! grep -q note= tool.log || { ls -la prog; cat tool.log; fail "a stretch that takes long to finish is missing"; }; echo "ok   a stretch that takes 14 s to finish is in the video: $(DUR "$f") s"
     rm -rf prog; "$BIN" record-selftest prog tool "$PY" late.py {} broken > tool.log 2>&1 || { cat tool.log; fail "a stretch nobody can read"; }
-    f="$(find prog -name '*damaged*')"; [ "$(find prog -type f | wc -l | tr -d ' ')" = 2 ] && [ "$(wc -c < "$f" | tr -d ' ')" = 200000 ] && grep -q "Part 1 of 2 can't be read.*$(basename "$f" .mov | tr '()' '..')" tool.log || { ls -la prog; cat tool.log; fail "a stretch nobody can read is gone, or nobody is told"; }; echo "ok   $(sed 's/.*note=//' tool.log | cut -c1-90)"
+    f="$(find prog -name '*damaged*')"; [ "$(find prog -type f | wc -l | tr -d ' ')" = 2 ] && [ "$(wc -c < "$f" | tr -d ' ')" = 200000 ] && grep -q "Part 1 of 2 can't be read.*$(basename "$f" .mov | tr '()' '..')" tool.log || { ls -la prog; cat tool.log; fail "a stretch nobody can read is gone, or nobody is told"; }; echo "ok   $(sed -n 's/.*note=//p' tool.log | cut -c1-90)"
     rm -rf prog; "$BIN" record-selftest prog limit tool "$@" > tool.log 2>&1 && [ "$(DUR "$(find prog -type f)")" -le 6 ] || { cat tool.log; fail "the time limit"; }; echo "ok   it ends when its time is up"
   fi ;;
 esac
