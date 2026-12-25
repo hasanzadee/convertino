@@ -213,8 +213,8 @@ public sealed class RecordBar : Window
                 all.Children.Add(hint);
                 break;
             case RecordStage.Countdown:
-                Add(Text(_session.Count.ToString(), 22, bold: true), 10);
-                Add(Text(L.T("Recording starts…")), 14);
+                if (_session.Count > 0) Add(Text(_session.Count.ToString(), 22, bold: true), 10);
+                Add(Text(_session.Count > 0 ? L.T("Recording starts…") : L.T("Choose in the window your desktop opens")), 14);
                 Add(Kit.Btn(L.T("Cancel"), _session.Cancel), 0);
                 break;
             case RecordStage.Recording or RecordStage.Paused:

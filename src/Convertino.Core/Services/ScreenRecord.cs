@@ -9,6 +9,8 @@ public interface IScreenSource : IDisposable
 {
     /// <summary>Puts what is on the screen now into the buffer (top-down BGRA, no gaps between rows); false: nothing changed since the last time.</summary>
     bool Grab(byte[] bgra);
+    /// <summary>No more pictures will come (the shared window was closed), so the recording is finished.</summary>
+    bool Ended => false;
 }
 
 /// <summary>A sound being recorded along: what the computer plays, or the microphone.</summary>
@@ -180,6 +182,7 @@ public sealed class Recorder : IRecording
                 }
                 if (last) break;
                 if (now >= most.TotalSeconds) { Note = _options.Gif ? L.En("A GIF ends after {0} minutes", (int)most.TotalMinutes) : L.En("A recording ends after {0} hours", (int)most.TotalHours); Stop(); continue; }
+                if (_screen.Ended) { Note = L.En("The desktop stopped sharing, so the recording ended"); Stop(); continue; }
                 if (now - checkedAt > 2)
                 {
                     checkedAt = now;

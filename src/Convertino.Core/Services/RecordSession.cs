@@ -104,13 +104,13 @@ public sealed class RecordSession
             var options = new RecordOptions(Gif, Pointer, CanSound && Sound && !Gif, CanMic && Mic && !Gif);
             // meanwhile, so a missing microphone or a full disk is known before anybody begins to talk
             opening = Task.Run(() => _open(options));
-            if (Area.W == 0) { Changed?.Invoke(); await Task.WhenAny(opening, Task.Delay(-1, _cancel.Token)); }
+            if (Area.W == 0) { Changed?.Invoke(); await Task.WhenAny(opening, Task.Delay(-1, _cancel.Token)); if (opening.IsCompleted) await opening; }
             for (Count = 3; Count > 0; Count--)
             {
                 Changed?.Invoke();
-                await Task.WhenAny(Task.Delay(1000, _cancel.Token), opening.ContinueWith(t => t.IsFaulted ? Task.CompletedTask : Task.Delay(-1, _cancel.Token)).Unwrap());
+                await Task.WhenAny(Task.Delay(1000, _cancel.Token), opening.ContinueWith(t => t.IsFaulted || t.IsCanceled ? Task.CompletedTask : Task.Delay(-1, _cancel.Token)).Unwrap());
                 _cancel.Token.ThrowIfCancellationRequested();
-                if (opening.IsFaulted) await opening;
+                if (opening.IsFaulted || opening.IsCanceled) await opening;
             }
             _recording = await opening;
             _cancel.Token.ThrowIfCancellationRequested();
