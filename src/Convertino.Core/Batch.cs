@@ -528,7 +528,7 @@ public sealed class Batch
         var job = new Job
         {
             Inputs = [.. go.Select(f => f.Path)], Action = action, Where = Where, Token = _cts.Token,
-            Ask = ask == null ? null : async (title, text, yes, no, tip) => { bool a = await Once(ask, title, text, yes, no, tip); refused |= !a; return a; },
+            Ask = ask == null ? null : async (title, text, yes, no, tip) => { bool a = await Once(ask, title, text, yes, no, tip); refused = !a; return a; },
             OnProgress = p => { for (int k = 0; k < go.Count; k++) go[k].Fraction = Math.Clamp(p * go.Count - k, 0, 1); },
         };
         Exception? error = null;
