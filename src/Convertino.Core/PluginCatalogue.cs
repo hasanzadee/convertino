@@ -127,7 +127,7 @@ public static partial class PluginCatalogue
     public static View? Last => Remembered().View;
 
     // the same words in both panels and on the command line
-    public static string AskText => L.T("The list and the plugins are on GitHub. It sees your network address and what you ask for; nothing else is sent. Convertino asks only when you open or refresh the catalogue, or install from it.");
+    public static string AskText => L.T("The list and the plugins are on GitHub. It sees your network address, Convertino's version and what you ask for; nothing else is sent. Convertino asks only when you open or refresh the catalogue, or install from it.");
     public static string AboutText => L.T("Plugins are programs. Someone looked at each one before it was listed, which is no guarantee: every plugin still shows you its commands and waits for your yes.");
 
     // ---------- the list ----------

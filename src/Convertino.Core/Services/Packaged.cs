@@ -19,9 +19,6 @@ public static class Packaged
     /// <summary>Is there a package to ask Windows about, not only a pretended one?</summary>
     public static bool Real => Family != null;
 
-    /// <summary>First start of a Store copy that found no settings to take over.</summary>
-    public static bool Fresh { get; private set; }
-
     /// <summary>
     /// Settings of the Store copy: a real folder, which goes when the app is uninstalled. Not %APPDATA%\Convertino, where a
     /// packaged app changes a normal copy's files if they're there and gets private ones if they aren't, so nobody could say which.
@@ -33,9 +30,25 @@ public static class Packaged
         {
             if (Family == null) return null;
             var home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages", Family, "LocalState", "Convertino");
-            if (!Directory.Exists(home)) Fresh = !Import(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Convertino"), home);
+            if (!File.Exists(Path.Combine(home, "settings.json"))) FirstStart(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Convertino"), home);
             return home;
         }
+    }
+
+    /// <summary>
+    /// Take the normal copy's settings over; with none, begin with "Start with Windows" off, which the Store wants to be the
+    /// user's own choice. Written down at once, because the first start may be a command in a terminal and not the app.
+    /// </summary>
+    public static bool FirstStart(string from, string to)
+    {
+        if (Import(from, to)) return true;
+        try
+        {
+            Directory.CreateDirectory(to);
+            File.WriteAllText(Path.Combine(to, "settings.json"), "{\"LaunchAtStartup\":false}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // no log yet either; defaults then
+        return false;
     }
 
     /// <summary>A normal copy, whose own "Start with Windows" and right-click menu this one can't reach.</summary>
@@ -46,7 +59,7 @@ public static class Packaged
     /// Copy the settings over, all or nothing: what's half there would be taken for the user's. Not the AI models (large, and
     /// downloaded again when wanted), the log, or what can be undone, which only the copy that did it may undo.
     /// </summary>
-    public static bool Import(string from, string to)
+    static bool Import(string from, string to)
     {
         var half = to + ".new";
         try

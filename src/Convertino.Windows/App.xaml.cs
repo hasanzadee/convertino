@@ -57,7 +57,7 @@ public partial class App : Application
         if (e.Args.Length == 3 && e.Args[0] == "--packaged-selftest") // from, to: what a first start of the Store copy takes over
         {
             AttachConsole(-1);
-            Console.WriteLine($"packaged {Packaged.Is}, real {Packaged.Real}, imported {Packaged.Import(System.IO.Path.GetFullPath(e.Args[1]), System.IO.Path.GetFullPath(e.Args[2]))}");
+            Console.WriteLine($"packaged {Packaged.Is}, real {Packaged.Real}, imported {Packaged.FirstStart(System.IO.Path.GetFullPath(e.Args[1]), System.IO.Path.GetFullPath(e.Args[2]))}");
             Shutdown();
             return;
         }
@@ -259,7 +259,6 @@ public partial class App : Application
         TaskScheduler.UnobservedTaskException += (_, ex) => { Log.Error("task", ex.Exception); ex.SetObserved(); };
 
         Settings.Load();
-        if (Packaged.Fresh) { Settings.Current.LaunchAtStartup = false; Settings.Current.Save(); } // the Store wants that to be the user's own choice
         Theme.Apply(Settings.Current.Theme);
         Log.Info($"Convertino {Cli.Version} starting{(Packaged.Is ? " (Store)" : "")}");
         Images.WarmUp();

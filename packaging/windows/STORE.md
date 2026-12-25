@@ -77,7 +77,7 @@ The app finds out whether its own program folder belongs to a package ([`Package
 ### With a normal copy installed too
 
 - **Settings:** the first time it starts, the Store copy copies the normal copy's settings, recipes, plugins, signatures and keys. AI models (large) and the log stay behind. The normal copy's folder isn't changed, and after that each copy has its own.
-- **Two running at once:** both use the same lock, so the second one started doesn't stay. It opens the first one's panel, or simply leaves if Windows started it at sign-in.
+- **Two running at once:** both use the same lock, so the second one started doesn't stay. It opens the first one's panel. Only the Store copy knows that Windows started it at sign-in and then leaves quietly; so if both start with Windows and the normal copy comes second, the panel opens at sign-in until one of them is uninstalled.
 - The Store copy can't uninstall the normal one or stop it from starting with Windows. It says once that there are two and opens Windows' list of apps.
 
 ### Left out on purpose

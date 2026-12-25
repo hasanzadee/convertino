@@ -193,13 +193,20 @@ public sealed partial class TrayPanel
         if (s.Gone is { } gone) sp.Children.Add(Line(gone, 11.5));
         sp.Children.Add(Caption(L.N(s.FileCount, "{0} file in it. If it changes later, Convertino asks again.", "{0} files in it. If one changes later, Convertino asks again."), new Thickness(2, 4, 0, 0)));
         // "No" is the one that stands out
-        var no = Pill(L.T("Don't add it"), true, () => { Unstage(); Rebuild(); });
-        var yes = Pill(L.T("I trust it, allow"), false, () =>
+        void No() { Unstage(); Rebuild(); }
+        void Yes()
         {
             try { s.Accept(); Unstage(); }
             catch (Exception ex) { Log.Error("plugin", ex); Unstage(); _pluginSaid = Jobs.Friendly(ex); }
             Rebuild();
-        });
+        }
+        var no = Keyed(Pill(L.T("Don't add it"), true, No), No);
+        var yes = Keyed(Pill(L.T("I trust it, allow"), false, Yes), Yes);
+        // the keyboard starts at the name: Tab goes on to "No", and a small panel shows the card from its top, not its buttons
+        var top = (Control)sp.Children[0];
+        top.Focusable = true;
+        top.FocusAdorner = null;
+        top.AttachedToVisualTree += (_, _) => top.Focus();
         no.Padding = yes.Padding = new Thickness(12, 5, 12, 6);
         sp.Children.Add(new WrapPanel { Margin = new Thickness(-2, 8, 0, 0), Children = { no, yes } });
         return sp;

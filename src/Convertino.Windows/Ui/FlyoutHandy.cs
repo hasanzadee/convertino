@@ -191,13 +191,20 @@ public sealed partial class Flyout
         if (_pluginSaid != null) sp.Children.Add(Note(GlyphWarn, _pluginSaid, T.Danger));
         var buttons = new WrapPanel { Margin = new Thickness(-2, 8, 0, 0) };
         // "No" is the one that stands out
-        var no = Pill(L.T("Don't add it"), true, () => { Unstage(); Build(); });
-        var yes = Pill(L.T("I trust it, allow"), false, () =>
+        void No() { Unstage(); Build(); }
+        void Yes()
         {
             try { s.Accept(); Unstage(); }
             catch (Exception ex) { Log.Error("plugin", ex); Unstage(); _pluginSaid = Jobs.Friendly(ex); }
             Build();
-        });
+        }
+        var no = Keyed(Pill(L.T("Don't add it"), true, No), No);
+        var yes = Keyed(Pill(L.T("I trust it, allow"), false, Yes), Yes);
+        // the keyboard starts at the name: Tab goes on to "No", and a small panel shows the card from its top, not its buttons
+        var top = (FrameworkElement)sp.Children[0];
+        top.Focusable = true;
+        top.FocusVisualStyle = null;
+        top.Loaded += (_, _) => top.Focus();
         no.Padding = yes.Padding = new Thickness(12, 5, 12, 6);
         buttons.Children.Add(no);
         buttons.Children.Add(yes);

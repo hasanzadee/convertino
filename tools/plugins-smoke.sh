@@ -373,6 +373,7 @@ if [ "${OS:-}" = Windows_NT ]; then
     echo "== the Microsoft Store copy"
     CONVERTINO_PRETEND_PACKAGED=1 "$BIN" update > out.txt; says "from the Microsoft Store" out.txt "it doesn't update itself, and asks nobody"
     "$BIN" --packaged-selftest none taken > out.txt; says "packaged False, real False, imported False" out.txt "this copy isn't one, and nothing comes of nothing"
+    grep -q '"LaunchAtStartup":false' taken/settings.json || fail "a fresh Store copy would start with Windows unasked"; ok "a fresh one doesn't start with Windows by itself"; rm -rf taken
     mkdir -p old/models old/keys old/plugins/x old/plugins/.new-1; for f in settings.json convertino.log rename.json models/big.onnx keys/deepl.dpapi plugins/x/plugin.json plugins/.new-1/y recipes.json; do echo "$f" > "old/$f"; done
     find old -type f | xargs cat > before.txt
     "$BIN" --packaged-selftest old taken > out.txt; says "imported True" out.txt "a first start takes over the settings of a normal copy"
