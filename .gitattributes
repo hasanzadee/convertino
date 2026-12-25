@@ -8,3 +8,6 @@
 *.mp4 binary
 PKGBUILD text eol=lf
 *.webp binary
+# plugin sources: the packages are made with LF, so that's what a checkout shows too
+plugins/** text eol=lf
+plugins/packages/*.zip binary

@@ -256,6 +256,14 @@ public sealed class ToastWindow : Window
         s.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
     }
 
+    /// <summary>The text may take three lines, and stays long enough to read them.</summary>
+    public void Wrap()
+    {
+        _sub.TextWrapping = TextWrapping.Wrap;
+        _sub.MaxHeight = 49;
+        _life.Interval = TimeSpan.FromSeconds(12);
+    }
+
     /// <summary>A question with two answers that stays until answered; the text may take two lines.</summary>
     public void SetChoice(string title, string sub, string glyph, string yes, string no, Action<bool> answer, string? tip = null)
     {
