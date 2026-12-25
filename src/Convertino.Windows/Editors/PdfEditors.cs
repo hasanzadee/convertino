@@ -90,9 +90,9 @@ public static class PdfEditors
         return log;
     }
 
-    internal static void Shot(PdfEditor ed, Size size, string file)
+    internal static void Shot(Editor ed, Size size, string file)
     {
-        size = new(Math.Min(size.Width, ed.Preferred.Width), Math.Min(size.Height, ed.Preferred.Height));
+        if (ed is PdfEditor { Preferred: var most }) size = new(Math.Min(size.Width, most.Width), Math.Min(size.Height, most.Height));
         var shell = new EditorShell(ed, "document.pdf", size);
         var root = (FrameworkElement)shell.Content;
         shell.Content = null;

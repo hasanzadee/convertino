@@ -84,6 +84,7 @@ static class PdfMore
             }
             catch (Exception ex) { log.Add($"{name} FAILED: {ex}"); }
         }
+        PdfEditors.Shot(new PasswordEditor(L.T("Wrong password"), true), new Size(Math.Min(size.Width, 560), Math.Min(size.Height, 420)), $"{outDir}/ask-password.png");
         await Try("pages", () => Make("pages", New("pages", files[0], files[1])));
         var p12 = Path.Combine(outDir, "dev.p12");
         File.Delete(p12);
