@@ -58,6 +58,8 @@ public static class Speak
             var chapters = await SpeakText.Read(src, f => job.Report(k, n, f * .3), job.Token);
             var language = c.Language ?? Guess(chapters);
             var voice = SpeakVoices.Pick(c.Voice, language);
+            // the window looked at the first file only: another one in another language gets a voice of its own
+            if (i > 0 && c.Agreed && Guess(chapters) is var own && !Languages.Same(own, voice.Language) && SpeakVoices.For(own).Count > 0) voice = SpeakVoices.Pick(null, own);
             if (voice.Model != null) await Models.Require(job, voice.Model, c.Agreed);
             using var speaker = SpeakVoices.Open(voice, speed);
             seconds += await Task.Run(() => One(job, src, chapters, speaker, format, c.Split && chapters.Count > 1, f => job.Report(k, n, f)), job.Token);
@@ -79,7 +81,7 @@ public static class Speak
     }
 
     /// <summary>The beginning, about fifteen seconds of it, for "Listen" in the window.</summary>
-    public static async Task<string> Preview(IReadOnlyList<SpeakChapter> chapters, SpeakVoice voice, double speed, string wav, CancellationToken ct)
+    public static async Task<double> Preview(IReadOnlyList<SpeakChapter> chapters, SpeakVoice voice, double speed, string wav, CancellationToken ct)
     {
         using var speaker = SpeakVoices.Open(voice, speed);
         var text = chapters.SelectMany(c => c.Paragraphs).FirstOrDefault(p => p.Length > 60) ?? chapters[0].Paragraphs[0];
@@ -87,7 +89,7 @@ public static class Speak
         using var w = new Wav.Writer(wav, rate);
         w.Write(Trimmed(s, rate));
         w.Finish();
-        return wav;
+        return (double)s.Length / rate;
     }
 
     static async Task<double> One(Job job, string src, IReadOnlyList<SpeakChapter> chapters, ISpeaker speaker, string format, bool split, Action<double> report)
