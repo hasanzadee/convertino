@@ -128,6 +128,16 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 2 && e.Args[0] == "--queue-snapshot")
+        {
+            Settings.Load();
+            Theme.Apply(e.Args.Length > 2 ? e.Args[2] : Settings.Current.Theme);
+            if (e.Args.Length > 3) L.Use(e.Args[3]);
+            DevQueue.Snapshot(System.IO.Path.GetFullPath(e.Args[1]));
+            Shutdown();
+            return;
+        }
+
         if (e.Args.Length >= 2 && e.Args[0] == "--panel")
         {
             Settings.Load();

@@ -118,6 +118,7 @@ public static class Jobs
         if (e is UnauthorizedAccessException) return L.En("No permission to write next to the file");
         if (e is IOException && msg.Contains("being used")) return L.En("The file is open in another app");
         if (msg.Contains("NoDecodeDelegate") || msg.Contains("no decode delegate")) return L.En("This image format isn't supported");
+        if (e is ImageMagick.MagickCorruptImageErrorException) return L.En("The picture is damaged, or it isn't a picture");
         if (e.HResult == unchecked((int)0x800401D0)) return L.En("The clipboard is locked (another app, or the screen is locked)");   // CLIPBRD_E_CANT_OPEN
         return msg;
     }

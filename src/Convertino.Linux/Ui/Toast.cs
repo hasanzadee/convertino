@@ -189,6 +189,7 @@ public sealed class ToastWindow : Window
         if (_closing || !Running) return;
         _title.Text = look.Title;
         _sub.Text = look.Line;
+        ToolTip.SetTip(_card, look.Line + "\n" + L.T("Click to hide the card; the panel keeps the queue"));
         SetProgress(look.Progress);
         if (_pause?.Content is not IconView icon || icon.Key == (look.Paused ? "play" : "pause")) return;
         icon.Key = look.Paused ? "play" : "pause";

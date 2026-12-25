@@ -278,6 +278,7 @@ public sealed class ToastWindow : Window
         if (_closing || !Running) return;
         _title.Text = look.Title;
         _sub.Text = look.Line;
+        _card.ToolTip = look.Line + "\n" + L.T("Click to hide the card; the panel keeps the queue");
         SetProgress(look.Progress);
         if (_pause == null) return;
         _pause.Text = look.Paused ? "\uE768" : "\uE769";

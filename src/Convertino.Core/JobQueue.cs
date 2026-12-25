@@ -183,6 +183,7 @@ public static class JobQueue
             try { await b.Run(Ask(b)); }
             catch (Exception ex) { Log.Error($"queue {b.Id}", ex); b.Trouble(ex); }
             Ended(b);
+            OnRequest(b.Id); // one that came while it was stopping
             _ = Next();
         })));
     }
@@ -313,8 +314,7 @@ public static class JobQueue
             var ui = Platform.Current.Ui;
             ui.Post(async () =>
             {
-                bool go = await ui.Ask(new ScreenPoint(0, 0), L.T("Go on with the queue?"),
-                    cut.Count == 1 ? $"{L.Saved(cut[0].Info.EnglishVerb)} · {L.N(left, "{0} file left", "{0} files left")}" : L.N(left, "{0} file left", "{0} files left"),
+                bool go = await ui.Ask(new ScreenPoint(0, 0), L.T("Queue"), L.N(left, "Go on with {0} file?", "Go on with {0} files?"),
                     cut[0].Info.Icon, L.T("Continue"), L.T("Not now"), string.Join("\n", cut.Select(b => L.Saved(b.Info.EnglishVerb))));
                 if (go) foreach (var b in cut.Where(b => b.State == BatchState.Interrupted)) Resume(b);
             });
@@ -409,7 +409,7 @@ sealed class BatchCard(Batch b)
         if (made.Count == 0 || b.ResultsGone || _view == null) return;
         try
         {
-            bool keep = await Platform.Current.Ui.Ask(b.Where, L.T("Stopped: {0} of {1} done", b.Done, b.Files.Count), L.T("Keep the files that are ready?"), b.Info.Icon, L.T("Keep"), L.T("Delete"), null);
+            bool keep = await Platform.Current.Ui.Ask(b.Where, L.T("Stopped"), L.N(made.Count, "Keep the {0} file that is ready?", "Keep the {0} files that are ready?"), b.Info.Icon, L.T("Keep"), L.T("Delete"), null);
             if (!keep) await Task.Run(b.DeleteResults);
         }
         catch (Exception ex) { Log.Error("queue: keep results", ex); }

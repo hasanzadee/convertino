@@ -331,12 +331,12 @@ public sealed class Batch
 
     async Task RunAll(Func<string, string, string, string, string?, Task<bool>>? ask)
     {
+        using var poll = _kept ? new Timer(_ => Requests(), null, 700, 700) : null;
         var action = Action;
         Problem = null;
         if (_quit) { Close(); return; }
         if (_cts.IsCancellationRequested) { End(); return; }
-        _pause = false;
-        State = BatchState.Running;
+        if (State != BatchState.Pausing) { _pause = false; State = BatchState.Running; } // a pause can come before the petal is found
         Write(new() { Say = "running" });
         if (_kept) Recover();
         Changed?.Invoke();
@@ -348,7 +348,6 @@ public sealed class Batch
         _sinceDone = DoneWeight();
         var running = new List<(Task Task, long Room)>();
         bool first = true;
-        using var poll = _kept ? new Timer(_ => Requests(), null, 700, 700) : null;
         while (true)
         {
             foreach (var t in running.Where(t => t.Task.IsCompleted).ToList()) { running.Remove(t); used -= t.Room; await t.Task; }
@@ -740,11 +739,12 @@ public sealed class Batch
 
     public string Title => L.Saved(Info.EnglishVerb);
 
-    /// <summary>"123 of 500 · 2 failed · 4 min left · IMG_0123.jpg".</summary>
+    /// <summary>"123/500 · 4 min left · failed: 2 · IMG_0123.jpg".</summary>
     public string Status(bool file = true)
     {
-        var parts = new List<string> { L.T("{0} of {1}", Done + Failed, Files.Count) };
-        if (Failed > 0) parts.Add(L.N(Failed, "{0} failed", "{0} failed"));
+        var parts = new List<string> { $"{Done + Failed}/{Files.Count}" };
+        void Bad() { if (Failed > 0) parts.Add(L.T("failed: {0}", Failed)); }
+        if (State != BatchState.Running) Bad();
         if (Problem != null && State == BatchState.Paused) parts.Add(L.Saved(Problem));
         else
             switch (State)
@@ -755,6 +755,7 @@ public sealed class Batch
                 case BatchState.Interrupted: parts.Add(L.T("interrupted")); break;
                 case BatchState.Running:
                     if (TimeLeft is { } t) parts.Add(Left_(t));
+                    Bad();
                     if (file && Files.Find(f => f.State == FileState.Working) is { } now) parts.Add(Path.GetFileName(now.Path));
                     break;
             }
@@ -770,7 +771,7 @@ public sealed class Batch
         {
             var bad = Files.Where(f => f.State == FileState.Failed).ToList();
             var text = string.Join("; ", bad.Take(3).Select(f => $"{Path.GetFileName(f.Path)}: {L.Saved(f.Why ?? "")}")) + (bad.Count > 3 ? " " + L.N(bad.Count - 3, "and {0} more", "and {0} more") : "");
-            return (L.T("{0} of {1} done, {2} failed", Done, Files.Count, Failed), text);
+            return ($"{L.T("failed: {0}", Failed)}/{Files.Count}", text);
         }
         var done = Files.Where(f => f.State == FileState.Done).ToList();
         int nothing = Files.Count - done.Count, outs = done.Sum(f => f.Outs.Count);

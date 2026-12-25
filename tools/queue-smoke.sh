@@ -46,7 +46,7 @@ says "12 of 13 done, 1 failed"
 is "results" "$(count '\.webp$')" 12
 [ ! -e pwned ] || fail "a name ran as a command"
 code 0 queue list
-says "1 failed"
+says "failed: 1"
 says "p005.png:"
 cp p006.png p005.png
 code 0 queue retry
@@ -131,7 +131,7 @@ wait $PID || { cat "$W/run.log"; fail "the paused run"; }
 n="$(count '\.avif$')"
 [ "$n" -lt 40 ] || fail "it wasn't paused"
 code 0 queue list
-says "of 40"
+says "/40"
 code 0 queue resume
 is "results" "$(count '\.avif$')" 40
 is "duplicates" "$(count '(2)')" 0
