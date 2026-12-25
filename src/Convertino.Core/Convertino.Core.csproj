@@ -38,6 +38,7 @@
   <ItemGroup>
     <!-- UI translations (see L.cs); the macOS app embeds the same files under the same names -->
     <EmbeddedResource Include="Lang\*.json" LogicalName="Convertino.Lang.%(Filename).json" />
+    <EmbeddedResource Include="Services\silero-cis.graph" LogicalName="Convertino.silero-cis.graph" />
   </ItemGroup>
 
 </Project>
