@@ -43,4 +43,17 @@ public static class Package
         Form.System => L.T("Your package manager installed this copy and updates it"),
         _ => null,
     };
+
+    [System.Runtime.InteropServices.DllImport("libc")] static extern IntPtr gnu_get_libc_version();
+
+    /// <summary>whisper.cpp's build needs more than the rest of the app: a system older than glibc 2.34 (Debian 11, Ubuntu 20.04).</summary>
+    public static bool OldGlibc
+    {
+        get
+        {
+            if (!OperatingSystem.IsLinux()) return false;
+            try { return Version.TryParse(System.Runtime.InteropServices.Marshal.PtrToStringUTF8(gnu_get_libc_version()), out var v) && v < new Version(2, 34); }
+            catch (EntryPointNotFoundException) { return false; }
+        }
+    }
 }
