@@ -23,7 +23,10 @@ public sealed class SpeakForm(IReadOnlyList<string> files) : IDisposable
     public bool Ready => _read;
 
     public IReadOnlyList<(string Code, string Name)> Languages =>
-        [.. SpeakVoices.Spoken().Append(Services.Languages.Base(Language)).Distinct().Select(c => (c, Services.Languages.Name(c))).OrderBy(x => x.Item2, StringComparer.CurrentCulture)];
+        [.. SpeakVoices.Spoken().Append(Services.Languages.Base(Language)).Distinct().Select(c => (c, Services.Languages.Name(c)))
+            // espeak-ng knows a hundred and more: those without a name are left to the command line, the likely ones come first
+            .Where(x => x.Item2 != x.c || x.c == Services.Languages.Base(Language))
+            .OrderByDescending(x => x.c == Services.Languages.Base(L.Code) || x.c == Services.Languages.Base(Language) || NeuralVoices.Languages.Contains(x.c)).ThenBy(x => x.Item2, StringComparer.CurrentCulture)];
 
     public IReadOnlyList<SpeakVoice> Voices => SpeakVoices.For(Language);
 

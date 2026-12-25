@@ -23,6 +23,7 @@ static class SpeakCli
         L.Reset();
         string? to = null, voice = null, lang = null;
         double speed = 1;
+        int cuts = 0;
         bool list = false, split = false, show = false, words = false;
         var paths = new List<string>();
         for (int i = 0; i < a.Length; i++)
@@ -40,6 +41,7 @@ static class SpeakCli
                 case "--split": split = true; break;
                 case "--text": show = true; break;
                 case "--words": show = words = true; break;   // for tests: written out as a downloaded voice gets it
+                case "--cuts": show = true; int.TryParse(Next(), out cuts); break;   // for tests: in the pieces a voice gets, a line each
                 default:
                     if (a[i].StartsWith("--")) { o.WriteLine($"unknown option {a[i]}"); o.WriteLine(Usage); return 2; }
                     paths.Add(a[i]);
@@ -65,7 +67,7 @@ static class SpeakCli
                 foreach (var c in await SpeakText.Read(f, null, default))
                 {
                     o.WriteLine($"== {c.Title ?? "(no title)"}");
-                    foreach (var p in c.Paragraphs) o.WriteLine(words ? NeuralVoices.Heard(p, language ?? "en") : p);
+                    foreach (var p in cuts > 0 ? c.Paragraphs.SelectMany(p => SpeakCuts.Of(p, cuts)) : c.Paragraphs) o.WriteLine(words ? NeuralVoices.Heard(p, language ?? "en") : p);
                 }
             return 0;
         }

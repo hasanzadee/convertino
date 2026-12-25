@@ -380,13 +380,19 @@ public static partial class SpeakText
                     for (int i = now.Text.Length - 1; i >= 0 && char.IsLetter(now.Text[i]); i--) word++;
                     if (dropping || word >= 3 || now.Text.Length > 0 && (Ends(now.Text[^1]) || now.Text[^1] == ',')) { dropping = true; now.End = Math.Max(now.End, end); space = false; continue; }
                 }
-                else dropping = false;
-                bool small = size < .85 * now.Size;
+                else if (dropping)
+                {
+                    // a mark hangs on the end of a word, so a letter after it begins another
+                    dropping = false;
+                    space |= char.IsLetterOrDigit(s[0]);
+                }
+                // a line that began with a small raised number, as notes do: the text after it says how big the line is and where it stands
+                bool number = size > now.Size * 1.05 && now.Text.Length <= 4 && now.Text.ToString().Trim().All(c => char.IsDigit(c) || c is '*' or '†' or '‡');
+                bool small = size < .85 * now.Size || number;
                 if (Math.Abs(dv) < (small ? .7 : .35) * Math.Max(size, now.Size) && gap > -.6 * now.Size && gap < 6 * now.Size)
                 {
                     if ((space || gap > .17 * Math.Min(size, now.Size)) && now.Text.Length > 0 && now.Text[^1] != ' ') now.Text.Append(' ');
-                    // a line that began with a small number: the text after it says how big the line is and where it stands
-                    if (size > now.Size * 1.15 && now.Text.Length <= 4 && now.Text.ToString().Trim().All(c => char.IsDigit(c) || c == '*')) { now.Note = true; now.Size = size; now.Y = y; }
+                    if (number) (now.Note, now.Size, now.Y) = (true, size, y);
                     now.Text.Append(s);
                     now.End = Math.Max(now.End, end);
                     space = false;
@@ -500,7 +506,7 @@ public static partial class SpeakText
         if (marks.Count < 2)
         {
             var heads = done.Where(b => b.Level == 4 && b.Text.Length < 120).ToList();
-            if (heads.Count is > 1 and < 200 && heads.Count * 4 < done.Count) done = [.. done.Select(b => heads.Contains(b) ? b with { Level = 2 } : b)];
+            if (heads.Count is > 1 and < 200 && heads.Count * 3 <= done.Count) done = [.. done.Select(b => heads.Contains(b) ? b with { Level = 2 } : b)];
         }
         return done;
     }
