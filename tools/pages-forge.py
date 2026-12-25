@@ -213,6 +213,13 @@ def after():
     clock = seal(d, {1: fd('100 0 R'), 5: with_marks('100 0 R'), 100: '<</Type/Annot/Subtype/Widget/FT/Sig/T(Clock)/F 132/Rect[0 0 0 0]/P 5 0 R/V 101 0 R>>'}, 101, 'clock', kind='/Type/DocTimeStamp/Filter/Adobe.PPKLite/SubFilter/ETSI.RFC3161')
     fine('clock', clock)
     fine('dss-more', update(clock, {95: '<</Type/DSS/Certs[96 0 R 97 0 R 102 0 R]/CRLs[98 0 R]/VRI<</%s 99 0 R>>>>' % ('A' * 40), 102: stream(der('ben.pem', 'x509'))}))
+    # a change with a clean addition after it: the last step alone looks fine
+    x = update(p, {6: stream(FAKE)})
+    bad('then-dss', update(x, {1: put(cat, '/DSS<</Certs[96 0 R]>>'), 96: stream(a)}))
+    bad('then-second', second(base=x))
+    bad('then-dates', update(update(f, {10: body(f, 10).replace(b'(100)', b'(9999999)')}, more=info), {12: '<</Title(Contract)/ModDate(D:20260202000000Z)>>'}, more=info))
+    bad('second-then-change', update(second(), {6: stream(FAKE)}))
+    bad('second-then-change-then-dss', update(update(second(), {6: stream(FAKE)}), {96: stream(a), 1: put(with_field('90 0 R'), '/DSS<</Certs[96 0 R]>>')}))
     # ---- 4: one signature each, by people who shouldn't count, and with words that try to look like a verdict
     b = open('sign-plain.pdf', 'rb').read()
     for who in ('anna', 'shop', 'short', 'old', 'fake'):
