@@ -58,8 +58,10 @@ public static class Certs
 
     static string Day(DateTime t) => t.ToString("d", L.Culture);
 
-    /// <summary>"emi · from Example CA · until 5/1/2030"</summary>
-    public static string About(X509Certificate2 c) => $"{Name(c)} · {(SelfSigned(c) ? L.T("self-made") : L.T("from {0}", c.GetNameInfo(X509NameType.SimpleName, true)))} · {L.T("until {0}", Day(c.NotAfter))}";
+    /// <summary>"from Example CA · until 5/1/2030"</summary>
+    public static string Details(X509Certificate2 c) => (SelfSigned(c) ? L.T("self-made") : L.T("from {0}", c.GetNameInfo(X509NameType.SimpleName, true))) + " · " + L.T("until {0}", Day(c.NotAfter));
+
+    public static string About(X509Certificate2 c) => $"{Name(c)} · {Details(c)}";
 
     /// <summary>May the certificate sign documents, by what its issuer wrote into it?</summary>
     public static bool ForSigning(X509Certificate2 c)

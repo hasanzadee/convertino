@@ -28,9 +28,10 @@ static class PdfPagesCli
                    fingerprint, not the document, to that server
                    the certificate's password comes from {CertVariable} or the first line of standard input,
                    a protected PDF's from {PdfCli.PasswordVariable}
-               convertino pdf verify <PDFs…> [--revocation]
+               convertino pdf verify <PDFs…> [--revocation [--agree]]
                    who signed, whether anything changed since, and whether this computer trusts the certificate; ends with 1
-                   unless every signature is valid. --revocation asks the issuer over the internet if it was withdrawn
+                   unless every signature is valid. --revocation asks the issuers over the internet if a certificate was withdrawn: it says
+                   whom, and does it with --agree
         """;
 
     static readonly string[] Verbs = ["pages", "certificate", "verify"];
@@ -49,7 +50,7 @@ static class PdfPagesCli
             if (!a[i].StartsWith("--")) { paths.Add(a[i]); continue; }
             var name = a[i][2..];
             if (name is "password" or "pass" or "pw" or "pin") { o.WriteLine($"a password in an argument can be seen by every program on the computer: put it in {(verb == "sign" || verb == "certificate" ? CertVariable : PdfCli.PasswordVariable)} or send it to standard input"); return 2; }
-            if (name is "visible" && verb == "sign" || name is "revocation" && verb == "verify") { opts[name] = "1"; continue; }
+            if (name is "visible" && verb == "sign" || name is ("revocation" or "agree") && verb == "verify") { opts[name] = "1"; continue; }
             bool known = verb switch
             {
                 "pages" => name is "order" or "delete" or "rotate" or "blank" or "insert" or "extract",
@@ -88,7 +89,7 @@ static class PdfPagesCli
         if (files.Count == 0) { o.WriteLine(PdfCli.Usage + Usage); return 2; }
         try
         {
-            return verb switch { "pages" => await Pages(files, opts, inserts, o, find, run), "verify" => Verify(files, opts.ContainsKey("revocation"), o), _ => await Sign(files, opts, o, find, run) };
+            return verb switch { "pages" => await Pages(files, opts, inserts, o, find, run), "verify" => Verify(files, opts.ContainsKey("revocation"), opts.ContainsKey("agree"), o), _ => await Sign(files, opts, o, find, run) };
         }
         catch (PdfPasswordException ex) { o.WriteLine($"{Path.GetFileName(ex.Path)}: {ex.Message}{(ex.Wrong ? "" : $". Put it in {PdfCli.PasswordVariable} or send it to standard input")}"); return 1; }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException) { Log.Error("pdf " + verb, ex); o.WriteLine(ex.Message); return ex is ArgumentException ? 2 : 1; }
@@ -241,8 +242,14 @@ static class PdfPagesCli
         }
     }
 
-    static int Verify(List<string> files, bool online, TextWriter o)
+    static int Verify(List<string> files, bool online, bool agreed, TextWriter o)
     {
+        if (online)
+        {
+            var hosts = files.SelectMany(f => With(pw => Seals.Hosts(f, pw))).Distinct().ToList();
+            if (hosts.Count == 0) { o.WriteLine(L.T("The certificates don't say whom to ask if they were withdrawn")); online = false; }
+            else if (!agreed) { o.WriteLine(L.T("These servers would learn which certificates you are checking: {0}", string.Join(", ", hosts)) + ". --agree"); return 2; }
+        }
         bool good = true;
         foreach (var f in files)
         {

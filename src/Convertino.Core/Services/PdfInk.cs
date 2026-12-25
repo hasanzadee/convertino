@@ -260,7 +260,7 @@ static class PdfInk
 /// <summary>What the flower has to know about a PDF before it opens: is it locked, does it have a form to fill in. Remembered per file.</summary>
 public static class PdfFacts
 {
-    public sealed record Facts(bool Encrypted, bool Form);
+    public sealed record Facts(bool Encrypted, bool Form, bool Signed = false);
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, long, long), Task<Facts>> Known = new();
 
     public static Facts Of(string path)
@@ -294,7 +294,7 @@ public static class PdfFacts
 
     static Facts Look(string path, long size)
     {
-        bool encrypted = false, form = false, packed = false;
+        bool encrypted = false, form = false, packed = false, signed = false;
         using (var s = File.OpenRead(path))
         {
             var buf = new byte[1 << 20];
@@ -310,6 +310,7 @@ public static class PdfFacts
                     for (int at = 0, i; (i = b[at..].IndexOf("/Encrypt"u8)) >= 0; at += i + 8)
                         encrypted |= Refers(b[(at + i + 8)..]);
                     form |= b.IndexOf("/AcroForm"u8) >= 0;
+                    signed |= b.IndexOf("/ByteRange"u8) >= 0;
                     packed |= b.IndexOf("/ObjStm"u8) >= 0;
                     keep = Math.Min(48, b.Length);
                     b[^keep..].CopyTo(buf);
@@ -317,14 +318,14 @@ public static class PdfFacts
             }
             if (size <= 64 << 20) Scan(0, size); else { Scan(0, 4 << 20); Scan(size - (8 << 20), size); packed = true; }
         }
-        if (encrypted || !(form || packed) || size > 256L << 20) return new(encrypted, false);
+        if (encrypted || !(form || packed) || size > 256L << 20) return new(encrypted, false, signed);
         try
         {
             using var doc = UglyToad.PdfPig.PdfDocument.Open(path);
             return new(doc.IsEncrypted, !doc.IsEncrypted && doc.TryGetForm(out var f) && UglyToad.PdfPig.AcroForms.AcroFormExtensions.GetFields(f)
-                .Any(x => x.FieldType is not (UglyToad.PdfPig.AcroForms.Fields.AcroFieldType.PushButton or UglyToad.PdfPig.AcroForms.Fields.AcroFieldType.Signature or UglyToad.PdfPig.AcroForms.Fields.AcroFieldType.Unknown)));
+                .Any(x => x.FieldType is not (UglyToad.PdfPig.AcroForms.Fields.AcroFieldType.PushButton or UglyToad.PdfPig.AcroForms.Fields.AcroFieldType.Signature or UglyToad.PdfPig.AcroForms.Fields.AcroFieldType.Unknown)), signed);
         }
-        catch { return new(false, false); }
+        catch { return new(false, false, signed); }
     }
 }
 
@@ -359,6 +360,10 @@ public static class PdfPages
             if (Count == 0) throw new IOException(L.En("This PDF has no pages"));
         }
 
+        readonly PageSource? _source;
+        /// <summary>For files that may be locked with a password.</summary>
+        public Book(PageSource source) { (_source, Path) = (source, source.Path); Pages = [.. source.Pages.Select(p => (p.W, p.H))]; }
+
         /// <param name="page">Counted from 0. UI thread only.</param>
         public Task<byte[]> Png(int page)
         {
@@ -366,7 +371,7 @@ public static class PdfPages
             if (at >= 0 && !_kept[at].Png.IsFaulted) return _kept[at].Png;
             if (at >= 0) _kept.RemoveAt(at);
             if (_kept.Count >= 5) _kept.RemoveAt(0);
-            var t = Task.Run(() => Render(Path, page + 1, Pages[page], Pixels));
+            var t = Task.Run(() => _source?.Render(page, Pixels, default) ?? Render(Path, page + 1, Pages[page], Pixels));
             _kept.Add((page, t));
             return t;
         }

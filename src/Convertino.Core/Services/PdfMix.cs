@@ -322,12 +322,13 @@ sealed class Mix
         page["Parent"] = new Ref(parent, 0);
         if (from.At("Tabs") is { } tabs) page["Tabs"] = d.Get(tabs);
         if ((d.Turn(from) + slot.Turn) % 360 is var turn && (turn != 0 || from.ContainsKey("Rotate"))) page["Rotate"] = (long)turn;
+        if (d.Box(from.At("MediaBox")) == null) page["MediaBox"] = new Arr([0L, 0L, 612L, 792L]);
         if (slot.Size is { } size && d.Box(from.At("MediaBox")) is { } box)
         {
             double kx = size.W / Math.Max(1, box.X2 - box.X1), ky = size.H / Math.Max(1, box.Y2 - box.Y1);
             page["MediaBox"] = new Arr([0L, 0L, Real.Of(size.W), Real.Of(size.H)]);
             page.Remove("CropBox");
-            page["Contents"] = new Arr([_out.Add(Strm.Pack([], Encoding.ASCII.GetBytes($"{PdfInk.M(kx)} 0 0 {PdfInk.M(ky)} 0 0 cm\n"))), .. d.Get(from.At("Contents")) is Arr c ? (Arr)Copy(s, c)! : new Arr([page.At("Contents")])]);
+            page["Contents"] = new Arr([_out.Add(Strm.Pack([], Encoding.ASCII.GetBytes($"{PdfInk.M(kx)} 0 0 {PdfInk.M(ky)} 0 0 cm\n"))), .. d.Get(from.At("Contents")) is Arr c ? (Arr)Copy(s, c)! : page.At("Contents") is { } one ? new Arr([one]) : []]);
         }
         if (d.Get(from.At("Annots")) is Arr annots)
         {

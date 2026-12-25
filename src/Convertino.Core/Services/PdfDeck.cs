@@ -12,6 +12,8 @@ public sealed class PageSource
     public IReadOnlyList<(double W, double H, string Label)> Pages { get; private init; } = [];
     public bool Signed { get; private init; }
     public bool Encrypted { get; private init; }
+    /// <summary>It can't be opened without a password (else only some things are forbidden).</summary>
+    public bool Locked { get; private init; }
     /// <summary>Its table of contents was broken and has been rebuilt.</summary>
     public bool Repaired { get; private init; }
 
@@ -23,21 +25,22 @@ public sealed class PageSource
     static (long, DateTime) Stamp(string path) { var f = new FileInfo(path); return (f.Length, f.LastWriteTimeUtc); }
 
     /// <exception cref="PdfPasswordException">It needs a password, or another one.</exception>
-    public static PageSource Open(string path, string? password = null)
+    /// <param name="look">Only to be looked at: the author's restrictions on changes don't matter.</param>
+    public static PageSource Open(string path, string? password = null, bool look = false)
     {
         path = System.IO.Path.GetFullPath(path);
         var stamp = Stamp(path);
         Doc doc;
         try { doc = Doc.Open(path, password); }
         catch (PasswordNeeded ex) { throw new PdfPasswordException(path, ex.Message, ex.Wrong); }
-        if (doc.Crypt is { } c && !c.Allows(4, 11))
+        if (!look && doc.Crypt is { } c && !c.Allows(4, 11))
             throw new PdfPasswordException(path, string.IsNullOrEmpty(password) ? L.En("Its author allows no changes without a password") : L.En("This password only opens the PDF. Its author set another one for changes, and that one is needed here"), !string.IsNullOrEmpty(password));
         var pages = doc.Pages();
         if (pages.Count == 0) throw new IOException(L.En("This PDF has no pages"));
         var labels = Mix.LabelsOf(doc, pages.Count);
         return new()
         {
-            Path = path, _password = password, _stamp = stamp, Encrypted = doc.Crypt != null, Repaired = doc.Repaired, Signed = Seals.Any(doc),
+            Path = path, _password = password, _stamp = stamp, Encrypted = doc.Crypt != null, Locked = doc.Crypt is { OpensFreely: false }, Repaired = doc.Repaired, Signed = Seals.Any(doc),
             _open = doc.Crypt != null || doc.Repaired ? doc : null,
             Pages = [.. pages.Select((p, i) => { var f = doc.Frame(p.All); return (f.ViewW, f.ViewH, labels[i].Text); })],
         };
@@ -50,7 +53,9 @@ public sealed class PageSource
     }
 
     /// <summary>The password for the result, so a protected document doesn't come out bare.</summary>
-    internal (string, string, int)? Lock(Doc doc) => doc.Crypt is { } c ? (c.OpensFreely ? "" : _password ?? "", _password ?? "", c.Permissions) : null;
+    internal (string, string, int)? Lock(Doc doc) => doc.Crypt is { } c ? (c.OpensFreely ? "" : _password ?? "",
+        // who only had the password for opening doesn't get around the author's restrictions this way
+        c.Owner && !string.IsNullOrEmpty(_password) ? _password : Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24)), c.Permissions) : null;
 
     /// <summary>One page as a PNG, about this many pixels on its long side.</summary>
     /// <param name="page">Counted from 0.</param>
@@ -298,7 +303,7 @@ public sealed class PageDeck
         {
             var used = Items.Where(i => i.Source >= 0).Select(i => i.Source).Distinct().Select(i => Sources[i]).ToList();
             if (used.Any(s => s.Signed)) return L.T("This PDF is digitally signed. The new file can't keep that: its signature is taken out, only its look stays");
-            if (used.Any(s => s.Encrypted)) return L.T("The new file is protected with the same password");
+            if (used.Any(s => s.Locked)) return L.T("The new file is protected with the password you entered");
             return null;
         }
     }

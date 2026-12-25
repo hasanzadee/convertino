@@ -578,10 +578,11 @@ sealed class Doc
         return data.ToArray();
     }
 
-    static byte[] Inflate(ReadOnlyMemory<byte> data)
+    byte[] Inflate(ReadOnlyMemory<byte> data)
     {
         using var o = new MemoryStream();
-        var buf = new byte[1 << 16];
+        // a broken file: in small sips, as nothing of the one that fails comes out
+        var buf = new byte[Repaired ? 16 : 1 << 16];
         try
         {
             using var z = new ZLibStream(new MemoryStream(data.ToArray()), CompressionMode.Decompress);

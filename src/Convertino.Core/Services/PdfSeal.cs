@@ -454,3 +454,9 @@ public static partial class Seals
         finally { try { File.Delete(tmp); } catch (Exception ex) { Log.Error("seal preview", ex); } }
     }
 }
+
+/// <summary>A PDF open in the window that signs it.</summary>
+public sealed record CertFile(PageSource Source, Seals.Facts Facts, string? Password);
+
+/// <summary>A PDF whose signatures have been checked, and whom to ask for more.</summary>
+public sealed record Checked(IReadOnlyList<Seals.Seal> Seals, IReadOnlyList<string> Hosts, string? Password);

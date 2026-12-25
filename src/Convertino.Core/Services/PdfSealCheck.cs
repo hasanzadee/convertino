@@ -40,6 +40,16 @@ public static partial class Seals
         internal void Say(Tone t, string s) => Lines.Add((t, s));
     }
 
+    /// <summary>What was found, as a text file beside the document.</summary>
+    public static void Save(Job job, IReadOnlyList<Seal> seals)
+    {
+        var src = job.Inputs[0];
+        var dst = Paths.Beside(src, "txt", "(signatures)");
+        File.WriteAllText(dst, $"{Path.GetFileName(src)}\n{DateTime.Now.ToString("g", L.Culture)}\n\n" + string.Join("\n\n", seals.Select(Report)) + "\n");
+        job.Outputs.Add(dst);
+        job.Saved = 0;
+    }
+
     /// <summary>One signature as plain text.</summary>
     public static string Report(Seal s) => $"{(s.Signer.Length > 0 ? s.Signer : "?")} [{s.Name}]\n  {s.Headline}\n" + string.Join("\n", s.Lines.Select(l => $"  {l.Tone switch { Tone.Good => "+", Tone.Bad => "!", Tone.Warning => "!", _ => "-" }} {l.Text}"));
 
@@ -49,7 +59,10 @@ public static partial class Seals
         return Check(File.ReadAllBytes(path), password, online, ct);
     }
 
-    /// <summary>Whom a check of revocation would ask: the addresses written into the certificates.</summary>
+    /// <summary>
+    /// Whom a check of revocation would ask: the addresses written into the certificates. Nobody else is asked, as missing
+    /// certificates aren't downloaded.
+    /// </summary>
     public static List<string> Hosts(string path, string? password = null)
     {
         var hosts = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -60,9 +73,20 @@ public static partial class Seals
                 {
                     var cms = new SignedCms();
                     cms.Decode(Exact(s.Bytes, out _));
-                    foreach (var c in cms.Certificates)
+                    var all = cms.Certificates;
+                    if (cms.SignerInfos.Count > 0 && cms.SignerInfos[0].Certificate is { } signer)
+                    {
+                        // some of the chain may come from this computer
+                        using var chain = new X509Chain();
+                        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+                        chain.ChainPolicy.DisableCertificateDownloads = true;
+                        chain.ChainPolicy.ExtraStore.AddRange(cms.Certificates);
+                        chain.Build(signer);
+                        foreach (var e in chain.ChainElements) all.Add(e.Certificate);
+                    }
+                    foreach (var c in all)
                         foreach (var x in c.Extensions.Where(x => x.Oid?.Value is "2.5.29.31" or "1.3.6.1.5.5.7.1.1"))
-                            foreach (Match m in Regex.Matches(System.Text.Encoding.Latin1.GetString(x.RawData), @"https?://([A-Za-z0-9.\-]+)")) hosts.Add(m.Groups[1].Value);
+                            foreach (Match m in Regex.Matches(System.Text.Encoding.Latin1.GetString(x.RawData), @"(?:https?|ldap)://([A-Za-z0-9.\-]+)")) hosts.Add(m.Groups[1].Value);
                 }
                 catch (Exception ex) when (ex is CryptographicException or AsnContentException) { }
         return [.. hosts];
@@ -127,7 +151,7 @@ public static partial class Seals
         (s.From, s.To) = (sig.From, sig.To);
         if (n[0] != 0 || n[1] <= 0 || n[2] <= n[1] || n[3] <= 0 || n[2] + n[3] > file.Length) return Broken(L.T("It doesn't cover the file from its start: a part could be anything"));
         // the hole must be this signature and nothing else, or something could hide in it
-        if (n[1] != sig.From || n[2] != sig.To || !sig.Hex || sig.Odd || v.Twice || f.D.Twice || file[n[1]] != '<' || file[n[2] - 1] != '>' || file.AsSpan((int)n[1] + 1, (int)(n[2] - n[1]) - 2).ContainsAnyExcept("0123456789abcdefABCDEF \r\n\t"u8)) return Broken(L.T("It leaves out more than the signature itself: a part could be anything"));
+        if (n[1] != sig.From || n[2] != sig.To || !sig.Hex || sig.Odd || v.Twice || f.D.Twice || file[n[1]] != '<' || file[n[2] - 1] != '>' || file.AsSpan((int)n[1] + 1, (int)(n[2] - n[1]) - 2).ContainsAnyExcept("0123456789abcdefABCDEF"u8)) return Broken(L.T("It leaves out more than the signature itself: a part could be anything"));
         s.End = (int)(n[2] + n[3]);
 
         var kind = doc.Get(v.At("SubFilter")) is Name k ? k.V : "";
@@ -194,7 +218,7 @@ public static partial class Seals
         else s.Say(Tone.Note, L.T("A time stamp for the whole document: {0}", Local(when!.Value)));
         foreach (var (key, label) in new[] { ("Reason", "Reason: {0}"), ("Location", "Place: {0}") })
             if (doc.Get(v.At(key)) is Str { Bytes.Length: > 0 } t) s.Say(Tone.Note, key == "Reason" ? L.T("Reason: {0}", Short(t.Text)) : L.T("Place: {0}", Short(t.Text)));
-        var gone = Listed(doc, cert, message);
+        var gone = Listed(doc, cert);
         var (trusted, told) = Known(cert, others, sure ? when : null, online, s, s.Clock);
         if (gone) { trusted = false; s.Say(Tone.Bad, L.T("The certificate was withdrawn, says a list inside the file")); }
         if (weak) { trusted = false; s.Say(Tone.Bad, L.T("It uses an outdated method (SHA-1 or MD5) that can be forged")); }
@@ -235,13 +259,19 @@ public static partial class Seals
         p.RevocationMode = online ? X509RevocationMode.Online : X509RevocationMode.NoCheck;
         p.RevocationFlag = X509RevocationFlag.ExcludeRoot;
         p.UrlRetrievalTimeout = TimeSpan.FromSeconds(15);
-        p.DisableCertificateDownloads = !online;
+        p.DisableCertificateDownloads = true;
         if (at is { } t) p.VerificationTime = t.LocalDateTime;
         if (clock) p.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.8"));
         chain.Build(cert);
         var all = chain.ChainStatus.Aggregate(X509ChainStatusFlags.NoError, (a, c) => a | c.Status);
         const X509ChainStatusFlags asked = X509ChainStatusFlags.RevocationStatusUnknown | X509ChainStatusFlags.OfflineRevocation;
         bool ok = (all & ~asked) == 0 && chain.ChainElements.Count > 0;
+        // the certificates in the file aren't covered by the signature: a copy that differs from the real one was tampered with
+        if (others.Any(o => chain.ChainElements.Any(e => e.Certificate.SerialNumber == o.SerialNumber && e.Certificate.IssuerName.RawData.AsSpan().SequenceEqual(o.IssuerName.RawData) && !e.Certificate.RawData.AsSpan().SequenceEqual(o.RawData))))
+        {
+            ok = false;
+            s?.Say(Tone.Bad, L.T("A certificate in the file is damaged or was tampered with"));
+        }
         if (s == null) return (ok, false);
 
         if (!clock && !Certs.ForSigning(cert)) { ok = false; s.Say(Tone.Bad, L.T("This certificate isn't meant for signing documents")); }
@@ -260,7 +290,7 @@ public static partial class Seals
     }
 
     /// <summary>Lists of withdrawn certificates that came along in the file, for checking without the internet.</summary>
-    static bool Listed(Doc d, X509Certificate2 cert, byte[] message)
+    static bool Listed(Doc d, X509Certificate2 cert)
     {
         var lists = new List<byte[]>();
         if (d.Get(d.DictAt(d.Root.At("DSS"))?.At("CRLs")) is Arr a) foreach (var c in a.Take(200)) if (d.Get(c) is Strm s) try { lists.Add(d.Decode(s)); } catch (FormatException) { }
@@ -301,7 +331,7 @@ public static partial class Seals
             if (allowed == 1) s.Verdict = Verdict.Changed;
         }
         if (later.Meta) s.Say(Tone.Note, L.T("The title, author or dates in the file's properties were changed later"));
-        if (s.Verdict is Verdict.Good or Verdict.Unconfirmed) s.Say(Tone.Good, L.T("What was added later doesn't change what the pages show"));
+        if (s.Verdict is Verdict.Good or Verdict.Unconfirmed && !later.Seen) s.Say(Tone.Good, L.T("What was added later doesn't change what the pages show"));
     }
 
     /// <summary>
@@ -313,6 +343,8 @@ public static partial class Seals
         public readonly List<string> Bad = [], Filled = [];
         public int Comments, Signed;
         public bool Meta;
+        /// <summary>A later signature draws something on a page.</summary>
+        public bool Seen;
         /// <summary>
         /// Compared on their own, so other things pointing at them don't count twice. Only what had that part when it was signed:
         /// else an object could be passed off as a field now to escape the look at the page that uses it.
@@ -430,7 +462,7 @@ public static partial class Seals
             var own = v.At("Contents") is Str c ? all.FirstOrDefault(x => x.From == c.From) : null;
             if (own is not { Intact: true }) Bad.Add(L.T("A signature was added later that doesn't hold itself"));
             else if (seen && seal.Trusted && !own.Trusted) Bad.Add(L.T("Someone this computer doesn't trust put a visible signature on page {0} afterwards: it can cover what was there", page + 1));
-            else { Signed++; if (seen) seal.Say(Tone.Warning, L.T("A later signature shows something on page {0}: it can cover what was there", page + 1)); }
+            else { Signed++; if (seen) { Seen = true; seal.Say(Tone.Warning, L.T("A later signature shows something on page {0}: it can cover what was there", page + 1)); } }
         }
 
         void Marks(Arr a, Arr b, int page)
