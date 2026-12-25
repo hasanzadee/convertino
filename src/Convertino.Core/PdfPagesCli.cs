@@ -254,7 +254,10 @@ static class PdfPagesCli
         foreach (var f in files)
         {
             if (files.Count > 1) o.WriteLine($"{Path.GetFileName(f)}:");
-            var seals = With(pw => Seals.CheckFile(f, pw, online));
+            List<Seals.Seal> seals;
+            // one that can't be opened doesn't keep the others from being checked
+            try { seals = With(pw => Seals.CheckFile(f, pw, online)); }
+            catch (Exception ex) when (files.Count > 1 && ex is IOException or UnauthorizedAccessException && ex is not PdfPasswordException) { Log.Error("pdf verify", ex); o.WriteLine("  ! " + ex.Message); good = false; continue; }
             if (seals.Count == 0) { o.WriteLine(L.T("There is no digital signature in this PDF")); good = false; }
             foreach (var s in seals)
             {

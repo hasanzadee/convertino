@@ -5,6 +5,7 @@
 set -euo pipefail
 export CONVERTINO_LANG=en CONVERTINO_CERT_PASSWORD=only-for-this-test
 BIN="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+HERE="$(cd "$(dirname "$0")" && pwd)"; command -v cygpath > /dev/null && HERE="$(cygpath -m "$HERE")"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 export CONVERTINO_APPDATA="$W/appdata"; mkdir -p "$CONVERTINO_APPDATA" "$W/w"
 command -v cygpath > /dev/null && CONVERTINO_APPDATA="$(cygpath -w "$CONVERTINO_APPDATA")"
@@ -164,6 +165,35 @@ for f in bad-byte bad-tail bad-range bad-update; do
   echo "ok   $f.pdf is caught"
 done
 refused pdf verify a.pdf; says 'no digital signature'
+
+echo "== changed after signing"
+# made with a test root and openssl; only on Linux can a program be told to trust that root without touching the system
+if command -v openssl > /dev/null; then
+  FORGE="$HERE/pages-forge.py"; mkdir forged; cd forged
+  "$PY" "$FORGE" certs || fail "the test certificates"
+  "$PY" "$FORGE" plain
+  for f in sign-*.pdf; do run pdf sign "$f" --cert anna.p12; done
+  "$PY" "$FORGE" after || fail "the forged files"
+  GOOD='Not changed since'; [ "$(uname)" = Linux ] && { export SSL_CERT_FILE="$PWD/root.pem" SSL_CERT_DIR=/nonexistent; GOOD='Valid: '; }
+  # what each signature is worth, the oldest first
+  verdicts() { "$BIN" pdf verify "$1" > out.log 2>&1 && code=0 || code=$?; grep -A1 '^[^ ].*\]\r\?$' out.log | grep '^  ' || true; }
+  for f in bad-*.pdf; do
+    verdicts "$f" > v.log
+    if [ "$code" = 0 ] || head -1 v.log | grep -qE 'Valid|Not changed since'; then cat out.log; fail "$f passed"; fi
+  done
+  echo "ok   $(ls bad-*.pdf | wc -l | tr -d ' ') files changed after signing are caught"
+  for f in fine-*.pdf; do
+    verdicts "$f" > v.log
+    [ -s v.log ] && ! grep -vq "^  $GOOD" v.log || { cat out.log; fail "$f should hold"; }
+    case "$f" in fine-second*|fine-clock*|fine-dss-more*|fine-field*) [ "$(wc -l < v.log)" -ge 2 ] || fail "$f has two signatures";; esac
+  done
+  # three in turn by the app itself
+  run pdf sign 'sign-plain (signed).pdf' --cert ben.p12 --visible; run pdf sign 'sign-plain (signed) (signed).pdf' --cert anna.p12
+  verdicts 'sign-plain (signed) (signed) (signed).pdf' > v.log; [ "$(grep -c "^  $GOOD" v.log)" = 3 ] || { cat out.log; fail "three signatures in turn"; }
+  echo "ok   $(ls fine-*.pdf | wc -l | tr -d ' ') files with only allowed additions hold, and three signatures in turn"
+  verdicts withdrawn.pdf > /dev/null; says 'was withdrawn, says a list'
+  unset SSL_CERT_FILE SSL_CERT_DIR; cd ..
+else echo "no openssl here: forged files skipped"; fi
 run pdf pages 'a (signed).pdf' --order 2-3; grep -q '/ByteRange' 'a (signed) (pages).pdf' && fail "a dead signature was kept"
 grep -qi 'signature' run.log || { cat run.log; fail "should say the signature is gone"; }
 echo "ok   arranging a signed PDF says that the signature goes"

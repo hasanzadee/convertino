@@ -36,6 +36,8 @@ public static partial class Seals
         internal int From, To, End;
         internal bool Intact, Trusted, Clock;
         internal int Page = -1;
+        /// <summary>See <see cref="Seals.Allowed"/>.</summary>
+        internal int Allowed;
         internal Ref? Field;
         internal void Say(Tone t, string s) => Lines.Add((t, s));
     }
@@ -106,63 +108,63 @@ public static partial class Seals
         try { doc = new Doc(file, password); }
         catch (PasswordNeeded ex) { throw new PdfPasswordException("", ex.Message, ex.Wrong); }
         var pages = doc.Pages();
-        var work = new List<(Seal S, Field F, Doc? Then)>();
+        var all = new List<Seal>();
         foreach (var f in Fields(doc, pages).Where(f => f.V != null))
         {
             ct.ThrowIfCancellationRequested();
             var s = new Seal { Name = f.Name, Page = f.Page, Field = f.Id };
-            Doc? then = null;
-            try { then = One(doc, f, s, password, online); }
+            try { One(doc, f, s, password, online); }
             catch (Exception ex) when (ex is IOException or FormatException or CryptographicException or AsnContentException or ArgumentException or OverflowException)
             {
                 Log.Error("signature " + f.Name, ex);
-                s.Verdict = Verdict.Unknown;
+                (s.Verdict, s.Intact) = (Verdict.Unknown, false);
                 s.Say(Tone.Bad, L.T("Something in it is damaged or not understood: {0}", L.Saved(ex.Message)));
             }
-            work.Add((s, f, then));
+            all.Add(s);
         }
+        all.Sort((x, y) => x.End.CompareTo(y.End));
+        var held = all.Where(s => s.Intact).ToList();
+        if (held.Count == 0) return all;
         // what came later is judged once it is known which of the later signatures hold
-        foreach (var (s, f, then) in work.OrderByDescending(w => w.S.End))
+        List<Later>? steps = null;
+        try { steps = Later.Steps(doc, held[0].End, password, all, ct); }
+        catch (Exception ex) when (ex is IOException or FormatException or ArgumentException or OverflowException or InvalidDataException) { Log.Error("signature, later changes", ex); }
+        foreach (var s in held)
         {
-            if (!s.Intact || then == null) continue;
-            ct.ThrowIfCancellationRequested();
-            try { Since(doc, then, s, [.. work.Select(w => w.S)]); }
-            catch (Exception ex) when (ex is IOException or FormatException or ArgumentException or OverflowException)
-            {
-                Log.Error("signature, later changes", ex);
-                s.Verdict = Verdict.Unknown;
-                s.Say(Tone.Bad, L.T("Something was added after signing that couldn't be judged"));
-            }
+            // a step counts as soon as it has anything behind the signature but a line end
+            if (steps != null) { Since(s, steps.Where(l => l.To > s.End && file.AsSpan(s.End, l.To - s.End).ContainsAnyExcept(" \r\n\t\0"u8)).ToList()); continue; }
+            s.Verdict = Verdict.Unknown;
+            s.Say(Tone.Bad, L.T("Something was added after signing that couldn't be judged"));
         }
-        return [.. work.OrderBy(w => w.S.End).Select(w => w.S)];
+        return all;
     }
 
-    /// <summary>One signature by itself: does it belong to these bytes, is it genuine, who made it. Returns the document as it was signed.</summary>
-    static Doc? One(Doc doc, Field f, Seal s, string? password, bool online)
+    /// <summary>One signature by itself: does it belong to these bytes, is it genuine, who made it.</summary>
+    static void One(Doc doc, Field f, Seal s, string? password, bool online)
     {
         var v = f.V!;
         var file = doc.Bytes;
-        Doc? Broken(string why) { s.Verdict = Verdict.Broken; s.Say(Tone.Bad, why); return null; }
+        void Broken(string why) { s.Verdict = Verdict.Broken; s.Say(Tone.Bad, why); }
 
         // ---- which bytes: from the start to the signature, and from right behind it to the end of a complete file
-        if (doc.Get(v.At("ByteRange")) is not Arr { Count: 4 } range || range.Any(x => doc.Get(x) is not long)) return Broken(L.T("It doesn't say properly which part of the file it covers"));
+        if (doc.Get(v.At("ByteRange")) is not Arr { Count: 4 } range || range.Any(x => doc.Get(x) is not long)) { Broken(L.T("It doesn't say properly which part of the file it covers")); return; }
         var n = range.Select(x => (long)doc.Get(x)!).ToArray();
-        if (v.At("Contents") is not Str sig) return Broken(L.T("The signature itself is missing"));
+        if (v.At("Contents") is not Str sig) { Broken(L.T("The signature itself is missing")); return; }
         (s.From, s.To) = (sig.From, sig.To);
-        if (n[0] != 0 || n[1] <= 0 || n[2] <= n[1] || n[3] <= 0 || n[2] + n[3] > file.Length) return Broken(L.T("It doesn't cover the file from its start: a part could be anything"));
+        if (n[0] != 0 || n[1] <= 0 || n[2] <= n[1] || n[3] <= 0 || n[2] + n[3] > file.Length) { Broken(L.T("It doesn't cover the file from its start: a part could be anything")); return; }
         // the hole must be this signature and nothing else, or something could hide in it
-        if (n[1] != sig.From || n[2] != sig.To || !sig.Hex || sig.Odd || v.Twice || f.D.Twice || file[n[1]] != '<' || file[n[2] - 1] != '>' || file.AsSpan((int)n[1] + 1, (int)(n[2] - n[1]) - 2).ContainsAnyExcept("0123456789abcdefABCDEF"u8)) return Broken(L.T("It leaves out more than the signature itself: a part could be anything"));
+        if (n[1] != sig.From || n[2] != sig.To || !sig.Hex || sig.Odd || v.Twice || f.D.Twice || file[n[1]] != '<' || file[n[2] - 1] != '>' || file.AsSpan((int)n[1] + 1, (int)(n[2] - n[1]) - 2).ContainsAnyExcept("0123456789abcdefABCDEF"u8)) { Broken(L.T("It leaves out more than the signature itself: a part could be anything")); return; }
         s.End = (int)(n[2] + n[3]);
 
         var kind = doc.Get(v.At("SubFilter")) is Name k ? k.V : "";
-        if (kind is not ("adbe.pkcs7.detached" or "ETSI.CAdES.detached" or "ETSI.RFC3161")) { s.Say(Tone.Warning, L.T("This kind of signature ({0}) isn't supported here, so it wasn't checked", kind.Length > 0 ? kind : "?")); return null; }
+        if (kind is not ("adbe.pkcs7.detached" or "ETSI.CAdES.detached" or "ETSI.RFC3161")) { s.Say(Tone.Warning, L.T("This kind of signature ({0}) isn't supported here, so it wasn't checked", kind.Length > 0 ? kind : "?")); return; }
 
         // ---- the bytes against the signature
         var content = new byte[n[1] + n[3]];
         file.AsSpan(0, (int)n[1]).CopyTo(content);
         file.AsSpan((int)n[2], (int)n[3]).CopyTo(content.AsSpan((int)n[1]));
         var message = Exact(sig.Bytes, out bool clean).ToArray();
-        if (!clean) return Broken(L.T("It leaves out more than the signature itself: a part could be anything"));
+        if (!clean) { Broken(L.T("It leaves out more than the signature itself: a part could be anything")); return; }
         X509Certificate2? cert;
         X509Certificate2Collection others;
         DateTimeOffset? when = null;
@@ -170,8 +172,8 @@ public static partial class Seals
         if (kind == "ETSI.RFC3161")
         {
             s.Clock = true;
-            if (!Rfc3161TimestampToken.TryDecode(message, out var token, out _)) return Broken(L.T("The signature itself is damaged"));
-            if (!token.VerifySignatureForData(content, out cert)) return Broken(L.T("The bytes of the file don't match the signature"));
+            if (!Rfc3161TimestampToken.TryDecode(message, out var token, out _)) { Broken(L.T("The signature itself is damaged")); return; }
+            if (!token.VerifySignatureForData(content, out cert)) { Broken(L.T("The bytes of the file don't match the signature")); return; }
             others = token.AsSignedCms().Certificates;
             (when, sure) = (token.TokenInfo.Timestamp, true);
             weak = Weak(token.TokenInfo.HashAlgorithmId.Value);
@@ -180,17 +182,17 @@ public static partial class Seals
         {
             var cms = new SignedCms(new ContentInfo(content), true);
             cms.Decode(message);
-            if (!cms.Detached || cms.SignerInfos.Count != 1) return Broken(L.T("The signature itself is damaged"));
+            if (!cms.Detached || cms.SignerInfos.Count != 1) { Broken(L.T("The signature itself is damaged")); return; }
             var signer = cms.SignerInfos[0];
             others = cms.Certificates;
             cert = signer.Certificate;
-            if (cert == null) { s.Say(Tone.Warning, L.T("The signer's certificate isn't in the file, so it can't be checked")); return null; }
+            if (cert == null) { s.Say(Tone.Warning, L.T("The signer's certificate isn't in the file, so it can't be checked")); return; }
             try { signer.CheckSignature(others, true); }
-            catch (CryptographicException ex) { Log.Info("signature: " + ex.Message); return Broken(L.T("The bytes of the file don't match the signature")); }
+            catch (CryptographicException ex) { Log.Info("signature: " + ex.Message); { Broken(L.T("The bytes of the file don't match the signature")); return; } }
             weak = Weak(signer.DigestAlgorithm.Value);
             // a newer signature names its certificate by fingerprint: another one with the same key must not take its place
             foreach (var a in signer.SignedAttributes)
-                if (a.Oid?.Value == SigningCertificate && a.Values.Count > 0 && !Names(a.Values[0].RawData, cert)) return Broken(L.T("The certificate in the file isn't the one it was signed with"));
+                if (a.Oid?.Value == SigningCertificate && a.Values.Count > 0 && !Names(a.Values[0].RawData, cert)) { Broken(L.T("The certificate in the file isn't the one it was signed with")); return; }
             foreach (var a in signer.SignedAttributes) if (a.Values is [Pkcs9SigningTime t, ..]) when = new DateTimeOffset(t.SigningTime.ToUniversalTime(), TimeSpan.Zero);
             when = doc.Get(v.At("M")) is Str m && Time(m.Text) is { } claimed ? claimed : when;
             foreach (var a in signer.UnsignedAttributes)
@@ -201,16 +203,20 @@ public static partial class Seals
                     else s.Say(Tone.Warning, L.T("It has a time from {0}, but this computer doesn't trust that server", Certs.Name(tsa)));
                 }
         }
-        if (cert == null) { s.Say(Tone.Warning, L.T("The signer's certificate isn't in the file, so it can't be checked")); return null; }
+        if (cert == null) { s.Say(Tone.Warning, L.T("The signer's certificate isn't in the file, so it can't be checked")); return; }
         s.Signer = Certs.Name(cert);
 
         // ---- the document as it was then: complete, and with this very signature in this very place
         Doc then;
         try { then = s.End == file.Length ? doc : new Doc(file, password, s.End, false); }
-        catch (IOException ex) when (ex is not PasswordNeeded) { return Broken(L.T("What it covers isn't a complete document")); }
-        if (then.Repaired || then.Odd || doc.Repaired) { s.Say(Tone.Bad, L.T("The inside of the file is damaged, so different programs may show different things")); return null; }
-        if (!Fields(then).Any(x => x.V?.At("Contents") is Str c && c.From == sig.From && c.To == sig.To)) return Broken(L.T("What it covers isn't a complete document"));
+        catch (IOException ex) when (ex is not PasswordNeeded) { { Broken(L.T("What it covers isn't a complete document")); return; } }
+        if (then.Repaired || then.Odd || doc.Repaired) { s.Say(Tone.Bad, L.T("The inside of the file is damaged, so different programs may show different things")); return; }
+        if (!Fields(then).Any(x => x.V?.At("Contents") is Str c && c.From == sig.From && c.To == sig.To)) { Broken(L.T("What it covers isn't a complete document")); return; }
+        // readers disagree about which of two equal entries counts, wherever they are
+        foreach (int one in then.Xref.Keys) then.Object(one);
+        if (then.Twice || doc.Twice) { s.Say(Tone.Bad, L.T("The inside of the file is damaged, so different programs may show different things")); return; }
         s.Intact = true;
+        s.Allowed = Allowed(then);
         s.Say(Tone.Good, L.T("The signed part is exactly as it was signed"));
 
         // ---- who
@@ -224,7 +230,15 @@ public static partial class Seals
         if (weak) { trusted = false; s.Say(Tone.Bad, L.T("It uses an outdated method (SHA-1 or MD5) that can be forged")); }
         s.Trusted = trusted;
         s.Verdict = trusted ? Verdict.Good : Verdict.Unconfirmed;
-        return then;
+    }
+
+    /// <summary>Text from the file or a certificate, for one line on the screen: nothing in it can start a line, move the cursor or turn the writing round.</summary>
+    internal static string Clean(string s)
+    {
+        var o = new System.Text.StringBuilder();
+        foreach (var r in s.EnumerateRunes())
+            o.Append(System.Text.Rune.GetUnicodeCategory(r) is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator or System.Globalization.UnicodeCategory.PrivateUse or System.Globalization.UnicodeCategory.OtherNotAssigned || r.Value == 0xFFFD ? r.Value < 0x20 || r.Value is >= 0x7f and < 0xa0 or 0x2028 or 0x2029 ? " " : "" : r.ToString());
+        return Short(Regex.Replace(o.ToString(), @"\s+", " ").Trim());
     }
 
     static string Short(string s) => s.Length > 200 ? s[..200] + "…" : s;
@@ -302,224 +316,41 @@ public static partial class Seals
 
     // ---------- what happened after signing ----------
 
-    static void Since(Doc now, Doc then, Seal s, List<Seal> all)
+    static void Since(Seal s, List<Later> later)
     {
-        if (ReferenceEquals(now, then)) { s.Say(Tone.Good, L.T("It covers the whole file: nothing was added later")); return; }
-        if (!now.Bytes.AsSpan(s.End).ContainsAnyExcept(" \r\n\t\0"u8)) { s.Say(Tone.Good, L.T("It covers the whole file: nothing was added later")); return; }
-        var later = new Later(now, then, s, all);
-        later.Run();
-        int allowed = Allowed(then);
-        if (later.Bad.Count > 0)
+        if (later.Count == 0) { s.Say(Tone.Good, L.T("It covers the whole file: nothing was added later")); return; }
+        var bad = later.SelectMany(l => l.Bad).ToList();
+        foreach (var (page, by) in later.SelectMany(l => l.Drawn))
+            if (s.Trusted && !by.Trusted) bad.Add(L.T("Someone this computer doesn't trust put a visible signature on page {0} afterwards: it can cover what was there", page + 1));
+            else s.Say(Tone.Warning, L.T("A later signature shows something on page {0}: it can cover what was there", page + 1));
+        bad = [.. bad.Distinct()];
+        if (bad.Count > 0)
         {
-            foreach (var b in later.Bad.Distinct().Take(6)) s.Say(Tone.Bad, b);
-            if (later.Bad.Distinct().Count() > 6) s.Say(Tone.Bad, L.T("… and more"));
+            foreach (var b in bad.Take(6)) s.Say(Tone.Bad, b);
+            if (bad.Count > 6) s.Say(Tone.Bad, L.T("… and more"));
             s.Verdict = Verdict.Changed;
         }
-        if (later.Filled.Count > 0)
+        var filled = later.SelectMany(l => l.Filled).Distinct().ToList();
+        if (filled.Count > 0)
         {
             s.Verdict = Verdict.Changed;
-            s.Say(Tone.Bad, L.T("Filled in after signing: {0}", string.Join(", ", later.Filled.Distinct().Take(12))) + (allowed is 2 or 3 ? " · " + L.T("the signer allowed that") : allowed == 1 ? " · " + L.T("the signer didn't allow that") : ""));
+            s.Say(Tone.Bad, L.T("Filled in after signing: {0}", string.Join(", ", filled.Take(12))) + (s.Allowed is 2 or 3 ? " · " + L.T("the signer allowed that") : s.Allowed == 1 ? " · " + L.T("the signer didn't allow that") : ""));
         }
-        if (later.Comments > 0)
+        int comments = later.Sum(l => l.Comments), signed = later.Sum(l => l.Signed);
+        if (comments > 0)
         {
             s.Verdict = Verdict.Changed;
-            s.Say(Tone.Bad, L.N(later.Comments, "{0} comment or other mark was added, changed or removed after signing", "{0} comments or other marks were added, changed or removed after signing") + (allowed == 3 ? " · " + L.T("the signer allowed that") : allowed is 1 or 2 ? " · " + L.T("the signer didn't allow that") : ""));
+            s.Say(Tone.Bad, L.N(comments, "{0} comment or other mark was added, changed or removed after signing", "{0} comments or other marks were added, changed or removed after signing") + (s.Allowed == 3 ? " · " + L.T("the signer allowed that") : s.Allowed is 1 or 2 ? " · " + L.T("the signer didn't allow that") : ""));
         }
-        if (later.Signed > 0)
+        if (signed > 0)
         {
-            s.Say(allowed == 1 ? Tone.Bad : Tone.Note, L.N(later.Signed, "{0} more signature was added later", "{0} more signatures were added later"));
-            if (allowed == 1) s.Verdict = Verdict.Changed;
+            // a time stamp for the document may follow even where the author allowed nothing more
+            bool no = s.Allowed == 1 && later.Any(l => l.People > 0);
+            s.Say(no ? Tone.Bad : Tone.Note, L.N(signed, "{0} more signature was added later", "{0} more signatures were added later"));
+            if (no) s.Verdict = Verdict.Changed;
         }
-        if (later.Meta) s.Say(Tone.Note, L.T("The title, author or dates in the file's properties were changed later"));
-        if (s.Verdict is Verdict.Good or Verdict.Unconfirmed && !later.Seen) s.Say(Tone.Good, L.T("What was added later doesn't change what the pages show"));
-    }
-
-    /// <summary>
-    /// Compares the document as signed with the document as it is, object by object from the page tree down. Only a few things
-    /// are known to be harmless; everything else that differs is a change.
-    /// </summary>
-    sealed class Later(Doc now, Doc then, Seal seal, List<Seal> all)
-    {
-        public readonly List<string> Bad = [], Filled = [];
-        public int Comments, Signed;
-        public bool Meta;
-        /// <summary>A later signature draws something on a page.</summary>
-        public bool Seen;
-        /// <summary>
-        /// Compared on their own, so other things pointing at them don't count twice. Only what had that part when it was signed:
-        /// else an object could be passed off as a field now to escape the look at the page that uses it.
-        /// </summary>
-        readonly HashSet<int> _apart = [];
-        readonly HashSet<(int, int)> _same = [];
-
-        public void Run()
-        {
-            Regular();
-            List<Doc.Page> a = then.Pages(), b = now.Pages();
-            foreach (var p in a) if (p.Id is { } r) _apart.Add(r.Num);
-            foreach (var p in a) if (then.Get(p.All.At("Annots")) is Arr list) foreach (var x in list) if (x is Ref r) _apart.Add(r.Num);
-            foreach (var n in Tree(then).Keys) _apart.Add(n);
-
-            Dict ra = then.Root, rb = now.Root;
-            if (!Same(then.Trailer.At("Encrypt"), now.Trailer.At("Encrypt")) || now.Trailer.ContainsKey("Encrypt") && !Same(then.Trailer.At("ID") is Arr { Count: > 0 } i0 ? i0[0] : null, now.Trailer.At("ID") is Arr { Count: > 0 } i1 ? i1[0] : null)) Bad.Add(L.T("The settings of the document were changed ({0})", "Encrypt"));
-            if (!Same(then.Trailer.At("Info"), now.Trailer.At("Info"))) Meta = true;
-            foreach (var k in ra.Keys.Union(rb.Keys))
-            {
-                if (k is "Pages" or "AcroForm" or "DSS" or "Extensions" or "Version" || Same(ra.At(k), rb.At(k))) continue;
-                if (k == "Metadata") Meta = true; else Bad.Add(L.T("The settings of the document were changed ({0})", k));
-            }
-            if (a.Count != b.Count || !a.Select(p => p.Id).SequenceEqual(b.Select(p => p.Id))) Bad.Add(L.T("Pages were added, removed or moved"));
-            for (int i = 0; i < Math.Min(a.Count, b.Count); i++)
-            {
-                if (a[i].Id != b[i].Id) continue;
-                Dict x = a[i].All, y = b[i].All;
-                if (x.Keys.Union(y.Keys).Any(k => k is not ("Parent" or "Annots" or "LastModified") && !Same(x.At(k), y.At(k)))) Bad.Add(L.T("Page {0} was changed", i + 1));
-                Marks(then.Get(x.At("Annots")) as Arr ?? [], now.Get(y.At("Annots")) as Arr ?? [], i);
-            }
-            Form(then.DictAt(ra.At("AcroForm")), now.DictAt(rb.At("AcroForm")));
-            if (now.Odd || then.Odd) Bad.Add(L.T("The inside of the file is damaged, so different programs may show different things"));
-        }
-
-        /// <summary>Is all of what was appended reachable the regular way? Loose objects could show up in another program.</summary>
-        void Regular()
-        {
-            var late = now.Sections.Where(s => s.At >= seal.End).ToList();
-            if (late.Count == 0 || !now.Sections.Any(s => s.At == then.StartXref) || now.Odd) { Bad.Add(L.T("Something was added at the end that isn't a proper part of the document")); return; }
-            var known = late.SelectMany(s => s.Entries).Where(e => e.Value.Kind == 1).Select(e => (e.Key, e.Value.Where)).ToHashSet();
-            foreach (var s in late.Where(s => s.Stream)) known.Add((new Lexer(now.Bytes, s.At, now.End).Int() ?? -1, s.At));
-            // an old object can't be given another place inside the signed part either
-            foreach (var (n, at) in known) if (at < seal.End && !(then.Xref.TryGetValue(n, out var e) && e.Kind == 1 && e.Where == at)) { Bad.Add(L.T("Something was added at the end that isn't a proper part of the document")); return; }
-            var places = known.Select(k => k.Where).ToHashSet();
-            for (int i = seal.End; i < now.End;)
-            {
-                int o = now.Bytes.AsSpan(i, now.End - i).IndexOf(" obj"u8);
-                if (o < 0) break;
-                int at = i + o - 1;
-                while (at >= seal.End && now.Bytes[at] is >= (byte)'0' and <= (byte)'9') at--;
-                while (at >= seal.End && Lexer.Blank(now.Bytes[at])) at--;
-                while (at >= seal.End && now.Bytes[at] is >= (byte)'0' and <= (byte)'9') at--;
-                at++;
-                i += o + 4;
-                if (at >= i || now.Bytes[at] is < (byte)'0' or > (byte)'9') continue;
-                if (!places.Contains(at)) { Bad.Add(L.T("Something was added at the end that isn't a proper part of the document")); return; }
-                // not into its data: " obj" may stand there by chance
-                if (new Lexer(now.Bytes, at, now.End).Int() is { } num && now.Object(num) is Strm t && t.Off > at && t.Off < i + (1 << 20)) i = Math.Max(i, t.Off + t.Len);
-            }
-        }
-
-        static Dictionary<int, Dict> Tree(Doc d)
-        {
-            var o = new Dictionary<int, Dict>();
-            void Walk(object? at, int depth)
-            {
-                if (depth > 60 || at is not Ref r || o.ContainsKey(r.Num) || d.Get(r) is not Dict f) return;
-                o[r.Num] = f;
-                if (d.Get(f.At("Kids")) is Arr k) foreach (var x in k) Walk(x, depth + 1);
-            }
-            if (d.Get(d.DictAt(d.Root.At("AcroForm"))?.At("Fields")) is Arr a) foreach (var f in a) Walk(f, 0);
-            return o;
-        }
-
-        /// <summary>What was compared on the way is remembered as equal; that is only true if the whole comparison was.</summary>
-        bool Same(object? x, object? y) { bool r = Same(x, y, 0); if (!r) _same.Clear(); return r; }
-        bool Same(Dict x, Dict y, params string[] but) { bool r = Same(x, y, 0, but); if (!r) _same.Clear(); return r; }
-
-        bool Same(object? x, object? y, int depth)
-        {
-            if (depth > 400) return false;
-            if (x is Ref a && y is Ref b)
-            {
-                if (a.Num == b.Num && _apart.Contains(a.Num) || !_same.Add((a.Num, b.Num))) return true;
-            }
-            (x, y) = (then.Get(x), now.Get(y));
-            switch (x, y)
-            {
-                case (null, null): return true;
-                case (Str s, Str t): return s.Bytes.AsSpan().SequenceEqual(t.Bytes);
-                case (Arr s, Arr t): { if (s.Count != t.Count) return false; for (int i = 0; i < s.Count; i++) if (!Same(s[i], t[i], depth + 1)) return false; return true; }
-                case (Dict s, Dict t): return Same(s, t, depth);
-                case (Strm s, Strm t): return (s.Off == t.Off && s.Len == t.Len || s.Raw().Span.SequenceEqual(t.Raw().Span)) && Same(s.D, t.D, depth, "Length");
-                default: return Equals(x, y);
-            }
-        }
-
-        bool Same(Dict s, Dict t, int depth, params string[] but) => s.Keys.Union(t.Keys).All(k => but.Contains(k) || k == "Parent" && _apart.Count > 0 && s.At(k) is Ref a && t.At(k) is Ref b && a == b || Same(s.At(k), t.At(k), depth + 1));
-
-        static string Text(Doc d, Dict f)
-        {
-            for (int i = 0; i < 60 && !f.ContainsKey("T") && d.DictAt(f.At("Parent")) is { } up; i++) f = up;
-            return (d.Get(f.At("T")) as Str)?.Text is { Length: > 0 } t ? t : "?";
-        }
-
-        static string? Kind(Doc d, Dict f) { for (int i = 0; i < 60; i++) { if (d.Get(f.At("FT")) is Name n) return n.V; if (d.DictAt(f.At("Parent")) is not { } up) return null; f = up; } return null; }
-
-        /// <summary>A signature added since: fine when it holds itself. One with something to see could cover the page, so its maker has to be known, too.</summary>
-        void Newcomer(Dict w, int page)
-        {
-            var v = now.Get(w.At("V")) as Dict ?? now.Get(now.DictAt(w.At("Parent"))?.At("V")) as Dict;
-            bool seen = now.DictAt(w.At("AP")) != null && now.Box(w.At("Rect")) is { } r && r.X2 - r.X1 > .5 && r.Y2 - r.Y1 > .5;
-            if (v == null) { if (seen) Bad.Add(L.T("Page {0} was changed", page + 1)); return; }
-            var own = v.At("Contents") is Str c ? all.FirstOrDefault(x => x.From == c.From) : null;
-            if (own is not { Intact: true }) Bad.Add(L.T("A signature was added later that doesn't hold itself"));
-            else if (seen && seal.Trusted && !own.Trusted) Bad.Add(L.T("Someone this computer doesn't trust put a visible signature on page {0} afterwards: it can cover what was there", page + 1));
-            else { Signed++; if (seen) { Seen = true; seal.Say(Tone.Warning, L.T("A later signature shows something on page {0}: it can cover what was there", page + 1)); } }
-        }
-
-        void Marks(Arr a, Arr b, int page)
-        {
-            foreach (var x in a) if (!b.Contains(x) && x is Ref) Comments++;
-            if (a.Where(x => x is not Ref).Any() || b.Where(x => x is not Ref).Any())
-                if (!Same(new Arr(a.Where(x => x is not Ref)), new Arr(b.Where(x => x is not Ref)))) Comments++;
-            foreach (var x in b)
-            {
-                if (x is not Ref r || now.Get(r) is not Dict w) continue;
-                bool widget = now.Get(w.At("Subtype")) is Name { V: "Widget" };
-                if (!a.Contains(x))
-                {
-                    if (!widget) Comments++;
-                    else if (Kind(now, w) == "Sig") Newcomer(w, page);
-                    else Bad.Add(L.T("Form fields were added after signing"));
-                    continue;
-                }
-                if (then.Get(r) is not Dict old) { Comments++; continue; }
-                if (!widget) { if (!Same(old, w)) Comments++; continue; }
-                Field(old, w, page);
-            }
-        }
-
-        readonly HashSet<Dict> _done = [];
-
-        void Field(Dict old, Dict f, int page)
-        {
-            if (!_done.Add(f) || Same(old, f, "Kids", "P")) return;
-            string[] value = ["V", "AP", "AS", "M", "MK", "I", "RV"];
-            if (!Same(old, f, [.. value, "Kids", "P"])) { Bad.Add(L.T("Form fields were rebuilt after signing: {0}", Text(now, f))); return; }
-            if (Kind(now, f) != "Sig") { Filled.Add(Text(now, f)); return; }
-            if (then.Get(old.At("V")) == null && now.Get(f.At("V")) != null) Newcomer(f, Math.Max(0, page));
-            else Bad.Add(L.T("A signature that was there has been changed"));
-        }
-
-        void Form(Dict? a, Dict? b)
-        {
-            if (b == null) { if (a != null) Bad.Add(L.T("The form was removed after signing")); return; }
-            a ??= [];
-            Dictionary<int, Dict> fa = Tree(then), fb = Tree(now);
-            foreach (var n in fa.Keys) if (!fb.ContainsKey(n)) Bad.Add(L.T("Form fields were rebuilt after signing: {0}", Text(then, fa[n])));
-            foreach (var (n, f) in fb)
-            {
-                if (fa.TryGetValue(n, out var old)) { Field(old, f, all.FirstOrDefault(x => x.Field?.Num == n)?.Page ?? 0); continue; }
-                // widgets on pages were looked at there
-                bool onPage = now.Get(f.At("Subtype")) is Name { V: "Widget" } && _seen.Contains(n);
-                if (Kind(now, f) == "Sig" && now.Get(f.At("V")) is Dict && !onPage) Newcomer(f, 0);
-                else if (Kind(now, f) != "Sig" && Kind(now, f) != null) Bad.Add(L.T("Form fields were added after signing"));
-            }
-            foreach (var k in a.Keys.Union(b.Keys))
-                if (k is not ("Fields" or "SigFlags") && !(k is "DR" or "DA" or "Q" && fa.Count == 0) && !(k == "DR" && More(then.DictAt(a.At(k)), now.DictAt(b.At(k)))) && !Same(a.At(k), b.At(k))) Bad.Add(L.T("The settings of the document were changed ({0})", "AcroForm " + k));
-        }
-
-        /// <summary>Everything that was in the fonts and such of the form is still there as it was; more may have come.</summary>
-        bool More(Dict? a, Dict? b) => (a ?? []).All(k => b != null && (then.Get(k.Value) is Dict x && now.Get(b.At(k.Key)) is Dict y ? x.All(e => Same(e.Value, y.At(e.Key))) : Same(k.Value, b.At(k.Key))));
-
-        HashSet<int> _seen => field ??= [.. now.Pages().SelectMany(p => now.Get(p.All.At("Annots")) as Arr ?? []).OfType<Ref>().Select(r => r.Num)];
+        if (later.Any(l => l.Data)) s.Say(Tone.Note, L.T("Data for checking the signatures was added later"));
+        if (later.Any(l => l.Meta)) s.Say(Tone.Note, L.T("The date or the program in the file's properties was updated later"));
+        if (s.Verdict is Verdict.Good or Verdict.Unconfirmed && !later.Any(l => l.Drawn.Count > 0)) s.Say(Tone.Good, L.T("What was added later doesn't change what the pages show"));
     }
 }
