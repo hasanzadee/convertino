@@ -30,7 +30,9 @@ static class AssistCli
     internal const string AskUsage = $"""
         usage: convertino ask <file> "<question>"      an answer from the document, with the places it rests on
                convertino ask <file> --summary         a short summary
-               … [--out answer.md]                     keep it as Markdown or .txt
+               … [--out answer.md]                     keep it as Markdown or .txt (a new file)
+
+        exit code: 0 answered, 3 the document doesn't say, 1 failed, 2 wrong call
 
         PDFs, Word and other documents, text, books, mail, spreadsheets and subtitles. Quotes are checked against the file.
 
@@ -39,7 +41,7 @@ static class AssistCli
 
     sealed class Options
     {
-        public string? Engine, Url, Model, Save;
+        public string? Engine, Url, Model, Save, Out;
         public bool Agree, Dry, Yes, Summary, Help;
         public List<string> Rest = [];
         public string? Bad;
@@ -57,6 +59,7 @@ static class AssistCli
                 case "--url": o.Url = Next(); o.Engine ??= "llm"; break;
                 case "--model": o.Model = Next(); break;
                 case "--save": o.Save = Next() ?? ""; break;
+                case "--out": o.Out = Next() ?? ""; break;
                 case "--agree": o.Agree = true; break;
                 case "--dry-run": o.Dry = true; break;
                 case "--yes" or "-y": o.Yes = true; break;
@@ -79,6 +82,35 @@ static class AssistCli
         if (o.Agree && engine == "llm") Assistant.Agree(what, (await Wire.To(TranslateEngines.Address("llm", Settings.Current.Translate, o.Url), ct)).Host);
         var job = new Job { Inputs = [], Action = Catalog.Tool("assistant", "Assistant", "wand", "Assistant", _ => Task.CompletedTask), Token = ct };
         return await Assistant.Open(job, what, engine, o.Model, o.Url);
+    }
+
+    public static async Task<int> Ask(string[] a, TextWriter o)
+    {
+        Settings.Load();
+        L.Reset();
+        var opt = Read(a);
+        if (opt.Help) { o.WriteLine(AskUsage); return 0; }
+        if (opt.Bad != null || opt.Rest.Count != (opt.Summary ? 1 : 2) || opt.Engine == "none") { if (opt.Bad != null) o.WriteLine($"unknown option {opt.Bad}"); o.WriteLine(AskUsage); return 2; }
+        if (Cli.Files([opt.Rest[0]], o) is not { } files) return 2;
+        if (!Asking.Fits(files)) { o.WriteLine(L.T("There is no text to ask about in this kind of file")); return 2; }
+        if (opt.Out != null && (opt.Out.Length == 0 || Kinds.Ext(opt.Out) is not ("md" or "txt") || File.Exists(opt.Out) || Directory.Exists(opt.Out))) { o.WriteLine("--out: a new .md or .txt file"); return 2; }
+        using var stop = new CancellationTokenSource();
+        ConsoleCancelEventHandler h = (_, e) => { e.Cancel = !stop.IsCancellationRequested; stop.Cancel(); };
+        Console.CancelKeyPress += h;
+        try
+        {
+            var doc = await Asking.Open(files[0], _ => { }, stop.Token);
+            var chat = await Open(opt, Sent.Document, stop.Token);
+            var question = opt.Summary ? null : opt.Rest[1];
+            var r = question == null ? await Asking.Summary(doc, chat, "the language it is written in", _ => { }, stop.Token) : await Asking.Answer(doc, chat, question, _ => { }, stop.Token);
+            o.WriteLine(Asking.AsText(r));
+            if (doc.Left != null && !opt.Summary) o.WriteLine("\n" + doc.Left);
+            if (opt.Out != null) o.WriteLine("\n" + Asking.Save(files[0], question, r, Path.GetFullPath(opt.Out)));
+            return r.Found ? 0 : 3;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { return 130; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { Log.Error("ask", ex); o.WriteLine(Jobs.Friendly(ex)); return 1; }
+        finally { Console.CancelKeyPress -= h; }
     }
 
     public static async Task<int> Do(string[] a, TextWriter o, string? outPlace)

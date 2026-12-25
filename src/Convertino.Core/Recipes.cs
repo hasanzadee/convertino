@@ -345,7 +345,7 @@ public static class Recipes
     static readonly Dictionary<string, string> Fixed = new()
     {
         ["messenger"] = "jpg", ["rounded"] = "png", ["palette"] = "png", ["cutout"] = "png", ["cover"] = "png", ["frame"] = "png", ["qr"] = "png",
-        ["subtitles"] = "srt", ["zip"] = "zip", ["merge"] = "pdf", ["mergepdf"] = "pdf", ["cbz"] = "cbz", ["attachments"] = FolderType, ["vcompress"] = "mp4", ["720p"] = "mp4",
+        ["subtitles"] = "srt", ["zip"] = "zip", ["data-xlsx"] = "xlsx", ["merge"] = "pdf", ["mergepdf"] = "pdf", ["cbz"] = "cbz", ["attachments"] = FolderType, ["vcompress"] = "mp4", ["720p"] = "mp4",
         ["extract"] = FolderType, ["pdfimages"] = FolderType, ["split"] = FolderType, ["favicon"] = FolderType,
         ["ocr"] = NoFile, ["readqr"] = NoFile, ["md5"] = NoFile, ["sha1"] = NoFile, ["sha512"] = NoFile, ["verify"] = NoFile,
     };

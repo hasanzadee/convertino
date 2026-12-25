@@ -114,6 +114,8 @@ public static class Cli
                     return await TranslateCli.Run(args[1..], o, outPlace);
                 case "do":
                     return await AssistCli.Do(args[1..], o, outPlace);
+                case "ask":
+                    return await AssistCli.Ask(args[1..], o);
                 case "watch":
                     return await Watch(args.Skip(1).ToArray(), o);
                 case "preview":

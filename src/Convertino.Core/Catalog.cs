@@ -236,6 +236,7 @@ public static class Catalog
                 if (Searchable.Available) more.Add(Tool("searchable", "Searchable PDF", "searchable", "Scan to a PDF you can search", Searchable.Run));
                 more.AddRange(ImageTools.Petals(files)); // Messenger, Square, Rounded, Palette, Favicon, Copy, QR; Compare/Contact/Slideshow for several
                 more.AddRange(MediaPetals.Sizes());
+                if (Receipts.Available && Receipts.Fits(files)) more.Add(Receipts.Petal);
 
                 var cutout = Ai("cutout", "cutout", "Cut out", "cutout", "Remove background", Cutout.Run);
                 if (single)
@@ -285,6 +286,7 @@ public static class Catalog
                 tools.Add(Tool("rotate", "Rotate", "rotate", "Rotate 90°", Pdfs.Rotate));
                 tools.Add(Tool("clean", "Clean", "tag", "Strip metadata", Pdfs.Clean));
                 if (single) tools.Add(ZipA);
+                if (Receipts.Available && Receipts.Fits(files) && !PdfLock.Locked(files)) more.Add(Receipts.Petal);
                 more.AddRange(MediaPetals.Sizes());
                 break;
             case Kind.Word when hasOffice(Kind.Word):

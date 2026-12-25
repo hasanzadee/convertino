@@ -12,6 +12,12 @@ public sealed record OcrResult(string Text, List<RectD> Lines, List<RectD> Words
 
     /// <summary>Clockwise tilt of the text in degrees, when the engine straightened the picture: the boxes are then where the words are after turning it back around its centre.</summary>
     public double Angle { get; init; }
+
+    /// <summary>From Tesseract, which looks for blocks of text first and may miss some.</summary>
+    public bool Blocks { get; init; }
+
+    /// <summary>What other engines made of the same picture (Windows runs one per language): digits are often right in one and letters in another.</summary>
+    public List<OcrResult> Others { get; init; } = [];
 }
 
 public static class Ocr
@@ -61,9 +67,13 @@ public static class Tesseract
 {
     static string? _exe;
     static string? _langs;
+    static HashSet<string> _all = [];
     static bool _searched;
 
     public static bool Available { get { Find(); return _exe != null; } }
+
+    /// <summary>Whether it can read this language ("aze"), one of those it's normally given or not.</summary>
+    public static bool Speaks(string lang) { Find(); return _exe != null && _all.Contains(lang); }
 
     static void Find()
     {
@@ -81,6 +91,7 @@ public static class Tesseract
             var (code, outp, _) = Run(_exe, "--list-langs", null, 10000);
             var langs = outp.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(l => !l.Contains(' ') && l != "osd" && l != "equ").ToList();
+            _all = [.. langs];
             // keep it to languages people actually type; all installed ones would slow recognition down a lot
             var wanted = new[] { "eng", "rus", "ukr", "deu", "fra", "spa", "ita", "por", "tur", "aze", "pol", "nld" };
             // the computer's own language first, or it never makes the three (aze after eng, rus, ukr)
@@ -94,7 +105,9 @@ public static class Tesseract
         catch { _langs = "eng"; }
     }
 
-    public static async Task<OcrResult> Recognize(byte[] image)
+    /// <param name="langs">"aze+eng" for a text known to be in these; null: the usual pick.</param>
+    /// <param name="oneBlock">Take all of it for one block of text: its own layout leaves out the prices at the far right of a receipt.</param>
+    public static async Task<OcrResult> Recognize(byte[] image, string? langs = null, bool oneBlock = false)
     {
         Find();
         if (_exe == null)
@@ -106,8 +119,9 @@ public static class Tesseract
         await File.WriteAllBytesAsync(tmp, image);
         try
         {
-            var lang = string.IsNullOrEmpty(_langs) ? "" : $"-l {_langs} ";
-            var (code, tsv, err) = await Task.Run(() => Run(_exe, $"\"{tmp}\" stdout {lang}--psm 3 tsv", null, 120000));
+            langs = langs?.Split('+').Where(_all.Contains).ToList() is { Count: > 0 } l ? string.Join('+', l) : _langs;
+            var lang = (string.IsNullOrEmpty(langs) ? "" : $"-l {langs} ");
+            var (code, tsv, err) = await Task.Run(() => Run(_exe, $"\"{tmp}\" stdout {lang}--psm {(oneBlock ? 6 : 3)} tsv", null, 120000));
             if (code != 0) throw new IOException(L.En("tesseract failed: {0}", err.Trim()));
             return ParseTsv(tsv);
         }
@@ -137,7 +151,7 @@ public static class Tesseract
             double x1 = g.Max(w => w.r.X + w.r.Width), y1 = g.Max(w => w.r.Y + w.r.Height);
             lines.Add(new RectD(x0, y0, x1 - x0, y1 - y0));
         }
-        return new OcrResult(sb.ToString().Trim(), lines, words.GroupBy(w => (w.block, w.par, w.line)).SelectMany(g => g).Select(w => w.r).ToList()) { Said = said };
+        return new OcrResult(sb.ToString().Trim(), lines, words.GroupBy(w => (w.block, w.par, w.line)).SelectMany(g => g).Select(w => w.r).ToList()) { Said = said, Blocks = true };
     }
 
     internal static (int code, string stdout, string stderr) Run(string exe, string args, string? cwd, int timeoutMs)
