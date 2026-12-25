@@ -112,7 +112,7 @@ public sealed partial class TrayPanel
         if (!_pluginsOpen) return Card(body, new Thickness(0));
         _ = Desk;
 
-        if (_staged is { } s) { body.Children.Add(Consent(s)); return Card(body, new Thickness(0)); }
+        if (_staged is { } s) { body.Children.Add(s == _accepting ? Caption(L.T("One moment…"), new Thickness(2, 6, 0, 6)) : Consent(s)); return Card(body, new Thickness(0)); }
         if (Desk.Open) { body.Children.Add(Catalogue()); return Card(body, new Thickness(0)); }
         if (Desk.Said is { } said) body.Children.Add(Note("alert", said, T.Danger));
         foreach (var p in all) body.Children.Add(PluginRow(p));
@@ -125,7 +125,9 @@ public sealed partial class TrayPanel
         return Card(body, new Thickness(0));
     }
 
-    void Unstage() { _staged?.Dispose(); _staged = null; _pluginSaid = null; Desk.Said = null; }
+    Plugins.Staged? _accepting; // the user said yes, and it's on its way in: its folder isn't ours to delete then
+
+    void Unstage() { if (_staged != _accepting) _staged?.Dispose(); _staged = null; _pluginSaid = null; Desk.Said = null; }
 
     Control PluginRow(Plugins.Installed p)
     {
@@ -146,7 +148,8 @@ public sealed partial class TrayPanel
         {
             Plugins.State.Changed => Pill(L.T("Look at it"), false, () => { try { _staged = Plugins.Review(p.Id); } catch (Exception ex) { _pluginSaid = L.Saved(ex.Message); } Rebuild(); }),
             Plugins.State.Broken => null,
-            _ => Pill(p.State == Plugins.State.On ? L.T("Turn off") : L.T("Turn on"), false, () => { Plugins.Enable(p.Id, p.State != Plugins.State.On); Rebuild(); }),
+            _ when Desk.Busy == p.Id => null,
+            _ => Pill(p.State == Plugins.State.On ? L.T("Turn off") : L.T("Turn on"), false, () => Desk.Do(p.Id, () => Plugins.Enable(p.Id, p.State != Plugins.State.On))),
         };
         if (act != null)
         {
@@ -154,8 +157,9 @@ public sealed partial class TrayPanel
             act.Margin = new Thickness(0, 4, 0, 0);
             text.Children.Add(act);
         }
-        CatalogueNews(p, text);
-        return Removable(Beside(IconBox(p.Manifest?.Petals.FirstOrDefault()?.Icon is { } i && Icons.Get(i) != null ? i : "plugin"), text), L.T("Remove the plugin"), () => Plugins.Remove(p.Id));
+        if (Desk.Busy == p.Id) text.Children.Add(Caption(L.T("One moment…"), new Thickness(0, 4, 0, 0)));
+        else CatalogueNews(p, text);
+        return Removable(Beside(IconBox(p.Manifest?.Petals.FirstOrDefault()?.Icon is { } i && Icons.Get(i) != null ? i : "plugin"), text), L.T("Remove the plugin"), () => { Desk.Do(p.Id, () => Plugins.Remove(p.Id)); return true; });
     }
 
     /// <summary>The question before somebody else's program may run: who made it, what exactly it runs, what that means.</summary>
@@ -196,9 +200,13 @@ public sealed partial class TrayPanel
         void No() { Unstage(); Rebuild(); }
         void Yes()
         {
-            try { s.Accept(); Unstage(); }
-            catch (Exception ex) { Log.Error("plugin", ex); Unstage(); _pluginSaid = Jobs.Friendly(ex); }
-            Rebuild();
+            if (Desk.Busy != null) return;
+            _accepting = s;
+            Desk.Do(m.Id, () => s.Accept(), () =>
+            {
+                _accepting = null;
+                if (_staged == s) Unstage(); else s.Dispose();
+            });
         }
         var no = Keyed(Pill(L.T("Don't add it"), true, No), No);
         var yes = Keyed(Pill(L.T("I trust it, allow"), false, Yes), Yes);

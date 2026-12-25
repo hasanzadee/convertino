@@ -59,6 +59,17 @@ public partial class App : Application
             AttachConsole(-1);
             Console.WriteLine($"packaged {Packaged.Is}, real {Packaged.Real}, imported {Packaged.FirstStart(System.IO.Path.GetFullPath(e.Args[1]), System.IO.Path.GetFullPath(e.Args[2]))}");
             Console.WriteLine($"says: {Packaged.AboutOtherCopy(System.IO.Path.GetFullPath(e.Args[2]), false)}");
+            Console.WriteLine($"panel: {Packaged.NotTakenThere(System.IO.Path.GetFullPath(e.Args[2]))}");
+            Shutdown();
+            return;
+        }
+
+        if (e.Args.Length == 3 && e.Args[0] == "--set" && Environment.GetEnvironmentVariable("CONVERTINO_APPDATA") is { Length: > 0 }) // a setting changed as the panel does it
+        {
+            Settings.Load();
+            var p = typeof(Settings).GetProperty(e.Args[1])!;
+            p.SetValue(Settings.Current, System.ComponentModel.TypeDescriptor.GetConverter(p.PropertyType).ConvertFromInvariantString(e.Args[2]));
+            Settings.Current.Save();
             Shutdown();
             return;
         }
@@ -310,6 +321,7 @@ public partial class App : Application
                 var t = Toasts.Create(Win32.Cursor);
                 t.OnClick = () => Shell.Open("ms-settings:appsfeatures");
                 t.SetDone(L.T("Two copies of Convertino"), about, AppIcon.Render(84), "");
+                t.Wrap();
                 Toasts.Show(t);
             });
         }

@@ -47,10 +47,17 @@ def invisible(s):
     before = 0
     for ch in s:
         c = ord(ch)
-        if 0xFE00 <= c <= 0xFE0F or 0xE0100 <= c <= 0xE01EF:  # picks a look for what comes before it: a Chinese character or a symbol
-            han = 0x3400 <= before <= 0x9FFF or 0xF900 <= before <= 0xFAFF or 0x20000 <= before <= 0x3FFFF
-            symbol = c in (0xFE0E, 0xFE0F) and (chr(before) in "0123456789#*\u203c\u2049\u3030\u303d" or before > 0x7F and unicodedata.category(chr(before)) in ("So", "Sm"))
-            if not han and not symbol:
+        if 0xFE00 <= c <= 0xFE0F or 0xE0100 <= c <= 0xE01EF or c in (0x180B, 0x180C, 0x180D, 0x180F):  # picks a look for what comes before it
+            math = before > 0x7F and unicodedata.category(chr(before)) == "Sm"
+            if c in (0xFE0E, 0xFE0F):  # emoji
+                takes = math or chr(before) in "0123456789#*\u203c\u2049\u2139\u3030\u303d" or before > 0x7F and unicodedata.category(chr(before)) == "So"
+            elif c < 0x1810:  # Mongolian
+                takes = 0x1820 <= before <= 0x18AA
+            else:  # Chinese characters, wide punctuation, a zero with a stroke
+                takes = not 0xFE02 < c < 0xFE0E and (
+                    0x3400 <= before <= 0x9FFF or 0xF900 <= before <= 0xFAFF or 0x20000 <= before <= 0x3FFFF
+                    or c == 0xFE00 and (math or chr(before) == "0") or c in (0xFE00, 0xFE01) and chr(before) in "\u3001\u3002\uff01\uff0c\uff0e\uff1a\uff1b\uff1f")
+            if not takes:
                 return True
         elif (unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") or 0x180B <= c <= 0x180F or 0xFFF0 <= c <= 0xFFF8 or 0xE0000 <= c <= 0xE0FFF
               or c in (0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2065, 0x2800, 0x3164, 0xFFA0)):

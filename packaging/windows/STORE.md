@@ -76,7 +76,7 @@ The app finds out whether its own program folder belongs to a package ([`Package
 
 ### With a normal copy installed too
 
-- **Settings:** the first time it starts, the Store copy copies the normal copy's settings, recipes, plugins, signatures and keys. AI models (large) and the log stay behind. The normal copy's folder isn't changed, and after that each copy has its own. If a file is in use, nothing is copied and the Store copy starts with its own settings; it tries again at the next start when no Convertino is running, and then keeps whatever was changed in it meanwhile.
+- **Settings:** the first time it starts, the Store copy copies the normal copy's settings, recipes, plugins, signatures and keys. AI models (large) and the log stay behind. The normal copy's folder isn't changed, and after that each copy has its own. If a file is in use, nothing is copied and the Store copy starts with its own settings; it tries again at the next start when no Convertino is running. It then adds and never overwrites: recipes, commands, watched folders and days of activity one by one, a plugin or any other file whole or not at all, and a setting only if it wasn't changed in the Store copy meanwhile. The panel names what wasn't taken over.
 - **Two running at once:** both use the same lock, so the second one started doesn't stay. It opens the first one's panel. Only the Store copy knows that Windows started it at sign-in and then leaves quietly; so if both start with Windows and the normal copy comes second, the panel opens at sign-in until one of them is uninstalled.
 - The Store copy can't uninstall the normal one or stop it from starting with Windows. It says once that there are two and opens Windows' list of apps.
 

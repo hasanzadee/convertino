@@ -243,6 +243,20 @@ CONVERTINO_TEST_STOP=in "$BIN" plugin install ./k2 --yes > no.txt 2>&1 || true; 
 lists "^keep +1.0.0 +on " "files changed after a kill aren't taken for the accepted ones"; if grep -q tampered sets/plugins/keep/data.txt; then fail "trusted them"; fi; clean tampered "^.new-"
 rm -rf sets/plugins/.old-*; mv sets/plugins/keep sets/plugins/.old-0123456789abcdef0123456789abcdef
 lists "^keep +1.0.0 +on " "one left aside by an earlier Convertino comes back"
+for at in "put away" forgotten; do
+    CONVERTINO_TEST_STOP=$at "$BIN" plugin remove keep > no.txt 2>&1 && fail "wasn't stopped at $at"
+    "$BIN" plugin list | tr -d '\r' > list.txt; if grep -q "^keep" list.txt; then cat list.txt; fail "half a plugin after a removal killed at \"$at\""; fi; clean "a removal killed at $at" "^.new-"
+    if grep -q '"keep"' sets/plugins.json; then fail "a yes outlived its plugin"; fi; "$BIN" plugin install ./k1 --yes > /dev/null
+done; ok "a removal that was cut short is finished by the next start"
+if [ "${OS:-}" = Windows_NT ]; then attrib +R "$(cygpath -w sets/plugins/keep/data.txt)"; "$BIN" plugin remove keep > /dev/null; "$BIN" plugin list > /dev/null; clean "a read-only file" "^.new-"; "$BIN" plugin install ./k1 --yes > /dev/null; ok "nor does a read-only file stay behind"; fi
+cp sets/plugins.json good.json
+"$PY" - <<'E'
+import json
+l = json.load(open("good.json", encoding="utf-8")); mine = l["keep"]
+l["keep"] = {"hash": None, "enabled": True, "next": mine}; l["ghost"] = None; l["many1"]["next"] = {"hash": None}; json.dump(l, open("sets/plugins.json", "w", encoding="utf-8"))
+E
+lists "^keep +1.0.0 +changed" "a yes without a hash is no yes"; lists "^many1 +1.0.4 +on " "and doesn't take the others along"
+"$BIN" plugin disable many1 > /dev/null; "$BIN" plugin enable many1 > /dev/null; "$BIN" plugin remove many6 > /dev/null; "$BIN" plugin review keep --yes > /dev/null; lists "^keep +1.0.0 +on " "it can still be changed, removed and allowed again"
 "$BIN" plugin disable keep > /dev/null; "$BIN" plugin install ./k2 --yes > out.txt; says "still off" out.txt "an update of one that's off says so"; lists "^keep +2.0.0 +off " "and leaves it off"
 
 echo "== plugin.json"
@@ -251,10 +265,16 @@ n=0; for x in '{"needs":["python3"]}' '{"network":true}' "{\"network\":\"$(print
     case $x in *network*) no "$BIN" plugin review odd$n; says "going online" no.txt "and its card doesn't pass over that";; esac
     [ $n -le 5 ] || continue; no "$BIN" plugin install ./o$n --yes; grep -q "plugin.json" no.txt || { cat no.txt; fail "a new one with $x"; }
 done
+ENGLAND='\ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f'
+for x in "$ENGLAND" 'x\u180b' 'a\u2800b' '\u3164' 'a\ufe0f'; do
+    n=$((n + 1)); mk o$n odd$n 1.0.0 "{\"name\":\"Odd $x\",\"author\":\"$x.\"}"; "$PY" mk.py trust sets o$n; lists "^odd$n +1.0.0 +on " "allowed earlier with $x in its name: goes on working"
+    no "$BIN" plugin install ./o$n --yes; echo y >> sets/plugins/odd$n/data.txt; lists "^odd$n +can't be used" "but not once its files have changed"
+done
+mk o99 odd99 1.0.0 '{"petals":[{"id":"say","name":"S","for":["txt"],"run":{"any":{"program":"sh","args":["a\udb40\udc65"]}}}]}'; "$PY" mk.py trust sets o99; lists "^odd99 +can't be used" "hidden text in a command stops even that"
 bad() { mk b bad 1.0.0 "$1"; no "$BIN" plugin install ./b --yes; tr -d '\r' < no.txt | grep -q -- "$2" || { cat no.txt; fail "$3: wrong reason"; }; ok "refused: $3"; }
 args() { echo "{\"petals\":[{\"id\":\"say\",\"name\":\"A\",\"for\":[\"txt\"],\"run\":{\"any\":{\"program\":\"$1\",\"args\":[\"$2\"]}}}]}"; }
-for x in '\udb40\udc65\udb40\udc76' '\u3164' '\u034f' '\ufe0f\ufe0f' 'x\ufe01' '\u200b' '\udb40\udd00\udb40\udd01'; do bad "{\"name\":\"Nice$x\"}" "invisible" "$x in a name"; bad "$(args sh "a$x")" "invisible" "$x in a command"; done
-for x in 'Şəkil ölçüsü İı' 'Größe Ñandú Çå' 'Їжак і ґанок' '写真サイズ・ガ' '图片大小' '\u845b\udb40\udd00\u57ce' '\u2764\ufe0f 1\ufe0f\u20e3 \ud83d\ude00' 'Cafe\u0301'; do mk g good 1.0.0 "{\"name\":\"$x\",\"author\":\"$x\"}"; "$BIN" plugin install ./g --yes > out.txt 2>&1 || { cat out.txt; fail "$x is an ordinary name"; }; done; ok "names in ordinary letters are taken"
+for x in "$ENGLAND" '\u4e00\ufe0f' 'x\u180b' '\udb40\udc65\udb40\udc76' '\u3164' '\u034f' '\ufe0f\ufe0f' 'x\ufe01' '\u200b' '\udb40\udd00\udb40\udd01'; do bad "{\"name\":\"Nice$x\"}" "invisible" "$x in a name"; bad "$(args sh "a$x")" "invisible" "$x in a command"; done
+for x in 'Şəkil ölçüsü İı' 'Größe Ñandú Çå' 'Їжак і ґанок' '写真サイズ・ガ' '图片大小' '\u845b\udb40\udd00\u57ce' '\u2764\ufe0f 1\ufe0f\u20e3 \ud83d\ude00' 'Cafe\u0301' '\u2139\ufe0f Info' '\u2122\ufe0f \u00a9\ufe0f \u203c\ufe0f \u2194\ufe0f' '\u1820\u180b' '0\ufe00 \uff0c\ufe01'; do mk g good 1.0.0 "{\"name\":\"$x\",\"author\":\"$x\"}"; "$BIN" plugin install ./g --yes > out.txt 2>&1 || { cat out.txt; fail "$x is an ordinary name"; }; done; ok "names in ordinary letters are taken"
 for x in '{plugin}/C:/Windows/System32/whoami.exe' '{plugin}/C:whoami.exe' '{plugin}/data.txt:whoami.exe' '{plugin}/../x' '{plugin}//x/y' '{plugin}/\\\\x\\y'; do bad "$(args "$x" a)" "inside the plugin" "$x"; done
 export CONVERTINO_APPDATA="$BEFORE"
 
@@ -444,6 +464,9 @@ cases = [
     ("md", "[![logo](https://i.com/l.png?utm_source=n)](https://y.com/buy)", "[![logo](https://i.com/l.png)](https://y.com/buy)"),
     ("txt", f"{T}a,https://y.com/two", None), ("txt", f"{T}a\u3002\u6b21\u306e\u6587\u3067\u3059", "https://x.com/\u3002\u6b21\u306e\u6587\u3067\u3059"),
     ("html", f"{T}a&quot;&gt;Text", "https://x.com/&quot;&gt;Text"), ("html", f'"{T}a\\u0026id=5"', None), ("html", f"{T}a&amp;quot;x", None),
+    ("html", "https://example.com/?utm_source=news&raquo; or", None), ("html", f"{T}a&copy; {T}b&mdash;c {T}d&rsquo;s {T}e&zwnj;f {T}caf&eacute;&id=5 {T}g&#8217;", None),
+    ("html", f"{T}a&#038;id=5&#38;utm_medium=b {T}a&#39; {T}a&#160;b", "https://x.com/?id=5 https://x.com/&#39; https://x.com/&#160;b"),
+    ("html", f"{T}a&amp;utm_medium=b&raquo; {T}a&id=1&raquo;", "https://x.com/?utm_medium=b&raquo; https://x.com/?id=1&raquo;"),
     ("txt", f"{T}mother's-day", None), ("txt", f"{T}a|b {T}a(b) {T}a_ {T}a:b", None), ("txt", f"({T}a). Then {T}b, and {T}c!", "(https://x.com/). Then https://x.com/, and https://x.com/!"),
     ("txt", f"{T}a&utm_medium=b&id=5&fbclid=c&z=1&gclid=d#top", "https://x.com/?id=5&z=1#top"), ("txt", f"{T}a|b&utm_medium=c&id=1", f"{T}a|b&id=1"),
     ("txt", "https://a.com/?next=https://b.com/?utm_source=z&x=1", "https://a.com/?next=https://b.com/?x=1"), ("txt", "https://x.com/a_(b)?utm_source=n and (https://x.com/a_(b)?utm_source=n)", "https://x.com/a_(b) and (https://x.com/a_(b))"),
@@ -452,7 +475,7 @@ cases = [
 ]
 for i, (ext, a, b) in enumerate(cases): open(f"c{i}.{ext}", "wb").write(a.encode())
 json.dump(cases, open(sys.argv[1] + "/cases.json", "w"))
-open("links.html", "wb").write(f"[a]({T}n)[b](https://y.com/?id=1) https://z.com/1,https://z.com/2 https://z.com/3\u3002\u6b21 https://z.com/4&quot;&gt;T https://z.com/a_(b), (https://z.com/5). https://z.com/?a[]=1 https://web.archive.org/web/2020/https://z.com/6 <https://z.com/\u043f>\n".encode())
+open("links.html", "wb").write(f"[a]({T}n)[b](https://y.com/?id=1) https://z.com/1,https://z.com/2 https://z.com/3\u3002\u6b21 https://z.com/4&quot;&gt;T https://z.com/a_(b), (https://z.com/5). https://z.com/?a[]=1 https://web.archive.org/web/2020/https://z.com/6 https://z.com/7&raquo; https://z.com/8?a=1&#038;b=2&hellip; <https://z.com/\u043f>\n".encode())
 E
 i=0; while [ -e c$i.txt ] || [ -e c$i.md ] || [ -e c$i.html ]; do
     for f in c$i.txt c$i.md c$i.html; do if [ -e $f ]; then "$BIN" run plugin-link-tools.clean-${f##*.} $f > "$W/run.txt" 2>&1 || grep -q "no tracking parts" "$W/run.txt" || { cat "$W/run.txt"; fail "$f"; }; fi; done; i=$((i + 1))
@@ -466,8 +489,9 @@ for i, (ext, a, b) in enumerate(json.load(open(sys.argv[1] + "/cases.json"))):
 sys.exit(bad)
 E
 ok "$i texts with something right after a link: only the tracking part goes"
-run link-tools.list links.html; same "links (Links).txt" '"https://x.com/?utm_source=n\nhttps://y.com/?id=1\nhttps://z.com/1\nhttps://z.com/2\nhttps://z.com/3\nhttps://z.com/4\nhttps://z.com/a_(b)\nhttps://z.com/5\nhttps://z.com/?a[]=1\nhttps://web.archive.org/web/2020/https://z.com/6\nhttps://z.com/\u043f\n".encode()' "each link ends where it ends"
+run link-tools.list links.html; same "links (Links).txt" '"https://x.com/?utm_source=n\nhttps://y.com/?id=1\nhttps://z.com/1\nhttps://z.com/2\nhttps://z.com/3\nhttps://z.com/4\nhttps://z.com/a_(b)\nhttps://z.com/5\nhttps://z.com/?a[]=1\nhttps://web.archive.org/web/2020/https://z.com/6\nhttps://z.com/7\nhttps://z.com/8?a=1&b=2\nhttps://z.com/\u043f\n".encode()' "each link ends where it ends"
 "$PY" -c 'open("big.txt", "w").write("".join(f"line {i} with https://example.com/p/{i}?utm_source=a{i}&id={i} in it\n" for i in range(150000)))'
+"$PY" -c 'open("one.txt", "w").write("https://x.com/" + "?utm_x" * 200000)'; run link-tools.clean-txt one.txt; [ "$(tail -c 12 "one (No trackers).txt")" = "?utm_x?utm_x" ] || fail "one endless link"; ok "nor does one endless link take a minute"
 SECONDS=0; run link-tools.clean-txt big.txt; run link-tools.list big.txt; [ "$(wc -l < "big (Links).txt" | tr -d ' ')" = 150000 ] || fail "big list"; [ $SECONDS -lt 60 ] || fail "10 MB of links take $SECONDS s"; ok "10 MB of links, twice, in $SECONDS s"
 run link-tools.clean-html l.html; same "l (No trackers).html" 'b"<a href=\"https://example.com/?a=1&amp;b=2\">x</a>\n"'
 wont link-tools.clean-txt clean.txt "no tracking parts" "clean (No trackers).txt"; wont link-tools.list s.txt "No web links" "s (Links).txt"
@@ -503,6 +527,27 @@ if grep -q "up to date" no.txt; then fail "and doesn't say up to date"; fi
 "$BIN" plugin remove text-tidy > /dev/null
 no "$BIN" plugin install text-tidy --yes; [ ! -d settings/plugins/text-tidy ] || fail "installed from nowhere"; ok "nothing to install offline"
 if grep -rq "$AT" settings/plugins.json; then fail "plugins.json"; fi
+if [ "$(uname)" = Linux ] && [ "$(id -u)" != 0 ] && command -v Xvfb > /dev/null && command -v xdotool > /dev/null; then
+    echo "== the panel while something else has the plugins"
+    D=${CONVERTINO_TEST_DISPLAY:-:86}; S="$W/panel"; mkdir "$S" "$W/run"; chmod 700 "$W/run"; echo '{"Language":"en","FirstRunDone":true,"CheckForUpdates":false}' > "$S/settings.json"
+    CONVERTINO_APPDATA="$S" "$BIN" plugin install ./k1 --yes > /dev/null
+    Xvfb "$D" -screen 0 460x1900x24 > /dev/null 2>&1 & XP=$!; sleep 2; kill -0 $XP 2> /dev/null || fail "no display $D: set CONVERTINO_TEST_DISPLAY"
+    env DISPLAY="$D" WAYLAND_DISPLAY= XDG_RUNTIME_DIR="$W/run" DBUS_SESSION_BUS_ADDRESS=unix:path=/nowhere CONVERTINO_APPDATA="$S" CONVERTINO_DEBUG=1 CONVERTINO_PANEL=1 CONVERTINO_PANEL_HANDY=plugins "$BIN" > panel.log 2>&1 & PID=$!
+    trap 'kill $PID $XP 2> /dev/null || true; chmod 755 "$W/panel" 2> /dev/null || true; rm -rf "$W"' EXIT
+    # where <pill>: waits for it, then says where it is; press <pill>: a real click
+    where() { for _ in $(seq ${2:-40}); do kill -0 $PID 2> /dev/null || return 1; P="$(grep "panel at" "$S/convertino.log" | tail -n 1 | grep -oF "[$1]=" > /dev/null && grep "panel at" "$S/convertino.log" | tail -n 1 | sed "s/.*\\[$1\\]=\\([0-9]*\\),\\([0-9]*\\).*/\\1 \\2/")"; [ -z "$P" ] || return 0; sleep 1; done; return 1; }
+    press() { where "$1" || { tail -n 5 "$S/convertino.log"; fail "no \"$1\" in the panel"; }; DISPLAY="$D" xdotool mousemove $P; sleep 0.3; DISPLAY="$D" xdotool click 1; }
+    state() { CONVERTINO_APPDATA="$S" "$BIN" plugin list | grep -q "^keep .* $1 "; }
+    alive() { kill -0 $PID 2> /dev/null || { tail -n 20 panel.log; fail "the app is gone: $1"; }; }
+    hold() { "$PY" -c 'import fcntl, sys, time
+f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); time.sleep(float(sys.argv[2]))' "$S/plugins.json.lock" "$1" & HP=$!; sleep 1; }
+    press "Turn off"; where "Turn on" 10 && state off || fail "Turn off"; ok "a click turns it off"
+    hold 6; press "Turn on"; sleep 2; if grep "panel at" "$S/convertino.log" | tail -n 1 | grep -q "\[Turn o"; then fail "the panel stands still while it waits"; fi; alive "waiting"
+    where "Turn off" 15 && state on || fail "it waits, and then does it"; wait $HP; ok "another Convertino has the lock for a while: it waits for it"
+    hold 45; press "Turn off"; for _ in $(seq 40); do sleep 1; alive "the lock was held for 45 s"; done; grep -q "Another Convertino is changing the plugins" "$S/convertino.log" || { tail -n 5 "$S/convertino.log"; fail "says nothing"; }; where "Turn off" 5 || fail "the panel didn't come back"; wait $HP; state on || fail "changed after all"; ok "held for longer: it says so, and the app lives on"
+    chmod 555 "$S"; press "Turn off"; sleep 6; alive "a settings folder it can't write to"; where "Turn off" 5 || fail "the panel didn't come back"; chmod 755 "$S"; state on || fail "changed after all"; ok "nor does a read-only folder end it"
+    kill $PID; wait $PID 2> /dev/null || true; kill $XP; wait $XP 2> /dev/null || true; PID=; trap '[ -z "$PID" ] || kill $PID 2>/dev/null || true; rm -rf "$W"' EXIT
+fi
 if [ "${OS:-}" = Windows_NT ]; then
     echo "== the Microsoft Store copy"
     CONVERTINO_PRETEND_PACKAGED=1 "$BIN" update > out.txt; says "from the Microsoft Store" out.txt "it doesn't update itself, and asks nobody"
@@ -511,7 +556,7 @@ if [ "${OS:-}" = Windows_NT ]; then
     mkdir -p old/models old/keys old/plugins/x old/plugins/.new-1; for f in settings.json convertino.log rename.json models/big.onnx keys/deepl.dpapi plugins/x/plugin.json plugins/.new-1/y recipes.json; do echo "$f" > "old/$f"; done
     find old -type f | xargs cat > before.txt
     "$BIN" --packaged-selftest old taken > out.txt; says "imported True" out.txt "a first start takes over the settings of a normal copy"
-    [ "$(cd taken && find . -type f | LC_ALL=C sort | tr '\n' ' ')" = "./keys/deepl.dpapi ./other-copy.txt ./plugins/x/plugin.json ./recipes.json ./settings.json " ] || { find taken -type f; fail "took over the wrong files"; }; ok "without models, the log and unfinished things"
+    [ "$(cd taken && find . -type f | LC_ALL=C sort | tr '\n' ' ')" = "./keys/deepl.dpapi ./other-copy.txt ./plugins.json.lock ./plugins/x/plugin.json ./recipes.json ./settings.json " ] || { find taken -type f; fail "took over the wrong files"; }; ok "without models, the log and unfinished things"
     find old -type f | xargs cat | cmp -s - before.txt || fail "the normal copy's settings changed"; [ ! -e taken.new ] || fail leftovers; ok "which stay as they are"
     says "says: This one took over your settings" out.txt "and it says so"
     rm -rf old taken; mkdir -p old/keys taken; echo '{"Theme":"Latte","Language":"ru","LaunchAtStartup":true}' > old/settings.json; echo k > old/keys/a; echo r > old/recipes.json; echo log > taken/convertino.log
@@ -523,13 +568,43 @@ h = ctypes.windll.kernel32.CreateFileW(sys.argv[1], 0x80000000, 0, None, 3, 0, N
 while not os.path.exists("letgo.txt"): time.sleep(.1)
 E
     P=$!; while [ ! -e held.txt ]; do sleep 0.2; done
-    "$BIN" --packaged-selftest old taken > out.txt; says "imported False" out.txt "a file in use: not half of it"; says "tries again" out.txt "and it doesn't claim to have them"; [ ! -e taken/recipes.json ] || fail "took half"
+    "$BIN" --packaged-selftest old taken > out.txt; says "imported False" out.txt "a file in use: not half of it"; says "it tries again" out.txt "and it doesn't claim to have them"; [ ! -e taken/recipes.json ] || fail "took half"
     touch letgo.txt; wait $P
-    echo '{"Theme":"Sunset","LaunchAtStartup":false}' > taken/settings.json; echo mine > taken/recipes.json
-    mkdir -p taken/plugins/y; echo mine > taken/plugins/y/f; echo '{"y":{"hash":"2"}}' > taken/plugins.json
-    "$BIN" --packaged-selftest old taken > out.txt; says "imported True" out.txt "the next start tries again"
-    grep -q '"Theme": *"Sunset"' taken/settings.json || { cat taken/settings.json; fail "wrote over what was changed since"; }; grep -q '"Language": *"ru"' taken/settings.json || { cat taken/settings.json; fail "didn't take the rest"; }
-    [ "$(cat taken/recipes.json)" = mine ] && [ -e taken/keys/a ] && [ "$(cat taken/plugins/x/f taken/plugins/y/f | tr '\n' ' ')" = "theirs mine " ] || fail files
-    [ "$(tr -d ' \r\n' < taken/plugins.json)" = '{"y":{"hash":"2"},"x":{"hash":"1"}}' ] || { cat taken/plugins.json; fail "the yes of a plugin"; }; ok "and keeps what was changed since"
+    cp -R taken failed
+    set_() { CONVERTINO_PRETEND_PACKAGED=1 CONVERTINO_APPDATA="$(native "$W")/taken" "$BIN" --set "$1" "$2"; }
+    again() { "$BIN" --packaged-selftest old taken > out.txt; says "imported True" out.txt "$1"; }
+    # want <Python expression over the settings s, or f("file") for another list>
+    want() { "$PY" - "$1" <<'E' || { cat taken/settings.json taken/other-copy.txt; fail "$2"; }
+import json, sys
+f = lambda n: json.load(open("taken/" + n, encoding="utf-8-sig"))
+s = f("settings.json"); sys.exit(not eval(sys.argv[1]))
+E
+        ok "$2"; }
+    cat > old/settings.json <<'E'
+{"Theme":"Latte","Language":"ru","LaunchAtStartup":true,"Notifications":false,"DoubleShift":false,"FirstRunDone":true,"JpegQuality":55}
+E
+    again "nothing was changed here"; want 's["Theme"] == "Latte" and s["LaunchAtStartup"] is True and s["Notifications"] is False' "so all of it is taken over"; says "says: This one took over your settings." out.txt "and it says that"; [ ! -e taken/other-copy-set.json ] || fail "a list left behind"
+    rm -rf taken; cp -R failed taken; set_ FirstRunDone true; set_ Theme Latte; set_ Theme Mocha; set_ Notifications false; set_ Notifications true; set_ LaunchAtStartup true; set_ LaunchAtStartup false; again "with settings that were changed here, and back"
+    want 's["Theme"] == "Mocha" and s["Notifications"] is True and s["LaunchAtStartup"] is False' "what was set here stays, also when it's the usual value"; want 's["Language"] == "ru" and s["DoubleShift"] is False and s["JpegQuality"] == 55' "and only that"
+    says "most of your settings" out.txt "it doesn't claim to have all"; says "the settings you have changed here" out.txt "and names what it left"
+    rm -rf taken; cp -R failed taken; set_ FirstRunDone true; set_ Theme Mocha; again "with a setting chosen again as it was"; want 's["Theme"] == "Mocha" and s["Notifications"] is True and s["LaunchAtStartup"] is False' "nobody can tell which: all stay"
+    rm -rf taken; cp -R failed taken; echo '{"Theme":"Mocha","Notifications":true,"LaunchAtStartup":false}' > taken/settings.json; again "with settings written by hand"; want 's["Theme"] == "Mocha" and s["Notifications"] is True and s["LaunchAtStartup"] is False and s["Language"] == "ru"' "they stay too"
+
+    rm -rf taken; cp -R failed taken; rm -rf old/plugins old/plugins.json; mkdir -p old/plugins/x old/plugins/y old/plugins/z taken/plugins/y taken/plugins/z
+    echo theirs | tee old/plugins/x/f old/plugins/y/f old/plugins/y/only-in-the-old-one old/plugins/z/f > taken/plugins/z/f; echo mine > taken/plugins/y/f
+    echo '{"x":{"hash":"1"},"y":{"hash":"1"},"z":{"hash":"3"}}' > old/plugins.json; echo '{"y":{"hash":"2"},"z":{"hash":"3"}}' > taken/plugins.json
+    echo '{"recipes":[{"name":"Web","steps":["to-webp"]},{"name":"Both","steps":["to-pdf"]},{"name":"Same","steps":["meta"]}],"commands":[{"name":"Run","program":"a"}]} // by hand' > old/recipes.json
+    echo '{"recipes":[{"name":"New","steps":["to-jpg"]},{"name":"both","steps":["to-png"]},{"name":"Same","steps":["meta"]}]}' > taken/recipes.json
+    echo '[{"Path":"C:\\a","Action":"to-pdf"},{"Path":"C:\\b","Action":"to-pdf"}]' > old/watch.json; echo '[{"Path":"C:\\a","Action":"to-pdf"}]' > taken/watch.json
+    echo '{"Days":{"2026-01-01":{"Files":1},"2026-01-02":{"Files":2}}}' > old/stats.json; echo '{"Days":{"2026-01-02":{"Files":5}}}' > taken/stats.json
+    mkdir -p taken/keys; echo mine > taken/keys/a; echo k > old/keys/b
+    again "with plugins, recipes and lists of its own"
+    [ "$(cd taken/plugins && find . -type f | LC_ALL=C sort | tr '\n' ' ')" = "./x/f ./y/f ./z/f " ] && [ "$(cat taken/plugins/?/f | tr '\n' ' ')" = "theirs mine theirs " ] || { find taken; fail "mixed two versions of a plugin"; }; ok "a plugin is taken whole or not at all"
+    want 'f("plugins.json") == {"x": {"hash": "1"}, "y": {"hash": "2"}, "z": {"hash": "3"}}' "with the yes it had"
+    want '[(r["name"], r["steps"]) for r in f("recipes.json")["recipes"]] == [("New", ["to-jpg"]), ("both", ["to-png"]), ("Same", ["meta"]), ("Web", ["to-webp"])] and f("recipes.json")["commands"][0]["name"] == "Run"' "recipes one by one"
+    want 'len(f("watch.json")) == 2 and {d: c["Files"] for d, c in f("stats.json")["Days"].items()} == {"2026-01-01": 1, "2026-01-02": 5}' "folders and days too"
+    [ "$(cat taken/keys/a taken/keys/b | tr '\n' ' ')" = "mine k " ] || fail keys
+    tr -d '\r' < out.txt | grep "^panel: .*has its own" > panel.txt || { cat out.txt; fail "says nothing about the rest"; }
+    [ "$(sed 's/.*own: //' panel.txt | tr ',' '\n' | sed 's/^ //' | LC_ALL=C sort | tr '\n' ' ')" = "2026-01-02 Both keys/a y " ] || { cat panel.txt; fail "names the wrong things"; }; ok "and it names exactly what wasn't taken"
 fi
 echo "plugins smoke: all good"

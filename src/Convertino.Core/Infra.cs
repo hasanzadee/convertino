@@ -207,8 +207,11 @@ public sealed class Settings
                 Current = JsonSerializer.Deserialize<Settings>(File.ReadAllText(file)) ?? new();
         }
         catch (Exception ex) { Log.Error("settings load", ex); Current = new(); }
+        if (Services.Packaged.Is) _last = JsonSerializer.Serialize(Current, Json);
         L.Use(Current.Language);
     }
+
+    static string? _last; // as loaded or saved last; only the Store copy needs it
 
     static readonly object SaveGate = new();
 
@@ -222,9 +225,13 @@ public sealed class Settings
             {
                 string json;
                 lock (Recent) json = JsonSerializer.Serialize(this, Json);
+                bool waiting = Services.Packaged.Waiting(Paths.AppData);
+                var was = waiting && File.Exists(Paths.Settings) ? File.ReadAllText(Paths.Settings) : null;
                 var tmp = Paths.Settings + ".tmp";
                 File.WriteAllText(tmp, json);
                 File.Move(tmp, Paths.Settings, true);
+                if (waiting) Services.Packaged.Changed(Paths.AppData, was, _last, json);
+                _last = json;
             }
         }
         catch (Exception ex) { Log.Error("settings save", ex); }

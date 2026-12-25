@@ -22,6 +22,7 @@ public sealed partial class Flyout
         if (!PluginCatalogue.Allowed)
         {
             sp.Children.Add(Caption(PluginCatalogue.AskText, new Thickness(2, 6, 0, 6)));
+            if (Desk.Said is { } wrong) sp.Children.Add(Note(GlyphWarn, wrong, T.Danger));
             var yes = Keyed(Pill(L.T("Get the list from GitHub"), true, Desk.Agree), Desk.Agree);
             var no = Keyed(Pill(L.T("Not now"), false, Desk.Close), Desk.Close);
             no.Padding = yes.Padding = new Thickness(12, 5, 12, 6);
@@ -84,15 +85,12 @@ public sealed partial class Flyout
         };
         if (state != null) Line(state, 11, T.SubText);
         var pills = new WrapPanel { Margin = new Thickness(-2, 4, 0, 0) };
-        if (Desk.Getting == p.Id) Line(L.T("Getting it…"), 11, T.SubText);
+        if (Desk.Busy == p.Id) Line(L.T("One moment…"), 11, T.SubText);
+        else if (Desk.Getting == p.Id) Line(L.T("Getting it…"), 11, T.SubText);
         else if (act != null && Desk.Getting == null) pills.Children.Add(Keyed(Pill(act, here is PluginCatalogue.Here.New or PluginCatalogue.Here.Update, () => Desk.Get(p)), () => Desk.Get(p)));
-        if (have != null && Desk.Getting == null)
+        if (have != null && Desk.Getting == null && Desk.Busy != p.Id)
         {
-            void Remove()
-            {
-                try { Plugins.Remove(p.Id); } catch (Exception ex) { Log.Error("plugin remove", ex); Desk.Said = Jobs.Friendly(ex); }
-                Build();
-            }
+            void Remove() => Desk.Do(p.Id, () => Plugins.Remove(p.Id));
             pills.Children.Add(Keyed(Pill(L.T("Remove"), false, Remove), Remove));
         }
         text.Children.Add(pills);

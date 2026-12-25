@@ -107,9 +107,9 @@ public static partial class PluginCatalogue
 
     static void Remember(Action<Memory> change)
     {
+        using var only = SharedFile.Lock(MemoryPath + ".lock", TimeSpan.FromSeconds(10)); // before the gate: the panel needs that one to draw itself
         lock (Gate)
         {
-            using var only = SharedFile.Lock(MemoryPath + ".lock", TimeSpan.FromSeconds(10));
             _memory = null;
             var m = Remembered().Memory;
             change(m);

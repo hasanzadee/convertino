@@ -20,6 +20,26 @@ public sealed class PluginDesk(Action changed, Action<Plugins.Staged> card)
     /// <summary>The plugin being fetched.</summary>
     public string? Getting { get; private set; }
     public string? Said;
+    /// <summary>The plugin being switched, removed or let in. That waits for other Convertinos, so it's done beside the UI thread.</summary>
+    public string? Busy { get; private set; }
+
+    /// <summary>One change at a time; what went wrong ends up in <see cref="Said"/>.</summary>
+    /// <param name="after">On the UI thread, before the panel is drawn again.</param>
+    public async void Do(string id, Action change, Action? after = null)
+    {
+        if (Busy != null) return;
+        (Busy, Said) = (id, null);
+        changed();
+        string? wrong = null;
+        try { await Task.Run(change); }
+        catch (Exception ex) { Log.Error($"plugin {id}", ex); wrong = Trouble(ex); }
+        Busy = null;
+        after?.Invoke();
+        Said = wrong;
+        changed();
+    }
+
+    static string Trouble(Exception ex) => ex is UnauthorizedAccessException ? L.T("No permission to change something in {0}", Paths.AppData) : Jobs.Friendly(ex);
 
     CancellationTokenSource _stop = new();
 
@@ -31,11 +51,7 @@ public sealed class PluginDesk(Action changed, Action<Plugins.Staged> card)
     }
 
     /// <summary>The first time: the user has read who is asked and said yes.</summary>
-    public void Agree()
-    {
-        PluginCatalogue.Allow();
-        _ = Load(false);
-    }
+    public void Agree() => _ = Load(false, agree: true);
 
     public void Refresh() => _ = Load(true);
 
@@ -47,7 +63,7 @@ public sealed class PluginDesk(Action changed, Action<Plugins.Staged> card)
         changed();
     }
 
-    async Task Load(bool refresh)
+    async Task Load(bool refresh, bool agree = false)
     {
         if (Asking) return;
         var ct = _stop.Token;
@@ -56,8 +72,8 @@ public sealed class PluginDesk(Action changed, Action<Plugins.Staged> card)
         changed();
         PluginCatalogue.View? got = null;
         string? wrong = null;
-        try { got = await Task.Run(() => PluginCatalogue.Load(refresh, ct), ct); }
-        catch (Exception ex) when (ex is not OperationCanceledException) { Log.Error("plugin catalogue", ex); wrong = Jobs.Friendly(ex); }
+        try { got = await Task.Run(() => { if (agree) PluginCatalogue.Allow(); return PluginCatalogue.Load(refresh, ct); }, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { Log.Error("plugin catalogue", ex); wrong = Trouble(ex); }
         catch (OperationCanceledException) { }
         if (ct.IsCancellationRequested) return;
         (Asking, Said) = (false, wrong);
@@ -81,7 +97,7 @@ public sealed class PluginDesk(Action changed, Action<Plugins.Staged> card)
             return;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-        catch (Exception ex) { Log.Error($"plugin {p.Id}", ex); Said = Jobs.Friendly(ex); }
+        catch (Exception ex) { Log.Error($"plugin {p.Id}", ex); Said = Trouble(ex); }
         Getting = null;
         changed();
     }

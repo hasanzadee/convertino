@@ -216,6 +216,14 @@ public sealed partial class Flyout : Window
             },
         }, new Thickness(0, 14, 0, 0)));
 
+        if (Packaged.NotTaken(Paths.AppData) is { } notTaken)
+        {
+            void Seen() { Packaged.Seen(Paths.AppData); Build(); }
+            var fine = Keyed(Pill(L.T("Got it"), false, Seen), Seen);
+            fine.HorizontalAlignment = HorizontalAlignment.Left;
+            stack.Children.Add(Card(new StackPanel { Children = { Note(GlyphWarn, notTaken, T.Text), fine } }, new Thickness(0, 14, 0, 0)));
+        }
+
         // theme picker
         stack.Children.Add(Label(L.T("Theme")));
         var themes = new UniformGrid4();

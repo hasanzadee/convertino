@@ -44,7 +44,7 @@ The catalogue is [a reviewed list](../plugins/README.md) in Convertino's reposit
 
 ### When its files change
 
-Convertino keeps a SHA-256 hash over all files of the plugin as you allowed them, and checks it before every run. If any file is added, changed or gone, the plugin stays off until you look at the card again (**Look at it** in the panel, or `convertino plugin review <id>`). An update leaves a plugin that you switched off switched off. If the computer goes off in the middle of an installation, the next start keeps the old version or finishes with exactly the files you allowed.
+Convertino keeps a SHA-256 hash over all files of the plugin as you allowed them, and checks it before every run. If any file is added, changed or gone, the plugin stays off until you look at the card again (**Look at it** in the panel, or `convertino plugin review <id>`). An update leaves a plugin that you switched off switched off. If the computer goes off in the middle of an installation, the next start keeps the old version or finishes with exactly the files you allowed. A removal that was cut short is finished too.
 
 The hash covers only the plugin's own folder. A program it takes from `PATH`, such as `python3`, and anything a script downloads or loads from elsewhere, is not covered.
 
