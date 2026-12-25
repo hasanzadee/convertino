@@ -219,8 +219,7 @@ public static class Cutout
         }
         if (_session == null)
         {
-            // without the arena, which never gives anything back, the peak is far lower
-            using var o = new SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL, EnableCpuMemArena = false, EnableMemoryPattern = false };
+            using var o = new SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL };
             _session = new InferenceSession(ModelPath, o);
             _device = "CPU";
         }
