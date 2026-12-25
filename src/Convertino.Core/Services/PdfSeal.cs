@@ -147,6 +147,7 @@ public static partial class Seals
         var chain = await Task.Run(() => Chain(who), ct);
         var (file, from, to) = await Task.Run(() => Prepare(src, who.Cert, look, password, chain.Sum(c => c.RawData.Length) + 6000 + (clock == null ? 0 : 24_000)), ct);
         ct.ThrowIfCancellationRequested();
+        Free(file.Length);
 
         // everything but the place of the signature itself; not kept in a variable, as a copy of a large file is a lot of memory
         byte[] Content()
@@ -176,6 +177,7 @@ public static partial class Seals
         if (made.Length > to - from - 2) throw new IOException(L.En("The signature is larger than expected ({0} bytes)", made.Length / 2));
         Encoding.ASCII.GetBytes(made).CopyTo(file, from + 1);
 
+        Free(file.Length);
         // never hand out a signature that our own check wouldn't accept
         var seal = await Task.Run(() => Check(file, password, null, ct).LastOrDefault(s => s.From == from), ct);
         if (seal == null || seal.Verdict is not (Verdict.Good or Verdict.Unconfirmed)) throw new IOException(L.En("The signature didn't pass its own check, so nothing was saved: {0}", seal?.Headline ?? "?"));
@@ -191,10 +193,14 @@ public static partial class Seals
     static void Room(long size)
     {
         if (size > 0x7fff_0000 - (64 << 20)) throw new IOException(L.En("PDFs over 2 GB aren't supported here"));
+        if (size > 50 << 20) GC.Collect(); // what is known about the memory is as old as the last collection
         var m = GC.GetGCMemoryInfo(GCKind.Any);
         long free = m.TotalAvailableMemoryBytes - Math.Max(m.MemoryLoadBytes, 0), need = size * 7 / 2;
         if (size > 50 << 20 && free < need) throw new IOException(L.En("There isn't enough free memory to sign this PDF: it takes {0}, and {1} are free. Close other programs and try again", Paths.HumanSize(need), Paths.HumanSize(Math.Max(0, free))));
     }
+
+    /// <summary>The copies of a large file from the step before go before the next one makes its own.</summary>
+    static void Free(long size) { if (size > 50 << 20) GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, true, true); }
 
     internal const string SigningCertificate = "1.2.840.113549.1.9.16.2.47", TimeStampToken = "1.2.840.113549.1.9.16.2.14";
 

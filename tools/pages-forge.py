@@ -267,7 +267,8 @@ def asks(app):
                            ('alone', None, []), ('masked', None, []), ('masked2', None, []), ('path', None, []), ('six', '[::1]:%d' % P, []), ('named', 'localhost:%d' % P, ['/good']), ('number', '127.0.0.1:%d' % P, ['/good'])):
         out, _ = verify(n, '--revocation', local=True); want(shown in out if shown else "don't say whom to ask" in out, n + ' shows', out)
         out, got = verify(n, '--revocation', '--agree', local=True)
-        want([g.split('/', 1)[1] for g in got] == [c[1:] for c in came], n + ' contacts', out)
+        # the issuer's own list only counts, and is only asked for, where the chain ends in a trusted root
+        want([g.split('/', 1)[1] for g in got] == [c[1:] for c in came if c != '/root' or os.environ.get('SSL_CERT_FILE')], n + ' contacts', out)
         says = {'good': "hasn't been withdrawn", 'capital': "hasn't been withdrawn", 'near': "hasn't been withdrawn", 'gone': 'was withdrawn by its issuer', 'away': "couldn't be found out", 'other': "couldn't be found out"}.get(n)
         # without a trusted root (not Linux) nothing can clear a certificate
         if says and (os.environ.get('SSL_CERT_FILE') or n not in ('good', 'capital', 'near')): want(says in out, n + ' says', out)

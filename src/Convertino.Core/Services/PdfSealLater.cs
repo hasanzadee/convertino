@@ -349,8 +349,8 @@ public static partial class Seals
             return (was, v);
         }
 
-        /// <summary>Something new and all it consists of. What is signed may be used in it, but nothing signed that was replaced.</summary>
-        void Take(object? v, bool streams, HashSet<int>? mine = null, int depth = 0)
+        /// <summary>The look of a signature and all it consists of. Signed fonts and such may be used in it, but nothing signed that was replaced.</summary>
+        void Take(object? v, HashSet<int>? mine = null, int depth = 0)
         {
             mine ??= [];
             if (depth > 300) throw new No(Other);
@@ -361,14 +361,37 @@ public static partial class Seals
                     if (!_changed.Contains(r.Num) || !mine.Add(r.Num)) return;
                     if (!New(r.Num)) throw new No("");
                     Claim(r.Num);
-                    Take(_now.Object(r.Num), streams, mine, depth + 1);
+                    Take(_now.Object(r.Num), mine, depth + 1);
                     break;
-                case Arr a: foreach (var x in a) Take(x, streams, mine, depth + 1); break;
-                case Dict d: foreach (var x in d.Values) Take(x, streams, mine, depth + 1); break;
-                case Strm s: if (!streams) throw new No(Other); Take(s.D, streams, mine, depth + 1); break;
+                case Arr a: foreach (var x in a) Take(x, mine, depth + 1); break;
+                case Dict d: foreach (var x in d.Values) Take(x, mine, depth + 1); break;
+                case Strm s: Take(s.D, mine, depth + 1); break;
                 case Word: throw new No(Other);
             }
         }
+
+        /// <summary>A plain value: written in place, or a new object of its own. No streams, and nothing that leads into the signed document.</summary>
+        object? Plain(object? v)
+        {
+            if (v is Ref r)
+            {
+                if (!New(r.Num) || Gen(_now, r.Num) != r.Gen) throw new No(Other);
+                Claim(r.Num);
+                v = _now.Object(r.Num);
+            }
+            return v is Ref or Strm or Word or null ? throw new No(Other) : v;
+        }
+
+        /// <summary>Every entry known, and of the kind it has to be.</summary>
+        void Kinds(Dict d, Func<string, object, bool> known, params ReadOnlySpan<string> but)
+        {
+            foreach (var (k, v) in d) if (!but.Contains(k) && !known(k, Plain(v)!)) throw new No(Other);
+        }
+        static bool Number(object? v) => v is long or Real;
+        bool All(object? v, Func<object, bool> one) => v is Arr a && a.All(x => one(Plain(x)!));
+        bool Each(object v, Func<string, object, bool> known) { if (v is not Dict d) return false; Kinds(d, known); return true; }
+        /// <summary>Notes a program makes about itself: names, texts and numbers, however nested.</summary>
+        bool Notes(object v, int depth = 0) => depth < 20 && v switch { Dict d => d.Values.All(x => Notes(Plain(x)!, depth + 1)), Arr a => a.All(x => Notes(Plain(x)!, depth + 1)), _ => v is Name or Str or long or Real or bool };
 
         // ---------- the roles ----------
 
@@ -404,7 +427,9 @@ public static partial class Seals
             {
                 var (was, v) = Open(a.At("Extensions"), b.At("Extensions"), At("Extensions"));
                 if (v is not Dict x || was is Dict old && old.Keys.Any(k => !x.ContainsKey(k))) throw new No(Settings("Extensions"));
-                Take(x, false);
+                foreach (var (_, e) in x)
+                    foreach (var one in Plain(e) is Arr several ? several : [e])
+                        if (!Each(one is Ref ? Plain(one)! : one!, (k, y) => k switch { "Type" => y is Name { V: "DeveloperExtensions" }, "BaseVersion" => y is Name, "ExtensionLevel" => y is long, "URL" or "ExtensionRevision" => y is Str, _ => false })) throw new No(Settings("Extensions"));
             }
             if (a.ContainsKey("Metadata") || b.ContainsKey("Metadata"))
             {
@@ -489,7 +514,7 @@ public static partial class Seals
                 }
                 catch (Exception ex) when (ex is FormatException or AsnContentException) { throw new No(Settings("DSS")); }
                 Claim(r.Num);
-                if (s.D.At("Length") is Ref len) Take(len, false);
+                if (s.D.At("Length") is Ref len && _changed.Contains(len.Num)) Plain(len);
                 Data = true;
             }
             Data |= !Exact(dss.Was, dss.Is);
@@ -538,7 +563,25 @@ public static partial class Seals
             return !d.ContainsKey("Encoding");
         }
 
-        static readonly string[] FieldKeys = ["Type", "Subtype", "FT", "T", "TU", "TM", "Ff", "F", "Rect", "P", "V", "AP", "M", "NM", "MK", "BS", "Border", "DA", "H", "Q", "Parent", "Kids", "Lock", "SV"];
+        /// <summary>What a new signature field or its widget may say about itself; what it leads to is looked at apart from it.</summary>
+        bool OfField(string key, object v) => key switch
+        {
+            "Type" => v is Name { V: "Annot" },
+            "Subtype" => v is Name { V: "Widget" },
+            "FT" => v is Name { V: "Sig" },
+            "T" or "TU" or "TM" or "NM" or "M" or "DA" => v is Str,
+            "F" or "Ff" => v is long,
+            "Q" => v is >= 0L and <= 2L,
+            "H" => v is Name { V: "N" or "I" or "O" or "P" or "T" },
+            "Rect" => v is Arr { Count: 4 } && All(v, Number),
+            "Border" => v is Arr { Count: 3 or 4 } a && a.Take(3).All(x => Number(Plain(x))) && a.Skip(3).All(x => All(Plain(x), Number)),
+            "BS" => Each(v, (k, x) => k switch { "Type" => x is Name { V: "Border" }, "W" => Number(x), "S" => x is Name, "D" => All(x, Number), _ => false }),
+            // colours and captions, no icons
+            "MK" => Each(v, (k, x) => k switch { "R" or "TP" => x is long, "BC" or "BG" => All(x, Number), "CA" or "RC" or "AC" => x is Str, _ => false }),
+            "Lock" => Each(v, (k, x) => Locks(k, x) || k == "Type" && x is Name { V: "SigFieldLock" }),
+            _ => false,
+        };
+        bool Locks(string key, object v) => key switch { "Action" => v is Name { V: "All" or "Include" or "Exclude" }, "Fields" => All(v, x => x is Str), "P" => v is >= 1L and <= 3L, _ => false };
 
         /// <summary>A signature field that is new, with the widget in it or as its child.</summary>
         void Add(object? at)
@@ -558,9 +601,8 @@ public static partial class Seals
         Dict Fresh(object? at)
         {
             if (at is not Ref r || !New(r.Num) || Gen(_now, r.Num) != r.Gen || _now.Object(r.Num) is not Dict d) throw new No(L.T("Form fields were added after signing"));
-            if (!Only(d, FieldKeys)) throw new No(L.T("Form fields were added after signing"));
             Claim(r.Num);
-            foreach (var (k, v) in d) if (k is not ("P" or "V" or "AP" or "Parent" or "Kids")) Take(v, false);
+            try { Kinds(d, OfField, "P", "V", "AP", "Parent", "Kids"); } catch (No) { throw new No(L.T("Form fields were added after signing")); }
             return d;
         }
 
@@ -591,15 +633,42 @@ public static partial class Seals
             _ => false,
         };
 
-        static readonly string[] ValueKeys = ["Type", "Filter", "SubFilter", "Contents", "ByteRange", "Cert", "Reference", "Changes", "Name", "M", "Location", "Reason", "ContactInfo", "R", "V", "Prop_Build", "Prop_AuthTime", "Prop_AuthType"];
+        /// <summary>What a signature may say besides its bytes.</summary>
+        bool OfValue(string key, object v) => key switch
+        {
+            "Type" => v is Name { V: "Sig" or "DocTimeStamp" },
+            "Filter" or "SubFilter" or "Prop_AuthType" => v is Name,
+            "Name" or "M" or "Location" or "Reason" or "ContactInfo" => v is Str,
+            "ByteRange" or "Changes" => All(v, x => x is long),
+            "R" or "V" or "Prop_AuthTime" => v is long,
+            "Cert" => v is Str || All(v, x => x is Str),
+            "Prop_Build" => v is Dict && Notes(v),
+            "Reference" => v is Arr refs && refs.All(x => Plain(x) is Dict d && Refers(d)),
+            _ => false,
+        };
+
+        /// <summary>What the signer locks with it. "Data" leads to the signed document itself, which is as it was.</summary>
+        bool Refers(Dict d)
+        {
+            if (d.TryGetValue("Data", out var at) && !(at is Ref r && r == (_then.Trailer.At("Root") as Ref?))) return false;
+            Kinds(d, (k, v) => k switch
+            {
+                "Type" => v is Name { V: "SigRef" },
+                "TransformMethod" => v is Name { V: "DocMDP" or "FieldMDP" },
+                "TransformParams" => Each(v, (q, x) => Locks(q, x) || q == "Type" && x is Name { V: "TransformParams" } || q == "V" && x is Name),
+                "DigestMethod" => v is Name, "DigestValue" => v is Str, "DigestLocation" => All(v, x => x is long),
+                _ => false,
+            }, "Data");
+            return true;
+        }
 
         /// <summary>The signature in a field: one of those found in this file, which holds itself.</summary>
         Seal Value(object? at)
         {
             if (Open(null, at, _ => false).Is is not Dict v) throw new No(L.T("Form fields were added after signing"));
             var own = v.At("Contents") is Str c && c.From >= _from ? _all.FirstOrDefault(s => s.From == c.From && s.To == c.To) : null;
-            if (own is not { Intact: true } || !Only(v, ValueKeys)) throw new No(L.T("A signature was added later that doesn't hold itself"));
-            foreach (var (k, x) in v) if (k != "Contents") Take(x, false);
+            if (own is not { Intact: true }) throw new No(L.T("A signature was added later that doesn't hold itself"));
+            Kinds(v, OfValue, "Contents");
             Signed++;
             if (!own.Clock) People++;
             return own;
@@ -611,8 +680,8 @@ public static partial class Seals
             if (drawn)
             {
                 // only the usual look, a stream: a dictionary with more in it could mean something elsewhere
-                if (Open(null, w.At("AP"), _ => false).Is is not Dict ap || !Only(ap, "N") || ap.At("N") is not Ref n || _now.Object(n.Num) is not Strm) throw new No(Other);
-                Take(n, true);
+                if (Open(null, w.At("AP"), _ => false).Is is not Dict ap || !Only(ap, "N") || ap.At("N") is not Ref n || _now.Object(n.Num) is not Strm { D: var look } || look.At("Subtype") is not Name { V: "Form" }) throw new No(Other);
+                Take(n);
             }
             if (old == null && w.ContainsKey("Subtype") && w.At("Subtype") is not Name { V: "Widget" }) throw new No(Other);
             _widgets[num] = (w, drawn && !Tiny(w.At("Rect")) ? own : null);

@@ -114,7 +114,7 @@ echo "ok   refused: junk, pages that aren't there, no pages left"
 echo "== odd pages"
 "$PY" "$HERE/pages-forge.py" odd
 run pdf pages twice-page.pdf --rotate 1:90; order 'twice-page (pages).pdf' 'T1 T2 T1'
-[ "$("$BIN" pdf pages 'twice-page (pages).pdf' | tr -d '\r' | awk '{print $2 $3 $4}' | tr '\n' ' ')" = '297x210 210x297 210x297 ' ] || { "$BIN" pdf pages 'twice-page (pages).pdf'; fail "turning one use of a page turned the other"; }
+[ "$("$BIN" pdf pages 'twice-page (pages).pdf' | tr -d '\r' | awk '/^[0-9]/{print $2 $3 $4}' | tr '\n' ' ')" = '297x210 210x297 210x297 ' ] || { "$BIN" pdf pages 'twice-page (pages).pdf'; fail "turning one use of a page turned the other"; }
 run pdf pages twice-page.pdf --delete 1 --rotate 2:180; order 'twice-page (pages) (2).pdf' 'T2 T1'
 for f in no-page:T3,T1 stream-page:T2,T1; do
   run pdf pages ${f%%:*}.pdf --order last-1; order "${f%%:*} (pages).pdf" "$(echo ${f#*:} | tr , ' ')"
