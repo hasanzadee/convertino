@@ -436,7 +436,7 @@ sealed class BatchCard(Batch b)
     {
         if (b.Kept.Count == 0) return;
         var names = string.Join(", ", b.Kept.Take(3).Select(Path.GetFileName)) + (b.Kept.Count > 3 ? ", …" : "");
-        Platform.Current.Ui.Batch(b.Where, b.Info.Icon, () => { }, () => { })?.Done(L.N(b.Kept.Count, "{0} file kept: changed since", "{0} files kept: changed since"), names, b.Kept, b.Info.Icon, false, null, null);
+        Platform.Current.Ui.Batch(b.Where, b.Info.Icon, () => { }, () => { })?.Done(L.N(b.Kept.Count, "{0} file kept", "{0} files kept"), L.T("Changed since: {0}", names), b.Kept, b.Info.Icon, false, null, null);
     }
 
     void Finished()

@@ -239,30 +239,41 @@ fi
 
 cat > "$W/plant.py" <<'E'
 # a list as a crash leaves it: plant.py <queue folder> <id> <petal> <journal lines as JSON> <files...>
-import json, os, sys
+import hashlib, json, os, sys
 q, name, act, lines, files = sys.argv[1], sys.argv[2], sys.argv[3], json.loads(sys.argv[4]), [os.path.abspath(f) for f in sys.argv[5:]]
 os.makedirs(q, exist_ok=True)
 ticks = lambda f: os.stat(f).st_mtime_ns // 100 + 621355968000000000
+def stamp(p):   # as Landing.Print has it, so that only the place can give a path away
+    of = lambda f: hashlib.sha256(open(f, 'rb').read()).hexdigest()
+    if not os.path.exists(p): return {"Print": "0" * 64, "Time": 0}
+    if os.path.isdir(p): return {"Print": "d" + hashlib.sha256(b''.join(('f/%s\0%s\n' % (n, of(os.path.join(p, n)))).encode() for n in sorted(os.listdir(p)))).hexdigest(), "Time": ticks(p)}
+    return {"Print": of(p), "Time": ticks(p)}
+for l in lines:
+    for m in (l.get("to") or []) + (l.get("out") or []):
+        if not m: continue
+        m.update({k: v.replace('/', os.sep) for k, v in m.items() if k in ("Part", "To", "Path")})
+        m.update({**stamp(m["Path"] if "Path" in m else m["Part"] if os.path.exists(m["Part"]) else m["To"]), **m})
 json.dump({"Id": name, "Action": act, "EnglishVerb": "Convert to WEBP", "Place": "beside", "From": "cli", "Created": "2026-12-25T10:00:00", "Files": [{"Path": f, "Size": os.path.getsize(f), "Time": ticks(f)} for f in files]}, open(os.path.join(q, name + '.json'), 'w'))
 open(os.path.join(q, name + '.log'), 'w').write('\n'.join(json.dumps(l) for l in lines) + '\n')
 E
 native() { if command -v cygpath > /dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
 plant() { "$PY" "$W/plant.py" "$(native "$Q")" 261225-100000-abcd "$@"; }
 P=.convertino-261225-100000-abcd
+rm -rf "$Q"   # the broken lists from above
 
 if part paths; then
     echo "== a journal that names somebody else's files"
     for verb in resume cancel; do
         fresh 6; H="$(native "$W/w")"
-        mkdir victim sub; echo precious > victim/a; echo precious > other.txt; echo precious > "sub/$P-1-0.part"; echo precious > "$P-9-0.part"
+        mkdir -p victim sub/deep; echo precious > victim/a; echo precious > sub/deep/a; echo precious > sub/file; echo precious > other.txt; echo precious > "sub/$P-1-0.part"; echo precious > "$P-9-0.part"
         n="$(wc -c < other.txt | tr -d ' ')"
         plant to-webp "[{\"s\":\"moving\",\"i\":0,\"to\":[{\"Part\":\"$H/victim\",\"To\":\"$H/nothing\",\"Size\":0}]},
             {\"s\":\"moving\",\"i\":1,\"to\":[{\"Part\":\"$H/sub/$P-1-0.part\",\"To\":\"$H/nothing\",\"Size\":0}]},
-            {\"s\":\"moving\",\"i\":2,\"to\":[{\"Part\":\"$H/$P-2-0.part\",\"To\":\"$H/other.txt\",\"Size\":$n},{\"Part\":\"$H/$P-2-1.part\",\"To\":\"$H/no\",\"Size\":1}]},
-            {\"s\":\"done\",\"i\":3,\"out\":[{\"Path\":\"$H/victim\",\"Size\":9,\"Time\":0}]},
+            {\"s\":\"moving\",\"i\":2,\"to\":[{\"Part\":\"$H/$P-2-0.part\",\"To\":\"$H/other.txt\",\"Print\":\"$(printf '%064d' 1)\",\"Size\":$n},{\"Part\":\"$H/$P-2-1.part\",\"To\":\"$H/no\",\"Size\":1}]},
+            {\"s\":\"done\",\"i\":3,\"out\":[{\"Path\":\"$H/sub/deep\",\"Size\":9},{\"Path\":\"$H/sub/../sub/file\",\"Size\":9},{\"Path\":\"$H/p005.png\",\"Size\":9}]},
             {\"s\":\"moving\",\"i\":4,\"to\":[null]}, {\"s\":\"done\",\"i\":5,\"out\":[null]}]" p00?.png
-        code 0 queue $verb
-        for f in victim/a other.txt "sub/$P-1-0.part" "$P-9-0.part"; do [ -s "$f" ] || fail "queue $verb took $f away"; done
+        if [ $verb = resume ]; then code 0 queue resume; else code 0 queue cancel --delete-results; fi
+        for f in victim/a sub/deep/a sub/file p005.png other.txt "sub/$P-1-0.part" "$P-9-0.part"; do [ -s "$f" ] || fail "queue $verb took $f away"; done
         [ $verb = resume ] || { code 2 queue cancel; }
         rm -f "$P-9-0.part"; clean
     done
@@ -424,6 +435,9 @@ fi
 
 if part race; then
     echo "== four at once on the same pictures"
+    ways="atomic"; command -v cygpath > /dev/null || ways="atomic link reserve"   # the last two: file systems without the atomic rename
+    for way in $ways; do
+    [ $way = atomic ] || { export CONVERTINO_QUEUE_RENAME=$way; echo "     by $way"; }
     fresh 30
     mkdir same; for i in 1 2 3 4; do mkdir "s$i"; cp p*.png "s$i"; done
     for i in 1 2 3 4; do (cd "s$i"; "$BIN" convert ./*.png --to webp --out "$(native "$W/w/same")" > "$W/race$i.log" 2>&1 || true) & done; wait
@@ -431,6 +445,22 @@ if part race; then
     for i in 1 2 3 4; do is "results it says it made" "$(grep -c 'webp' "$W/race$i.log")" 30; done
     is "different names" "$(cat "$W"/race?.log | tr -d '\r' | grep webp | sort -u | wc -l | tr -d ' ')" 120
     [ -z "$(ls -A same | grep '^\.conv' || true)" ] || fail "halves left"
+    done; unset CONVERTINO_QUEUE_RENAME
+fi
+
+if part away; then
+    echo "== the results' drive is away when the list goes on"
+    fresh 6; mkdir drive
+    if CONVERTINO_QUEUE_CRASH=staged:3 CONVERTINO_QUEUE_SLOTS=1 "$BIN" convert ./*.png --to webp --out "$(native "$W/w/drive")" > /dev/null 2>&1; then fail "it should have died"; fi
+    ls -A drive | grep -q '^\.convertino' || fail "nothing hidden to look for"
+    mv drive away
+    code 0 queue resume
+    is "results made now" "$(ls drive | grep -c webp)" 4
+    rm -r drive; mv away drive
+    code 0 queue list
+    [ -z "$(ls -A drive | grep '^\.convertino' || true)" ] || fail "the hidden half stays for good"
+    is "what was there" "$(ls drive | grep -c webp)" 2
+    is "notes of it" "$(ls "$Q" | grep -c halves || true)" 0
 fi
 
 if part stall && [ -n "$(command -v ffmpeg || true)" ] && ! command -v cygpath > /dev/null; then

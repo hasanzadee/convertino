@@ -333,7 +333,7 @@ public sealed class Batch
                 foreach (var m in moves.Where(m => File.Exists(m.To) && Landing.Is(m.Part, m.Print, m.Time)))
                     // both names there: a drive without the atomic rename takes two steps (Landing.Rename), and was cut between them
                     if (Landing.Is(m.To, m.Print, m.Time)) Landing.Remove(m.Part);
-                    else if (new FileInfo(m.To).Length == 0) Landing.Remove(m.To);
+                    else if (!OperatingSystem.IsWindows() && new FileInfo(m.To) is { Length: 0, LinkTarget: null }) Landing.Remove(m.To);
                 var here = moves.Where(m => !Landing.Exists(m.Part) && Landing.Is(m.To, m.Print, m.Time)).ToList();
                 if (moves.All(m => here.Contains(m) || Landing.Is(m.Part, m.Print, m.Time)))
                 {
