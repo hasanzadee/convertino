@@ -50,6 +50,7 @@ static class DevRecord
         session.PauseOrResume();
         await Shot(bar, "6-paused");
         session.Stop();
+        while (session.Stage == RecordStage.Paused) await Task.Delay(1);
         await Shot(bar, "7-saving");
         await session.Done;
         bar.Close();

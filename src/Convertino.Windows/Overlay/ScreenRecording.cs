@@ -93,7 +93,7 @@ sealed class RecordBar : Window
         Topmost = true;
         ShowActivated = true; // Enter starts it, Esc closes it; once it records it is out of the way
         SizeToContent = SizeToContent.WidthAndHeight;
-        MaxWidth = 620;
+        MaxWidth = 700;
         Title = "Convertino";
         FontFamily = (FontFamily)Application.Current.Resources["Convertino.Font"];
         _hwnd = new WindowInteropHelper(this).EnsureHandle();
@@ -149,10 +149,12 @@ sealed class RecordBar : Window
         var a = _session.Area;
         var (_, _, scale) = Win32.MonitorAt(new POINT(a.X + a.W / 2, a.Y + a.H / 2));
         var works = Displays.All().Select(d => Win32.MonitorAt(new POINT(d.Rect.Left + 1, d.Rect.Top + 1)).work).Select(w => new Spot(w.Left, w.Top, w.Width, w.Height)).ToList();
+        bool was = _inPicture;
         (int x, int y, _inPicture) = RecordPlaces.Bar(a, works, (int)Math.Ceiling(root.DesiredSize.Width * scale), (int)Math.Ceiling(root.DesiredSize.Height * scale), (int)(10 * scale), _hidden);
         _at = new POINT(x, y);
         const uint noSize = 1;
         Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, x, y, 0, 0, Win32.SWP_NOACTIVATE | noSize);
+        if (_inPicture && !was) { Content = View(); Place(); } // it says so
     }
 
     void Refresh()
@@ -194,7 +196,7 @@ sealed class RecordBar : Window
                 var hint = Text(_inPicture ? L.T("There is no room beside the area, so this bar will be in the picture.") : _session.Hint, 11.5);
                 hint.Foreground = new SolidColorBrush(t.SubText);
                 hint.Margin = new Thickness(0, 4, 0, 0);
-                hint.MaxWidth = 580;
+                hint.MaxWidth = 660;
                 hint.HorizontalAlignment = HorizontalAlignment.Left;
                 all.Children.Add(hint);
                 break;
@@ -230,7 +232,7 @@ sealed class RecordBar : Window
                 Add(Text(_session.Gif ? L.T("Making the GIF…") : L.T("Saving…")), 0);
                 break;
         }
-        return new Border { Background = new SolidColorBrush(Color.FromRgb(t.Window.R, t.Window.G, t.Window.B)), BorderBrush = new SolidColorBrush(t.Stroke), BorderThickness = new Thickness(1), Padding = new Thickness(14, 8, 14, 9), Child = all };
+        return new Border { Background = new SolidColorBrush(Color.FromRgb(t.Window.R, t.Window.G, t.Window.B)), BorderBrush = (Brush)Application.Current.Resources["Convertino.Border"], BorderThickness = new Thickness(1), Padding = new Thickness(14, 8, 14, 9), Child = all };
     }
 }
 

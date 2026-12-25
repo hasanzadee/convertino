@@ -51,8 +51,9 @@ public sealed class ClipShortcuts
         // paused: the keys go back to the other apps
         Hotkey.ClipboardProblem = s.Enabled && s.ClipboardHotkeyOn ? _keys.Register(s.ClipboardKey, Clipboard) : null;
         Hotkey.CaptureProblem = s.Enabled && s.CaptureHotkeyOn ? _keys.Register(s.CaptureKey, Capture) : null;
+        Hotkey.RecordProblem = s.Enabled && s.RecordHotkeyOn && RecordHost.Current != null ? _keys.Register(s.RecordKey, () => Record()) : null;
         if (!announce) return;
-        foreach (var (key, problem) in new[] { (s.ClipboardKey, Hotkey.ClipboardProblem), (s.CaptureKey, Hotkey.CaptureProblem) })
+        foreach (var (key, problem) in new[] { (s.ClipboardKey, Hotkey.ClipboardProblem), (s.CaptureKey, Hotkey.CaptureProblem), (s.RecordKey, Hotkey.RecordProblem) })
             if (problem != null && L.Saved(problem) is { Length: > 0 } why)
                 Card(L.T("{0} isn't free", key.Label), L.T("{0} — pick another in the Convertino panel", char.ToUpper(why[0], L.Culture) + why[1..]), "clipboard");
     }
@@ -109,6 +110,9 @@ public sealed class ClipShortcuts
         }
         finally { _capturing = false; }
     }
+
+    /// <summary>Pick an area and record it; the same again stops it, then the flower opens for the video.</summary>
+    public void Record(int delayMs = 0) => ScreenRecording.Toggle(delayMs, _closeFlower, _open, (title, text) => Card(title, text, "record"));
 
     static void Card(string title, string text, string icon)
     {

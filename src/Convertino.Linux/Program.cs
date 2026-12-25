@@ -20,10 +20,10 @@ static class Program
         if (args.Length == 2 && args[0] == "--browser-drop-selftest")
             return Overlay.AvaloniaDrag.SelfTest(Path.GetFullPath(args[1]));
 
-        if (args is ["menu", "--clipboard" or "--capture"])
+        if (args is ["menu", "--clipboard" or "--capture" or "--record"])
         {
             // the shortcuts' actions, for desktops where only the desktop itself can bind keys (Wayland)
-            var verb = args[1] == "--clipboard" ? "clip" : "capture";
+            var verb = args[1] == "--clipboard" ? "clip" : args[1][2..];
             if (Ipc.Send(verb, [])) return 0;
             App.StartupVerb = verb;
         }

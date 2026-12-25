@@ -35,7 +35,7 @@ public sealed class RecordSession
 {
     /// <summary>The one on screen; there is never a second.</summary>
     public static RecordSession? Active { get; private set; }
-    /// <summary>It began or ended (the tray menu says "stop" meanwhile).</summary>
+    /// <summary>It was opened, began or ended (the tray menu says "stop" meanwhile).</summary>
     public static event Action? ActiveChanged;
 
     readonly Func<RecordOptions, IRecording> _open;
@@ -61,12 +61,17 @@ public sealed class RecordSession
     public Task<string?> Done => _done.Task;
     public event Action? Changed;
 
+    /// <param name="area">No size: the desktop asks which screen or window it is to be, when the recording starts.</param>
     /// <param name="open">Prepares a recording of the area with these options, not on the UI's thread; it starts when told.</param>
     public RecordSession(Spot area, Func<RecordOptions, IRecording> open)
     {
         if (Active != null) throw new InvalidOperationException();
-        if (area.W < 32 || area.H < 32) throw new InvalidOperationException(L.En("That area is too small to record"));
-        Area = area with { W = Recorder.Even(area.W), H = Recorder.Even(area.H) };
+        if (area.W > 0)
+        {
+            if (area.W < 32 || area.H < 32) throw new InvalidOperationException(L.En("That area is too small to record"));
+            area = area with { W = Recorder.Even(area.W), H = Recorder.Even(area.H) };
+        }
+        Area = area;
         _open = open;
         var p = Settings.Current.Record;
         (Gif, Pointer, Sound) = (p.Gif && Recorder.CanGif, p.Pointer, p.Sound);
@@ -99,6 +104,7 @@ public sealed class RecordSession
             var options = new RecordOptions(Gif, Pointer, CanSound && Sound && !Gif, CanMic && Mic && !Gif);
             // meanwhile, so a missing microphone or a full disk is known before anybody begins to talk
             opening = Task.Run(() => _open(options));
+            if (Area.W == 0) { Changed?.Invoke(); await Task.WhenAny(opening, Task.Delay(-1, _cancel.Token)); }
             for (Count = 3; Count > 0; Count--)
             {
                 Changed?.Invoke();
@@ -112,6 +118,7 @@ public sealed class RecordSession
             Stage = RecordStage.Recording;
             Log.Info($"recording {Area.W}×{Area.H} at {Area.X},{Area.Y}: {options}");
             Changed?.Invoke();
+            ActiveChanged?.Invoke();
             await _recording.Ended;
             if (Stage == RecordStage.Over) return; // thrown away
             Stage = RecordStage.Saving;
