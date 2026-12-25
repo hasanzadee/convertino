@@ -23,6 +23,7 @@ public static class Cutout
     // DirectML is Windows-only; everywhere else ONNX Runtime runs on the CPU
     static readonly bool NoGpu = !OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("CONVERTINO_CUTOUT_CPU") == "1";
     static bool _cpuOnly = NoGpu;
+    static int _gpuFailures;
 
     public static async Task Run(Job job)
     {
@@ -152,6 +153,7 @@ public static class Cutout
             Log.Error("cutout: GPU run failed, retrying on CPU", ex);
             _session?.Dispose();
             _session = null;
+            _gpuFailures++;
             _cpuOnly = true;
             return InferOn(Open(), img, ct);
         }
@@ -217,7 +219,7 @@ public static class Cutout
         }
         if (_session == null)
         {
-            // without the arena, which never gives anything back, the peak is 5.5 GB instead of 8 and it's no slower
+            // without the arena, which never gives anything back, the peak is far lower
             using var o = new SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL, EnableCpuMemArena = false, EnableMemoryPattern = false };
             _session = new InferenceSession(ModelPath, o);
             _device = "CPU";
@@ -234,7 +236,7 @@ public static class Cutout
             if (_session == null) return;
             _session.Dispose();
             _session = null;
-            _cpuOnly = NoGpu; // the GPU may only have been short of memory: next time it gets another chance
+            _cpuOnly = NoGpu || _gpuFailures > 2; // the GPU may only have been short of memory: next time it gets another chance, but not for ever
             Log.Info("cutout: model unloaded");
         }
         finally { Gate.Release(); }

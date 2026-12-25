@@ -16,6 +16,7 @@ public sealed class OnnxModel
     readonly double _minutes;
     readonly bool _noGpu;
     bool _cpuOnly;
+    int _gpuFailures;
 
     /// <param name="gpu">False for small models, where moving the data costs more than the work, or that the GPU can't run.</param>
     /// <param name="minutes">How long it stays open unused.</param>
@@ -60,9 +61,10 @@ public sealed class OnnxModel
             var r = RunOn(Open(), inputs, ct);
             if (Device != "GPU" || !r.Values.Any(v => v.Length > 0 && !float.IsFinite(v[0] + v[v.Length / 2] + v[^1]))) return r;
             Log.Info($"{_id}: the GPU answered with NaN, using the CPU");
+            _gpuFailures = 3; // that won't change
         }
         catch (OnnxRuntimeException) when (ct.IsCancellationRequested) { throw new OperationCanceledException(ct); }
-        catch (OnnxRuntimeException ex) when (Device == "GPU") { Log.Error($"{_id}: GPU run failed, using the CPU", ex); }
+        catch (OnnxRuntimeException ex) when (Device == "GPU") { _gpuFailures++; Log.Error($"{_id}: GPU run failed, using the CPU", ex); }
         _session?.Dispose();
         _session = null;
         _cpuOnly = true;
@@ -121,7 +123,7 @@ public sealed class OnnxModel
             if (_session == null) return;
             _session.Dispose();
             _session = null;
-            _cpuOnly = _noGpu; // the GPU may only have been short of memory: next time it gets another chance
+            _cpuOnly = _noGpu || _gpuFailures > 2; // the GPU may only have been short of memory: next time it gets another chance, but not for ever
             Log.Info($"{_id}: model unloaded");
         }
         finally { _gate.Release(); }
