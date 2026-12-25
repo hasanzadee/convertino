@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace Convertino;
 
 /// <summary>Many files on the command line, one by one under the hood (<see cref="Batch"/>), and <c>convertino queue</c>.</summary>
@@ -21,7 +23,7 @@ static class QueueCli
     static async Task<int> Work(Batch b, TextWriter o)
     {
         bool kept = File.Exists(Path.Combine(JobQueue.Folder, b.Id + ".json")), stopped = false;
-        var fresh = b.Files.Where(f => f.State is FileState.Waiting).ToList();
+        var fresh = b.Files.Where(f => f.State is FileState.Waiting || f.GivenUp).ToList();
         ConsoleCancelEventHandler h = (_, e) => { e.Cancel = !stopped; stopped = true; b.Quit(); };
         int next = 0;
         void Say()
@@ -36,6 +38,10 @@ static class QueueCli
         }
         b.Turned = _ => Say();
         Console.CancelKeyPress += h;
+        // the terminal is closed, the computer shuts down
+        using var term = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Leave);
+        using var hup = PosixSignalRegistration.Create(PosixSignal.SIGHUP, Leave);
+        void Leave(PosixSignalContext c) { c.Cancel = !stopped; stopped = true; b.Quit(); }
         try { await b.Run(null); }
         catch { b.Close(); if (!kept) b.Delete(); throw; }
         finally { Console.CancelKeyPress -= h; }
@@ -77,6 +83,7 @@ static class QueueCli
         bool results = a.Contains("--delete-results");
         a = [.. a.Where(x => x != "--delete-results")];
         if (a.Length is 0 or > 2 || a[0] is not ("list" or "pause" or "resume" or "retry" or "cancel") || results && a[0] != "cancel") { o.WriteLine(Usage); return 2; }
+        Batch.SweepAway();
         var all = JobQueue.All();
         if (a.Length == 2 && all.All(b => b.Id != a[1])) { o.WriteLine($"no batch called {a[1]} - see: convertino queue list"); return 2; }
         if (a.Length == 2) all.RemoveAll(b => b.Id != a[1]);
@@ -112,6 +119,7 @@ static class QueueCli
                 it.End();
                 it.Delete();
                 o.WriteLine($"cancelled: {it.Done} of {it.Files.Count} were done{(results ? ", and their results are gone again" : "")}");
+                foreach (var k in it.Kept) o.WriteLine($"kept, it isn't as it was made: {k}");
                 return 0;
             default:
                 if (!it.Take()) { o.WriteLine("error: another Convertino has just taken it"); return 1; }

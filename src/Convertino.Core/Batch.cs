@@ -49,7 +49,8 @@ public sealed class BatchInfo
 
 public enum FileState { Waiting, Working, Done, Nothing, Failed }
 
-public sealed record Made(string Path, long Size, long Time);
+/// <param name="Print">What's in it (<see cref="Landing.Print"/>); empty for a result that isn't ours to take away.</param>
+public sealed record Made(string Path, long Size, long Time, string Print = "");
 
 /// <summary>One file of a batch.</summary>
 public sealed class BatchFile
@@ -69,10 +70,17 @@ public sealed class BatchFile
     internal BatchFile? After;
     /// <summary>The move into place that was under way when the last run ended.</summary>
     internal List<Move>? Moving;
+    /// <summary>How often it was at work when the program died. Once: it's tried again, alone. Twice: it's to blame.</summary>
+    internal int Deaths;
+    internal bool Begun;
+    /// <summary>Given up when the list was read, not in a run.</summary>
+    internal bool GivenUp;
+    /// <summary>What it takes in memory, once looked up.</summary>
+    internal long? Room;
 }
 
-/// <summary>From its hidden name in the target folder to its own one.</summary>
-sealed record Move(string Part, string To, long Size);
+/// <summary>From its hidden name in the target folder to its own one; written down when it's whole under the first, with what's in it.</summary>
+sealed record Move(string Part, string To, string Print, long Time);
 
 /// <summary>
 /// One petal over many files, each a job of its own. Files are read where they are; what a job makes goes to a private
@@ -162,10 +170,10 @@ public sealed class Batch
         }
         var b = new Batch(info, kept) { _action = action };
         if (!kept) return b;
-        Directory.CreateDirectory(JobQueue.Folder);
+        Landing.PrivateFolder(JobQueue.Folder);
         b._lock = TryLock(FileOf(info.Id, ".lock")) ?? throw new IOException("the new batch is locked");
         var tmp = FileOf(info.Id, ".tmp");
-        File.WriteAllText(tmp, JsonSerializer.Serialize(info));
+        Landing.PrivateText(tmp, JsonSerializer.Serialize(info));
         File.Move(tmp, FileOf(info.Id, ".json"));
         return b;
     }
@@ -197,7 +205,7 @@ public sealed class Batch
     /// <summary>Held open for as long as somebody works on it; the system lets go when that process dies, however it dies.</summary>
     internal static FileStream? TryLock(string file)
     {
-        try { return new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.None); }
+        try { return Landing.PrivateFile(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
@@ -242,19 +250,16 @@ public sealed class Batch
         lock (_gate)
         {
             if (_journal == null)
-            {
-                _journal = new FileStream(FileOf(Id, ".log"), FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
-                _journal.WriteByte((byte)'\n'); // the last line of a run that was cut may have no end
-            }
-            _journal.Write(line);
-            _journal.WriteByte((byte)'\n');
-            _journal.Flush(sure);
+                _journal = Landing.PrivateFile(FileOf(Id, ".log"), FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+            // in one piece, and an end before it too: the line before may have been cut, by a crash or a full disk
+            _journal.Write([(byte)'\n', .. line, (byte)'\n']);
+            if (sure) _journal.Flush(true);
         }
     }
 
     void Replay()
     {
-        foreach (var f in Files) { f.State = FileState.Waiting; f.Outs = []; f.Why = null; f.Moving = null; f.Counted = false; }
+        foreach (var f in Files) { f.State = FileState.Waiting; f.Outs = []; f.Why = null; f.Moving = null; f.Counted = f.Begun = f.GivenUp = false; f.Deaths = 0; }
         _pause = false;
         var log = FileOf(Id, ".log");
         if (!_kept || !File.Exists(log)) return;
@@ -267,58 +272,123 @@ public sealed class Batch
             if (e == null) continue;
             if (e.Index is not { } i)
             {
-                if (e.Say == "counted") foreach (var f in Files) f.Counted |= f.State == FileState.Done;
-                else _pause = e.Say == "paused";
+                if (e.Say == "counted") { foreach (var f in Files) f.Counted |= f.State == FileState.Done; continue; }
+                _pause = e.Say == "paused";
+                // whoever stopped in good order hadn't died of what it was doing
+                foreach (var f in Files) { if (f.Begun && e.Say is "paused" or "stopped") f.Deaths--; f.Begun = false; }
                 continue;
             }
             if (i < 0 || i >= Files.Count) continue;
             var file = Files[i];
-            file.Moving = e.Say == "moving" ? e.To : null;
+            file.Moving = e.Say == "moving" ? e.To?.Where(m => m is { Part: not null, To: not null, Print: not null }).ToList() : null;
+            if (e.Say == "start") { if (!file.Begun) file.Deaths++; file.Begun = true; continue; }
+            if (e.Say == "back") { if (file.Begun) file.Deaths--; file.Begun = false; continue; }
+            if (e.Say != "moving") { file.Deaths = 0; file.Begun = false; }
             switch (e.Say)
             {
-                case "done": file.State = FileState.Done; file.Outs = e.Out ?? []; break;
+                case "done": file.State = FileState.Done; file.Outs = [.. (e.Out ?? []).Where(o => o is { Path: not null, Print: not null })]; break;
                 case "nothing": file.State = FileState.Nothing; file.Why = e.Why; break;
                 case "failed": file.State = FileState.Failed; file.Why = e.Why; break;
                 case "again": file.State = FileState.Waiting; file.Why = null; if (e.Size is { } s) file.Size = s; if (e.Time is { } t) file.Time = t; break;
             }
         }
+        foreach (var f in Files.Where(f => f.State == FileState.Waiting && f.Deaths > 1 && f.Moving == null))
+            (f.State, f.Why, f.GivenUp) = (FileState.Failed, L.En("Convertino closed twice while working on this file"), true);
     }
 
-    /// <summary>A move the last run didn't live to report: either everything is in its place, or what did arrive goes and the file is done again.</summary>
+    // ---------- what is ours ----------
+
+    static readonly StringComparison Names = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+
+    string TargetOf(BatchFile f) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(Output.DirFor(Info.Place, Path.GetDirectoryName(f.Path)!)));
+    string PartOf(BatchFile f, int n) => Path.Combine(TargetOf(f), $".convertino-{Id}-{f.Index}-{n}.part");
+
+    /// <summary>
+    /// Right in that folder. The list on disk is only a file, it can say anything; what it names is touched only where this
+    /// file's results go. The folder being the same one by name, links on the way to it lead to the same place; the last part may
+    /// itself be a link, which <see cref="Landing"/> never follows.
+    /// </summary>
+    static bool In(string folder, string path) => Path.IsPathFullyQualified(path) && string.Equals(Path.GetFullPath(path), path, Names) && Path.GetDirectoryName(path) is { } dir && string.Equals(dir, folder, Names);
+
+    bool Ours(BatchFile f, Move m)
+    {
+        var target = TargetOf(f);
+        return In(target, m.Part) && In(target, m.To) && HalfOf(Path.GetFileName(m.Part), Id) == f.Index && HalfOf(Path.GetFileName(m.To), Id) == null;
+    }
+
+    /// <summary>The file a hidden half belongs to, by its name: ".convertino-&lt;id&gt;-&lt;file&gt;-&lt;number&gt;.part".</summary>
+    static int? HalfOf(string name, string id) =>
+        System.Text.RegularExpressions.Regex.Match(name, $@"^\.convertino-{System.Text.RegularExpressions.Regex.Escape(id)}-([0-9]{{1,9}})-[0-9]{{1,9}}\.part\z") is { Success: true } m ? int.Parse(m.Groups[1].ValueSpan) : null;
+
+    /// <summary>A move the last run didn't live to report: it's brought to its end if every piece is there and whole. Otherwise the pieces go and the file is done again.</summary>
     void Recover()
     {
-        foreach (var f in Files.Where(f => f.Moving != null))
+        foreach (var f in Files.Where(f => f.Moving is { Count: > 0 }))
         {
-            bool There(Move m) => !Exists(m.Part) && Exists(m.To) && Paths.SizeOf(m.To) == m.Size;
-            if (f.Moving!.All(There))
-            {
-                f.Outs = [.. f.Moving!.Select(m => Stamp(m.To))];
-                f.State = FileState.Done;
-                Write(new() { Say = "done", Index = f.Index, Out = f.Outs });
-            }
-            else foreach (var m in f.Moving!) { if (There(m)) Remove(m.To); Remove(m.Part); }
+            var moves = f.Moving!;
             f.Moving = null;
-        }
-        Remove(_work);
-    }
-
-    static bool Exists(string p) => File.Exists(p) || Directory.Exists(p);
-    static Made Stamp(string p) => new(p, Paths.SizeOf(p), (Directory.Exists(p) ? Directory.GetLastWriteTimeUtc(p) : File.GetLastWriteTimeUtc(p)).Ticks);
-
-    static void Remove(string p)
-    {
-        for (int i = 0; ; i++)
+            if (!moves.All(m => Ours(f, m))) { Log.Error($"queue {Id}: the list names files that aren't ours: {f.Path}"); continue; }
             try
             {
-                if (File.Exists(p)) File.Delete(p);
-                else if (Directory.Exists(p)) Directory.Delete(p, true);
-                return;
+                foreach (var m in moves.Where(m => File.Exists(m.To) && Landing.Is(m.Part, m.Print, m.Time)))
+                    // both names there: a drive without the atomic rename takes two steps (Landing.Rename), and was cut between them
+                    if (Landing.Is(m.To, m.Print, m.Time)) Landing.Remove(m.Part);
+                    else if (new FileInfo(m.To).Length == 0) Landing.Remove(m.To);
+                var here = moves.Where(m => !Landing.Exists(m.Part) && Landing.Is(m.To, m.Print, m.Time)).ToList();
+                if (moves.All(m => here.Contains(m) || Landing.Is(m.Part, m.Print, m.Time)))
+                {
+                    Finish(f, moves, here);
+                    f.State = FileState.Done;
+                }
+                else foreach (var m in here) Landing.Remove(m.To);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error($"queue {Id}: {f.Path}", ex); }
+        }
+        SweepHalves();
+        Landing.Remove(_work);
+    }
+
+    /// <summary>Hidden halves of this batch that nobody will finish. A drive that isn't there now is remembered and looked at again later.</summary>
+    void SweepHalves()
+    {
+        var away = new List<string>();
+        foreach (var g in Files.GroupBy(TargetOf, OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase))
+            if (Directory.Exists(g.Key)) SweepHalves(Id, g.Key, [.. g.Select(f => f.Index)]);
+            else if (g.Any(f => f.Deaths > 0 || f.GivenUp)) away.Add(g.Key);
+        if (away.Count == 0) return;
+        try { Landing.PrivateText(FileOf(Id, ".halves"), JsonSerializer.Serialize(away)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error($"queue {Id}: halves", ex); }
+    }
+
+    static void SweepHalves(string id, string dir, HashSet<int>? only)
+    {
+        try
+        {
+            foreach (var p in Directory.EnumerateFileSystemEntries(dir, $".convertino-{id}-*").ToList())
+                if (HalfOf(Path.GetFileName(p), id) is { } i && only?.Contains(i) != false) Landing.Remove(p);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error($"queue {id}: {dir}", ex); }
+    }
+
+    /// <summary>The halves on drives that were away: gone once the drive is back, forgotten after two months.</summary>
+    internal static void SweepAway()
+    {
+        if (!Directory.Exists(JobQueue.Folder)) return;
+        foreach (var file in Directory.EnumerateFiles(JobQueue.Folder, "*.halves"))
+            try
             {
-                if (i == 5) { Log.Error($"queue: remove {p}", ex); return; }
-                Thread.Sleep(60); // a program that was just stopped can hold on for a moment
+                var id = Path.GetFileNameWithoutExtension(file);
+                if (id.AsSpan().IndexOfAnyExcept("0123456789abcdef-") >= 0) continue;
+                using var free = File.Exists(FileOf(id, ".json")) ? TryLock(FileOf(id, ".lock")) : null;
+                if (free == null && File.Exists(FileOf(id, ".json"))) continue; // somebody works on it, and may be in the middle of a move
+                var dirs = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(file)) ?? [];
+                var back = dirs.Where(d => d != null && Path.IsPathFullyQualified(d) && Directory.Exists(d)).ToList();
+                // a batch that goes on may still finish them
+                if (File.Exists(FileOf(id, ".json"))) continue;
+                foreach (var d in back) SweepHalves(id, d, null);
+                if (back.Count == dirs.Count || File.GetLastWriteTimeUtc(file) < DateTime.UtcNow.AddDays(-60)) File.Delete(file);
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { Log.Error($"queue: {file}", ex); }
     }
 
     // ---------- running ----------
@@ -339,11 +409,14 @@ public sealed class Batch
         if (State != BatchState.Pausing) { _pause = false; State = BatchState.Running; } // a pause can come before the petal is found
         Write(new() { Say = "running" });
         if (_kept) Recover();
+        foreach (var f in Files) f.Begun = false;
         Changed?.Invoke();
         Log.Info($"queue {Id}: {Info.Action}, {Left} of {Files.Count} to do");
 
         int slots = JobQueue.Slots(_kind, Info.Action), together = JobQueue.Together(_kind, Info.Action);
-        long room = Math.Max(256L << 20, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 4), used = 0;
+        long room = Room, used = 0;
+        int most = 0;
+        bool alone = false;
         _since = System.Diagnostics.Stopwatch.GetTimestamp();
         _sinceDone = DoneWeight();
         var running = new List<(Task Task, long Room)>();
@@ -351,15 +424,21 @@ public sealed class Batch
         while (true)
         {
             foreach (var t in running.Where(t => t.Task.IsCompleted).ToList()) { running.Remove(t); used -= t.Room; await t.Task; }
+            if (running.Count == 0) alone = false;
+            // what was at work when the program died goes by itself: if it dies again, it's clear of what
+            var suspect = Files.Find(f => f.State == FileState.Waiting && f.Deaths > 0);
             // the first one alone: a question it raises (a model to download) is answered before the others get there
-            if (!_pause && !_cts.IsCancellationRequested && running.Count < (first ? 1 : slots) && Pick(together) is { Count: > 0 } next)
+            if (!_pause && !_cts.IsCancellationRequested && !alone && running.Count < (first || suspect != null ? 1 : slots) && (suspect != null ? [suspect] : Pick(together)) is { Count: > 0 } next)
             {
-                long need = slots > 1 && _kind == Kind.Image ? next.Sum(f => Memory(f.Path)) : 0;
+                foreach (var f in next) Begin(f); // before its picture is looked into: that can go wrong already
+                long need = slots > 1 && _kind == Kind.Image ? Math.Min(room, next.Sum(f => Math.Min(room, f.Room ??= Memory(f.Path, Info.Action)))) : 0;
                 if (running.Count == 0 || used + need <= room)
                 {
+                    alone = suspect != null;
                     foreach (var f in next) f.State = FileState.Working;
                     used += need;
                     running.Add((Task.Run(() => Turn(action, next, ask)), need));
+                    most = Math.Max(most, running.Count);
                     if (first) { await running[0].Task; first = false; }
                     continue;
                 }
@@ -368,13 +447,13 @@ public sealed class Batch
             await Task.WhenAny(running.Select(t => t.Task));
         }
         foreach (var f in Files.Where(f => f.State == FileState.Working)) f.State = FileState.Waiting;
-        await Task.Run(() => Remove(_work));
+        await Task.Run(() => Landing.Remove(_work));
         _since = 0;
         if (_quit) { Close(); return; }
         if (_cts.IsCancellationRequested) End();
         else if (Left > 0) { State = BatchState.Paused; Write(new() { Say = "paused" }); }
         else State = BatchState.Finished;
-        Log.Info($"queue {Id}: {State}, {Done} done, {Failed} failed, {Left} left");
+        Log.Info($"queue {Id}: {State}, {Done} done, {Failed} failed, {Left} left, at most {most} at once");
         Changed?.Invoke();
     }
 
@@ -393,19 +472,45 @@ public sealed class Batch
         return list;
     }
 
-    /// <summary>Roughly what a picture takes in memory while it's converted: a few of 100 megapixels at once would fill a small computer.</summary>
-    static long Memory(string path)
+    /// <summary>Memory for pictures that are converted side by side: a quarter of what there is (tests: CONVERTINO_QUEUE_ROOM in MB).</summary>
+    static long Room => int.TryParse(Environment.GetEnvironmentVariable("CONVERTINO_QUEUE_ROOM"), out var mb) && mb > 0 ? (long)mb << 20 : Math.Max(256L << 20, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 4);
+
+    /// <summary>
+    /// Roughly what a picture takes in memory while it's converted, from its size in pixels and the number of its frames (an animation
+    /// is unpacked whole). One whose header doesn't say, or that nobody here can read, counts as all there is: it runs by itself.
+    /// </summary>
+    static long Memory(string path, string id)
     {
         try
         {
-            if (Kinds.Ext(path) is "jpg" or "jpeg" or "png" or "webp" or "tif" or "tiff" or "bmp" or "gif")
+            if (Kinds.Ext(path) is "jpg" or "jpeg" or "jfif" or "png" or "webp" or "tif" or "tiff" or "bmp" or "gif" or "avif" or "heic" or "heif" or "jxl" or "jp2" or "tga" or "qoi" or "ico")
             {
-                var i = new MagickImageInfo(path);
-                return (long)i.Width * i.Height * 12;
+                long w = 0, h = 0, frames = 0;
+                foreach (var i in MagickImageInfo.ReadCollection(path)) { w = Math.Max(w, i.Width); h = Math.Max(h, i.Height); frames++; }
+                if (Kinds.Ext(path) == "gif")
+                {
+                    // its frames are often only the piece that changed, but become whole pictures
+                    var head = new byte[10];
+                    using var s = File.OpenRead(path);
+                    s.ReadExactly(head);
+                    w = Math.Max(w, head[6] | head[7] << 8);
+                    h = Math.Max(h, head[8] | head[9] << 8);
+                }
+                // measured: these encoders take twice what the others do
+                var to = id.StartsWith("to-", StringComparison.Ordinal) ? id[3..] : Kinds.Ext(path);
+                if (w > 0 && h > 0 && frames > 0) return checked(w * h * frames * (to is "avif" or "heic" or "heif" or "jxl" ? 34 : 16));
             }
         }
-        catch (Exception ex) when (ex is MagickException or IOException or UnauthorizedAccessException) { }
-        return Paths.SizeOf(path) * 12;
+        catch (Exception ex) when (ex is MagickException or IOException or UnauthorizedAccessException or OverflowException) { }
+        return long.MaxValue;
+    }
+
+    /// <summary>Write down that it's being worked on: if that is the last thing we do, the next run knows of what.</summary>
+    void Begin(BatchFile f)
+    {
+        if (f.Begun) return;
+        f.Begun = true;
+        Write(new() { Say = "start", Index = f.Index });
     }
 
     async Task Turn(PetalAction action, List<BatchFile> files, Func<string, string, string, string, string?, Task<bool>>? ask)
@@ -419,17 +524,21 @@ public sealed class Batch
         if (go.Count == 0) return;
 
         var dir = Path.Combine(_work, go[0].Index.ToString());
+        bool refused = false;
         var job = new Job
         {
             Inputs = [.. go.Select(f => f.Path)], Action = action, Where = Where, Token = _cts.Token,
-            Ask = ask == null ? null : (title, text, yes, no, tip) => Once(ask, title, text, yes, no, tip),
+            Ask = ask == null ? null : async (title, text, yes, no, tip) => { bool a = await Once(ask, title, text, yes, no, tip); refused |= !a; return a; },
             OnProgress = p => { for (int k = 0; k < go.Count; k++) go[k].Fraction = Math.Clamp(p * go.Count - k, 0, 1); },
         };
         Exception? error = null;
         try
         {
+            Landing.PrivateFolder(JobQueue.WorkRoot);
+            Landing.PrivateFolder(_work);
             Directory.CreateDirectory(dir);
             Paths.Into = dir; // flows into everything the petal starts, and ends with this turn
+            if (CrashAt?.StartsWith("file:") == true && go.Exists(f => Path.GetFileName(f.Path) == CrashAt[5..])) System.Diagnostics.Process.GetCurrentProcess().Kill();
             await action.Run(job);
         }
         catch (Exception ex) { error = ex; }
@@ -437,7 +546,11 @@ public sealed class Batch
         try
         {
             if (_cts.IsCancellationRequested) return; // half-done or whole, it goes with the work folder
-            if (error is OperationCanceledException) { _cts.Cancel(); return; } // "No" to a question: the petal can't work without it
+            if (error is OperationCanceledException)
+            {
+                if (refused) { _cts.Cancel(); return; } // "No" to a question: the petal can't work without it
+                error = new TimeoutException(L.En("It took too long, so it was stopped"), error); // a program that hung; that's this file's trouble only
+            }
             if (error != null) Log.Error($"queue {Id}: {Info.Action} {string.Join(" | ", job.Inputs)}", error);
             if (go.Count == 1) { await Settle(go[0], job, error, [.. job.Outputs]); return; }
 
@@ -448,7 +561,7 @@ public sealed class Batch
             if (ok == go.Count) return;
             if (error == null) error = new IOException(L.En("No result came out"));
             await Settle(go[ok], null, error, []);
-            foreach (var f in go.Skip(ok + 1)) f.State = FileState.Waiting;
+            foreach (var f in go.Skip(ok + 1)) { Write(new() { Say = "back", Index = f.Index }); f.Begun = false; f.State = FileState.Waiting; }
         }
         catch (Exception ex)
         {
@@ -459,7 +572,7 @@ public sealed class Batch
         finally
         {
             foreach (var f in go) f.Fraction = 0;
-            Remove(dir);
+            Landing.Remove(dir);
         }
     }
 
@@ -481,84 +594,81 @@ public sealed class Batch
     }
 
     /// <summary>
-    /// Into place: first under a hidden name in the target folder (which may be another drive), then renamed there, which
+    /// Into place: first whole under a hidden name in the target folder (which may be another drive), then renamed there, which
     /// either happens or doesn't. An existing file is never replaced.
     /// </summary>
     async Task Place(BatchFile f, List<string> made)
     {
-        await _placing.WaitAsync();
+        var target = TargetOf(f);
+        Directory.CreateDirectory(target);
+        Crash("moving");
+        var others = new List<Made>();
+        var parts = new List<string>();
+        var moves = new List<Move>();
         try
         {
-            var target = Output.DirFor(Info.Place, Path.GetDirectoryName(f.Path)!);
-            Directory.CreateDirectory(target);
-            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var moves = new List<Move>();
             foreach (var m in made)
             {
-                // a result that isn't in our folder was put where it is on purpose (a recipe's own results folder)
-                if (!m.StartsWith(_work + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) { moves.Add(new("", m, 0)); continue; }
-                moves.Add(new(Path.Combine(target, $".convertino-{Id}-{f.Index}-{moves.Count}.part"), Free(target, m, taken), Paths.SizeOf(m)));
+                // a result that isn't in our folder was put where it is on purpose; it's listed, but not ours to take away
+                if (!m.StartsWith(_work + Path.DirectorySeparatorChar, Names)) { others.Add(new(m, Paths.SizeOf(m), Landing.TimeOf(m))); continue; }
+                var part = PartOf(f, parts.Count);
+                parts.Add(part);
+                Landing.Copy(m, part, _kept, _cts.Token);
+                moves.Add(new(part, m, Landing.Print(part) ?? throw new IOException(L.En("No result came out")), Landing.TimeOf(part)));
+                Landing.Remove(m);
             }
-            var ours = moves.Where(m => m.Part.Length > 0).ToList();
-            Write(new() { Say = "moving", Index = f.Index, To = ours }, sure: true);
-            Crash("moving");
+            Crash("copied");
+            await _placing.WaitAsync();
             try
             {
-                for (int k = 0; k < moves.Count; k++)
-                {
-                    if (moves[k].Part.Length == 0) continue;
-                    Output.MoveInto(made[k], target, Path.GetFileName(moves[k].Part));
-                    if (_kept && File.Exists(moves[k].Part)) ToDisk(moves[k].Part);
-                }
+                var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int k = 0; k < moves.Count; k++) moves[k] = moves[k] with { To = Free(target, moves[k].To, Directory.Exists(moves[k].Part), taken) };
+                if (moves.Count > 0) Write(new() { Say = "moving", Index = f.Index, To = moves }, sure: true);
                 Crash("staged");
-                for (int k = 0; k < moves.Count; k++)
-                {
-                    var m = moves[k];
-                    if (m.Part.Length == 0) continue;
-                    for (int tries = 0; ; tries++)
-                        try
-                        {
-                            if (Directory.Exists(m.Part)) Directory.Move(m.Part, m.To); else File.Move(m.Part, m.To, overwrite: false);
-                            break;
-                        }
-                        catch (IOException) when (tries < 20 && Exists(m.To) && Exists(m.Part))
-                        {
-                            // somebody else took the name in between
-                            m = moves[k] = m with { To = Free(target, m.To, taken) };
-                            Write(new() { Say = "moving", Index = f.Index, To = [.. moves.Where(x => x.Part.Length > 0)] }, sure: true);
-                        }
-                    Crash("half");
-                }
+                var here = new List<Move>();
+                try { Finish(f, moves, here, others); }
+                catch { foreach (var m in here) Landing.Remove(m.To); throw; } // a result in pieces is none
             }
-            catch
-            {
-                foreach (var m in moves.Where(m => m.Part.Length > 0)) { if (!Exists(m.Part)) continue; Remove(m.Part); }
-                throw;
-            }
-            Crash("moved");
-            Write(new() { Say = "done", Index = f.Index, Out = f.Outs = [.. moves.Select(m => Stamp(m.To))] });
+            finally { _placing.Release(); }
         }
-        finally { _placing.Release(); }
+        catch (Exception ex)
+        {
+            foreach (var p in parts) Landing.Remove(p);
+            if (ex is OperationCanceledException && _cts.IsCancellationRequested) return;
+            throw;
+        }
         Turn_(f, FileState.Done, null);
     }
 
-    static string Free(string dir, string made, HashSet<string> taken)
+    /// <summary>Give the pieces their names; <paramref name="here"/> has the ones that have it already, and gets the others.</summary>
+    void Finish(BatchFile f, List<Move> moves, List<Move> here, List<Made>? others = null)
+    {
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int k = 0; k < moves.Count; k++)
+        {
+            if (here.Contains(moves[k])) continue;
+            while (!Landing.Rename(moves[k].Part, moves[k].To))
+            {
+                // somebody else took the name in between
+                moves[k] = moves[k] with { To = Free(TargetOf(f), moves[k].To, Directory.Exists(moves[k].Part), taken) };
+                Write(new() { Say = "moving", Index = f.Index, To = moves }, sure: true);
+            }
+            here.Add(moves[k]);
+            Crash("half");
+        }
+        Crash("moved");
+        Write(new() { Say = "done", Index = f.Index, Out = f.Outs = [.. others ?? [], .. moves.Select(m => new Made(m.To, Paths.SizeOf(m.To), m.Time, m.Print))] });
+    }
+
+    static string Free(string dir, string made, bool folder, HashSet<string> taken)
     {
         var name = Path.GetFileName(made);
-        bool folder = Directory.Exists(made);
         string ext = folder ? "" : Path.GetExtension(name), stem = folder ? name : Path.GetFileNameWithoutExtension(name);
         for (int n = 1; ; n++)
         {
             var p = Path.Combine(dir, n == 1 ? stem + ext : $"{stem} ({n}){ext}");
-            if (!Exists(p) && taken.Add(p)) return p;
+            if (!Landing.Exists(p) && taken.Add(p)) return p;
         }
-    }
-
-    /// <summary>Its bytes too, not only its name: after a power cut a renamed file could else be there but empty.</summary>
-    static void ToDisk(string file)
-    {
-        try { using var h = File.OpenHandle(file, FileMode.Open, FileAccess.ReadWrite, FileShare.Read); RandomAccess.FlushToDisk(h); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Info($"queue: flush {file}: {ex.Message}"); }
     }
 
     static readonly string? CrashAt = Environment.GetEnvironmentVariable("CONVERTINO_QUEUE_CRASH");
@@ -577,6 +687,7 @@ public sealed class Batch
     {
         f.Why = why;
         f.State = state;
+        (f.Deaths, f.Begun) = (0, false);
         Turned?.Invoke(f);
     }
 
@@ -632,7 +743,7 @@ public sealed class Batch
             var fi = new FileInfo(f.Path);
             if (fi.Exists) (f.Size, f.Time) = (fi.Length, fi.LastWriteTimeUtc.Ticks);
             Write(new() { Say = "again", Index = f.Index, Size = f.Size, Time = f.Time });
-            (f.Why, f.State) = (null, FileState.Waiting);
+            (f.Why, f.State, f.Room, f.GivenUp, f.Deaths) = (null, FileState.Waiting, null, false, 0);
         }
         Changed?.Invoke();
     }
@@ -649,15 +760,27 @@ public sealed class Batch
         if (_kept) Recover(); // cut in the middle of a move and never gone on with
         State = BatchState.Cancelled;
         if (_deleteResults) DeleteResults();
-        Remove(_work);
+        Landing.Remove(_work);
     }
 
     /// <summary>The app is closing: like a crash, only tidier. The journal already says what is done.</summary>
-    internal void Quit() { _quit = true; _cts.Cancel(); if (Ended.IsCompleted) Close(); }
+    internal void Quit()
+    {
+        // first of all: a computer that shuts down may not wait for the rest, and what was at work isn't to blame for that
+        if (_lock != null) Write(new() { Say = "stopped" });
+        _quit = true;
+        _cts.Cancel();
+        if (Ended.IsCompleted) Close();
+    }
 
     internal void Close()
     {
-        lock (_gate) { _journal?.Dispose(); _journal = null; }
+        lock (_gate)
+        {
+            try { _journal?.Dispose(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error($"queue {Id}: closing the journal", ex); } // a full disk must not keep the app from closing
+            _journal = null;
+        }
         _lock?.Dispose();
         _lock = null;
     }
@@ -673,20 +796,25 @@ public sealed class Batch
     /// <summary>Why it can't go on, in English.</summary>
     public string? Problem { get; private set; }
 
-    /// <summary>Take back what the batch made, but only what is still exactly as it was made.</summary>
+    /// <summary>Take back what the batch made, but only what is still exactly as it was made, down to every file in a folder. The rest is in <see cref="Kept"/>.</summary>
     internal void DeleteResults()
     {
-        foreach (var o in Files.SelectMany(f => f.Outs))
-            if (Exists(o.Path) && Stamp(o.Path) == o) Remove(o.Path);
+        foreach (var f in Files)
+            foreach (var o in f.Outs)
+                if (In(TargetOf(f), o.Path) && Files.TrueForAll(x => !string.Equals(x.Path, o.Path, Names)) && Landing.Is(o.Path, o.Print, o.Time)) Landing.Remove(o.Path);
+                else if (Landing.Exists(o.Path)) Kept.Add(o.Path);
         ResultsGone = true;
     }
+
+    /// <summary>Results that stayed although they were to go: somebody has worked on them since, or it can't be told.</summary>
+    internal List<string> Kept { get; } = [];
 
     /// <summary>Off the list and off the disk.</summary>
     internal void Delete()
     {
-        Remove(_work);
+        Landing.Remove(_work);
         Close();
-        if (_kept) foreach (var ext in new[] { ".json", ".log", ".ask", ".lock" }) Remove(FileOf(Id, ext));
+        if (_kept) foreach (var ext in new[] { ".json", ".log", ".ask", ".lock" }) Landing.Remove(FileOf(Id, ext));
     }
 
     /// <summary>Results not in the activity yet. They are from now on.</summary>
@@ -703,6 +831,7 @@ public sealed class Batch
     /// <summary>Work folders nobody works in, and batches that ended two weeks ago with failures nobody retried.</summary>
     internal static void Sweep()
     {
+        SweepAway();
         foreach (var id in Stored())
             if (Open(id) is { Elsewhere: false, State: BatchState.Finished } b && (b.Failed == 0 || File.GetLastWriteTimeUtc(FileOf(id, File.Exists(FileOf(id, ".log")) ? ".log" : ".json")) < DateTime.UtcNow.AddDays(-14))) b.Delete();
         if (!Directory.Exists(JobQueue.WorkRoot)) return;
@@ -710,8 +839,8 @@ public sealed class Batch
         {
             // the command line's small runs have no list on disk: theirs go when they're a day old
             var id = Path.GetFileName(d);
-            if (File.Exists(FileOf(id, ".json"))) { using var free = TryLock(FileOf(id, ".lock")); if (free != null) Remove(d); }
-            else if (Directory.GetLastWriteTimeUtc(d) < DateTime.UtcNow.AddDays(-1)) Remove(d);
+            if (File.Exists(FileOf(id, ".json"))) { using var free = TryLock(FileOf(id, ".lock")); if (free != null) Landing.Remove(d); }
+            else if (Directory.GetLastWriteTimeUtc(d) < DateTime.UtcNow.AddDays(-1)) Landing.Remove(d);
         }
     }
 

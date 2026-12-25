@@ -36,6 +36,8 @@ def png(name, seed):
 for i in range(1, n + 1): png('p%03d.png' % i, i)
 E
 
+part() { [ -z "${ONLY:-}" ] || [ "$ONLY" = "$1" ]; }
+if [ -z "${ONLY:-}" ]; then
 echo "== one bad file doesn't stop the rest"
 fresh 12
 echo "not a picture" > p005.png
@@ -230,6 +232,239 @@ if [ -n "$FF" ]; then
     code 0 run vcompress clip.avi
     is "encoder of Compress" "$(enc "clip (compressed).mp4")" libx264
     code 0 run fit-1 clip.avi
+fi
+fi
+
+# ---- what a review found; ONLY=<name> runs one of these alone ----
+
+cat > "$W/plant.py" <<'E'
+# a list as a crash leaves it: plant.py <queue folder> <id> <petal> <journal lines as JSON> <files...>
+import json, os, sys
+q, name, act, lines, files = sys.argv[1], sys.argv[2], sys.argv[3], json.loads(sys.argv[4]), [os.path.abspath(f) for f in sys.argv[5:]]
+os.makedirs(q, exist_ok=True)
+ticks = lambda f: os.stat(f).st_mtime_ns // 100 + 621355968000000000
+json.dump({"Id": name, "Action": act, "EnglishVerb": "Convert to WEBP", "Place": "beside", "From": "cli", "Created": "2026-12-25T10:00:00", "Files": [{"Path": f, "Size": os.path.getsize(f), "Time": ticks(f)} for f in files]}, open(os.path.join(q, name + '.json'), 'w'))
+open(os.path.join(q, name + '.log'), 'w').write('\n'.join(json.dumps(l) for l in lines) + '\n')
+E
+native() { if command -v cygpath > /dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
+plant() { "$PY" "$W/plant.py" "$(native "$Q")" 261225-100000-abcd "$@"; }
+P=.convertino-261225-100000-abcd
+
+if part paths; then
+    echo "== a journal that names somebody else's files"
+    for verb in resume cancel; do
+        fresh 6; H="$(native "$W/w")"
+        mkdir victim sub; echo precious > victim/a; echo precious > other.txt; echo precious > "sub/$P-1-0.part"; echo precious > "$P-9-0.part"
+        n="$(wc -c < other.txt | tr -d ' ')"
+        plant to-webp "[{\"s\":\"moving\",\"i\":0,\"to\":[{\"Part\":\"$H/victim\",\"To\":\"$H/nothing\",\"Size\":0}]},
+            {\"s\":\"moving\",\"i\":1,\"to\":[{\"Part\":\"$H/sub/$P-1-0.part\",\"To\":\"$H/nothing\",\"Size\":0}]},
+            {\"s\":\"moving\",\"i\":2,\"to\":[{\"Part\":\"$H/$P-2-0.part\",\"To\":\"$H/other.txt\",\"Size\":$n},{\"Part\":\"$H/$P-2-1.part\",\"To\":\"$H/no\",\"Size\":1}]},
+            {\"s\":\"done\",\"i\":3,\"out\":[{\"Path\":\"$H/victim\",\"Size\":9,\"Time\":0}]},
+            {\"s\":\"moving\",\"i\":4,\"to\":[null]}, {\"s\":\"done\",\"i\":5,\"out\":[null]}]" p00?.png
+        code 0 queue $verb
+        for f in victim/a other.txt "sub/$P-1-0.part" "$P-9-0.part"; do [ -s "$f" ] || fail "queue $verb took $f away"; done
+        [ $verb = resume ] || { code 2 queue cancel; }
+        rm -f "$P-9-0.part"; clean
+    done
+    echo "== a hidden half that is a link"
+    fresh 6; H="$(native "$W/w")"; mkdir victim; echo precious > victim/a
+    if command -v cygpath > /dev/null; then cmd //c mklink //J "$P-0-0.part" victim > /dev/null; else ln -s victim "$P-0-0.part"; fi
+    plant to-webp "[{\"s\":\"moving\",\"i\":0,\"to\":[{\"Part\":\"$H/$P-0-0.part\",\"To\":\"$H/no\",\"Size\":0}]}]" p00?.png
+    code 0 queue resume
+    [ -s victim/a ] || fail "followed a link"
+    is "results" "$(count '\.webp$')" 6
+fi
+
+if part own; then
+    echo "== what a person made themselves is not deleted"
+    fresh 6
+    if CONVERTINO_QUEUE_CRASH=moving:3 CONVERTINO_QUEUE_SLOTS=1 "$BIN" convert ./*.png --to webp > /dev/null 2>&1; then fail "it should have died"; fi
+    "$BIN" convert p003.png --to webp > /dev/null
+    code 0 queue cancel --delete-results
+    is "the hand-made one and no other" "$(ls | grep webp)" p003.webp
+    clean
+    echo "== a page changed inside a finished folder"
+    fresh 6
+    "$BIN" convert p001.png p002.png p003.png --to pdf > /dev/null
+    for i in 1 2 3 4 5 6; do cp "p001 +2.pdf" "doc$i.pdf"; done
+    if CONVERTINO_QUEUE_CRASH=moving:4 CONVERTINO_QUEUE_SLOTS=1 "$BIN" convert doc?.pdf --to png > /dev/null 2>&1; then fail "it should have died"; fi
+    page="$(ls -d "doc2 (PNG)"/* | head -1)"
+    "$PY" -c "import sys; f = open(sys.argv[1], 'r+b'); f.seek(-3, 2); f.write(b'me!')" "$page"
+    code 0 queue cancel --delete-results
+    says "doc2 (PNG)"
+    is "folders left" "$(ls -d doc*PNG*)" "doc2 (PNG)"
+fi
+
+if part rights; then
+    echo "== results belong to the folder they land in"
+    fresh 6; mkdir in; mv p*.png in
+    if command -v cygpath > /dev/null; then
+        icacls in //grant "*S-1-5-32-546:(OI)(CI)(R)" > /dev/null
+        for f in in/*.png; do icacls "$(cygpath -w "$f")" //inheritance:r //grant "*S-1-1-0:F" > /dev/null; done
+        "$BIN" convert in/p001.png in/p002.png --to webp > /dev/null
+        "$BIN" convert in/*.png --to jpg > /dev/null
+        for f in in/p001.webp in/p006.jpg; do
+            icacls "$(cygpath -w "$f")" /save "$(cygpath -w "$W/acl")" > /dev/null 2>&1 || icacls "$(cygpath -w "$f")" //save "$(cygpath -w "$W/acl")" > /dev/null
+            tr -d '\0' < "$W/acl" | grep -q ';ID;0x1200a9;;;BG)\|;ID;FR;;;BG)' || { icacls "$(cygpath -w "$f")"; fail "$f didn't take the folder's rights"; }
+        done
+    else
+        g="$(command id -G | tr ' ' '\n' | grep -v "^$(command id -g)\$" | head -1 || true)"
+        if [ -n "$g" ]; then
+            chgrp "$g" in; [ "$(uname)" = Darwin ] || chmod g+s in
+            "$BIN" convert in/p001.png in/p002.png --to webp > /dev/null
+            "$BIN" convert in/*.png --to jpg > /dev/null
+            for f in in/p001.webp in/p006.jpg; do is "group of $f" "$(ls -ln "$f" | awk '{print $4}')" "$g"; done
+        fi
+    fi
+    echo "ok   rights"
+fi
+
+if part hang && ! command -v cygpath > /dev/null; then
+    echo "== a document LibreOffice never finishes"
+    fresh 1; mkdir "$W/fake" 2> /dev/null || true
+    cat > "$W/fake/soffice" <<'E'
+#!/bin/sh
+for a; do src="$a"; done
+while [ $# -gt 0 ]; do [ "$1" = --outdir ] && out="$2"; shift; done
+case "$src" in *bad*) sleep 1000;; esac
+echo "%PDF-1.4 made" > "$out/$(basename "${src%.*}").pdf"
+E
+    chmod +x "$W/fake/soffice"
+    for i in 1 2 4 5 6; do echo "text $i" > "d$i.odt"; done; echo x > d3bad.odt
+    ( export PATH="$W/fake:$PATH" CONVERTINO_OFFICE_SECONDS=3; unset CONVERTINO_NO_OFFICE; code 1 convert ./*.odt --to pdf; says "error: d3bad.odt: "; says "5 of 6 done, 1 failed" )
+    is "PDFs" "$(count '\.pdf$')" 5
+    code 0 queue cancel; clean
+fi
+
+if part crasher; then
+    echo "== a file that ends the program every time"
+    fresh 8
+    export CONVERTINO_QUEUE_CRASH=file:p003.png
+    "$BIN" convert ./*.png --to webp > /dev/null 2>&1 && fail "it should have died"
+    tries=0
+    until "$BIN" queue resume > "$W/out.log" 2>&1; do tries=$((tries + 1)); [ $tries -lt 5 ] || fail "still stuck after $tries starts"; grep -q "p003.png:" "$W/out.log" && break; done
+    code 0 queue list
+    says "p003.png: Convertino closed twice while working on this file"
+    is "the others" "$(count '\.webp$')" 7
+    unset CONVERTINO_QUEUE_CRASH
+    code 0 queue retry
+    is "all of them" "$(count '\.webp$')" 8
+    clean
+    echo "== pausing or stopping isn't a crash"
+    fresh 6
+    plant to-webp '[{"s":"start","i":0},{"s":"stopped"},{"s":"start","i":0},{"s":"stopped"}]' p00?.png
+    code 0 queue resume
+    is "results" "$(count '\.webp$')" 6
+fi
+
+if part memory; then
+    echo "== pictures that take more than their file says"
+    fresh 1
+    "$PY" - <<'E'
+import struct
+# 300 x 300, 120 frames, a few KB: LZW codes that only ever say "clear" and one colour would do, a tiny valid stream does as well
+def lzw(n):
+    bits, out, acc = [], bytearray(), 0
+    for i in range(n):
+        if i % 2 == 0: bits.append(4)
+        bits.append(0)
+    bits.append(5); k = 0
+    for b in bits:
+        acc |= b << k; k += 3
+        while k >= 8: out.append(acc & 255); acc >>= 8; k -= 8
+    if k: out.append(acc & 255)
+    return b''.join(bytes([len(out[i:i+255])]) + bytes(out[i:i+255]) for i in range(0, len(out), 255)) + b'\0'
+side, frames = 300, 120
+one = b'\x21\xf9\x04\x04\x05\0\0\0' + b'\x2c' + struct.pack('<HHHHB', 0, 0, 20, 20, 0) + b'\x02' + lzw(400)
+for i in range(6): open('g%d.gif' % i, 'wb').write(b'GIF89a' + struct.pack('<HHBBB', side, side, 0xf1, 0, 0) + bytes([i * 9, 0, 0, 255, 255, 255, 0, 255, 0, 0, 0, 255]) + one * frames + b';')
+E
+    rm p001.png; : > "$W/appdata/convertino.log"
+    CONVERTINO_QUEUE_ROOM=60 CONVERTINO_QUEUE_SLOTS=6 code 0 convert ./*.gif --to webp
+    grep -q "at most 1 at once" "$W/appdata/convertino.log" || { grep "at once" "$W/appdata/convertino.log"; fail "animations ran side by side"; }
+    fresh 6 700; "$BIN" convert ./*.png --to avif > /dev/null; rm ./*.png; : > "$W/appdata/convertino.log"
+    CONVERTINO_QUEUE_ROOM=10 CONVERTINO_QUEUE_SLOTS=6 code 0 convert ./*.avif --to jpg
+    grep -q "at most 1 at once" "$W/appdata/convertino.log" || fail "AVIF counted by its file size"
+    CONVERTINO_QUEUE_ROOM=2000 CONVERTINO_QUEUE_SLOTS=6 code 0 convert ./*.avif --to gif
+    if grep "at once" "$W/appdata/convertino.log" | tail -1 | grep -q "at most 1 at once"; then fail "nothing runs side by side any more"; fi
+    echo "ok   memory"
+fi
+
+if part cell; then
+    echo "== a spreadsheet cell that unpacks to millions of elements"
+    fresh 1
+    "$PY" - <<'E'
+import zipfile
+ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'; t = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+def book(name, inside):
+    with zipfile.ZipFile(name, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('[Content_Types].xml', t + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
+        z.writestr('_rels/.rels', t + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+        z.writestr('xl/workbook.xml', t + '<workbook %s xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="A" sheetId="1" r:id="rId1"/></sheets></workbook>' % ns)
+        z.writestr('xl/_rels/workbook.xml.rels', t + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')
+        with z.open('xl/worksheets/sheet1.xml', 'w', force_zip64=True) as s:
+            s.write((t + '<worksheet %s><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Good morning, everyone</t>' % ns).encode())
+            inside(s)
+            s.write(b'</is></c></row></sheetData></worksheet>')
+import random
+random.seed(4)
+def many(s):
+    for i in range(400): s.write(b''.join(b'<r a="%d"/>' % random.randrange(10 ** 6) for _ in range(5000)))
+def long(s):
+    s.write(b'<t>')
+    for i in range(60): s.write(bytes(random.choice(b'abcdefgh') for _ in range(20000)) * 50)
+    s.write(b'</t>')
+book('many.xlsx', many); book('long.xlsx', long)
+E
+    for f in many long; do
+        got=0; CONVERTINO_GOOGLE_URL=http://127.0.0.1:9 CONVERTINO_GOOGLE_KEY=x "$BIN" translate $f.xlsx --to ru --engine google --agree > "$W/out.log" 2>&1 || got=$?
+        [ $got != 0 ] || fail "$f went through"
+        says "unpacks to more than it should"
+    done
+fi
+
+if part race; then
+    echo "== four at once on the same pictures"
+    fresh 30
+    mkdir same; for i in 1 2 3 4; do mkdir "s$i"; cp p*.png "s$i"; done
+    for i in 1 2 3 4; do (cd "s$i"; "$BIN" convert ./*.png --to webp --out "$(native "$W/w/same")" > "$W/race$i.log" 2>&1 || true) & done; wait
+    is "results of all four" "$(ls same | grep -c '\.webp$')" 120
+    for i in 1 2 3 4; do is "results it says it made" "$(grep -c 'webp' "$W/race$i.log")" 30; done
+    is "different names" "$(cat "$W"/race?.log | tr -d '\r' | grep webp | sort -u | wc -l | tr -d ' ')" 120
+    [ -z "$(ls -A same | grep '^\.conv' || true)" ] || fail "halves left"
+fi
+
+if part stall && [ -n "$(command -v ffmpeg || true)" ] && ! command -v cygpath > /dev/null; then
+    echo "== an encoder that hangs at the very end, with and without ffprobe"
+    fresh 1; mkdir -p "$W/ff"
+    real="$(command -v ffmpeg)"
+    "$real" -v error -nostdin -y -f lavfi -i testsrc2=s=320x180:r=30:d=2 -c:v mpeg4 clip.avi
+    cat > "$W/ff/ffmpeg" <<E
+#!/bin/sh
+case "\$*" in *h264_nvenc*) echo out_time_us=1990000; sleep 1000;; esac
+exec "$real" "\$@"
+E
+    printf '#!/bin/sh\n%s\n' "[ -e '$W/noprobe' ] && exit 1; exec $(command -v ffprobe) \"\$@\"" > "$W/ff/ffprobe"
+    chmod +x "$W/ff/ffmpeg" "$W/ff/ffprobe"
+    for probe in yes no; do
+        [ $probe = yes ] || : > "$W/noprobe"
+        got=0; "$PY" -c "import subprocess, sys
+try: sys.exit(subprocess.run(sys.argv[1:], timeout=60).returncode)
+except subprocess.TimeoutExpired: sys.exit(99)" env PATH="$W/ff:$PATH" CONVERTINO_HWVIDEO=h264_nvenc CONVERTINO_HWVIDEO_PATIENCE=3 "$BIN" run 720p clip.avi > "$W/out.log" 2>&1 || got=$?
+        [ $got = 0 ] || { pkill -f "$W/ff/ffmpeg" || true; cat "$W/out.log"; fail "the stalled encoder was waited for (exit $got, ffprobe: $probe)"; }
+        [ -s "clip (720p).mp4" ] || fail "no video"
+        rm "clip (720p).mp4"
+        echo "ok   given up, ffprobe: $probe"
+    done
+fi
+
+if part private && ! command -v cygpath > /dev/null; then
+    echo "== the list and the work folder are nobody else's business"
+    fresh 8; rm -rf "$Q"
+    if CONVERTINO_QUEUE_CRASH=staged:3 "$BIN" convert ./*.png --to webp > /dev/null 2>&1; then fail "it should have died"; fi
+    open="$(find "$Q" "$TMPDIR/convertino/batches" -perm -g=r -o -perm -o=r -o -perm -g=x -o -perm -o=x 2> /dev/null | grep -v '/work/.*/' || true)"
+    [ -z "$open" ] || { ls -laR "$Q" | head -30; fail "others can read $open"; }
+    code 0 queue resume
+    is "a result's rights are the usual ones" "$(ls -l p001.webp | cut -c1-10)" "$(: > usual; ls -l usual | cut -c1-10)"
 fi
 
 echo "queue smoke: all good"

@@ -274,7 +274,7 @@ public static class JobQueue
     internal static void Request(string id, string verb)
     {
         var f = Path.Combine(Folder, id + ".ask");
-        File.WriteAllText(f + ".tmp", verb);
+        Landing.PrivateText(f + ".tmp", verb);
         File.Move(f + ".tmp", f, true);
     }
 
@@ -299,7 +299,7 @@ public static class JobQueue
     {
         try
         {
-            Directory.CreateDirectory(Folder);
+            Landing.PrivateFolder(Folder);
             _app = Batch.TryLock(Path.Combine(Folder, "app.lock"));
             Batch.Sweep();
             _requests = new FileSystemWatcher(Folder, "*.ask") { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite };

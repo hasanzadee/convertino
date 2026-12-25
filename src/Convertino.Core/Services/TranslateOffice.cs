@@ -62,7 +62,7 @@ abstract class ZipText : Translatable
         Zip = ZipFile.OpenRead(path);
     }
 
-    static IOException TooMuch() => new(L.En("The document unpacks to more than it should"));
+    protected static IOException TooMuch() => new(L.En("The document unpacks to more than it should"));
 
     // memory for the trees of all parts together: a share of what this computer has, since big tables are real, too
     long _room = Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes * 2 / 5, 1L << 30, 8L << 30);

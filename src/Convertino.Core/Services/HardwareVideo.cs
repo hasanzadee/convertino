@@ -138,7 +138,7 @@ public static class HardwareVideo
 
     /// <summary>
     /// Make <paramref name="dst"/> with the graphics chip, and when that goes wrong at any point (the driver, the chip's limits, a
-    /// video that came out short, no progress for two minutes), from the start with the processor. <paramref name="seconds"/>: how long
+    /// video that came out short, two minutes without a new frame), from the start with the processor. <paramref name="seconds"/>: how long
     /// it should come out; 0 is unknown.
     /// </summary>
     internal static async Task Make(string dst, double seconds, Func<H264, Action<double>, CancellationToken, Task> run, Action<double> report, CancellationToken ct)
@@ -147,7 +147,7 @@ public static class HardwareVideo
         {
             using var stuck = CancellationTokenSource.CreateLinkedTokenSource(ct);
             using var done = new CancellationTokenSource();
-            double at = 0;
+            long frame = -1;
             int still = 0;
             // a driver can hang without an error. Seconds are counted here, not read off a clock: a computer that slept isn't stuck
             async Task Watch()
@@ -155,15 +155,18 @@ public static class HardwareVideo
                 while (!done.IsCancellationRequested)
                 {
                     await Task.Delay(1000, done.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                    if (at < .98 && Interlocked.Increment(ref still) > Patience) { stuck.Cancel(); return; }
+                    // after the last frame the index is moved to the front, a copy of the whole file without a word: 20 MB a second at least
+                    if (Interlocked.Increment(ref still) > Patience + Paths.SizeOf(dst) / 20_000_000) { stuck.Cancel(); return; }
                 }
             }
-            var watch = seconds > 0 ? Watch() : Task.CompletedTask; // without a length there is no progress to go by
+            var watch = Watch();
             try
             {
-                try { await run(chip, p => { if (p > at) { at = p; Interlocked.Exchange(ref still, 0); } report(p); }, stuck.Token); }
+                // where in the video ffmpeg is, not what part of it: nobody may know how long it is
+                Media.At = us => { if (us > frame) { frame = us; Interlocked.Exchange(ref still, 0); } };
+                try { await run(chip, report, stuck.Token); }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IOException("the encoder hangs"); }
-                finally { done.Cancel(); await watch; }
+                finally { Media.At = null; done.Cancel(); await watch; }
                 if (Paths.SizeOf(dst) > 0 && (seconds <= 0 || Media.FFprobe == null || Media.Duration(dst) >= seconds * .95 - .5)) { _failures = 0; return; }
                 throw new IOException("the video came out short");
             }

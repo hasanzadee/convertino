@@ -93,6 +93,10 @@ public static class Media
 
     public static string Exe => FFmpeg ?? throw new InvalidOperationException(OperatingSystem.IsWindows() ? L.En("ffmpeg not found — install it with: {0}", "winget install Gyan.FFmpeg") : OperatingSystem.IsMacOS() ? L.En("ffmpeg not found — install it with: {0}", "brew install ffmpeg") : L.En("ffmpeg not found — install it with your package manager (e.g. sudo apt install ffmpeg)"));
 
+    static readonly AsyncLocal<Action<long>?> _at = new();
+    /// <summary>Told how far into the video ffmpeg is, in microseconds, also when its length isn't known (<see cref="HardwareVideo"/>).</summary>
+    internal static Action<long>? At { get => _at.Value; set => _at.Value = value; }
+
     static async Task Run(ProcessStartInfo psi, double duration, Action<double>? progress, CancellationToken ct)
     {
         psi.RedirectStandardOutput = psi.RedirectStandardError = true;
@@ -106,13 +110,15 @@ public static class Media
             if (e.Data == null) return;
             lock (errTail) { errTail.Enqueue(e.Data); if (errTail.Count > 12) errTail.Dequeue(); }
         };
+        var at = At;
         p.OutputDataReceived += (_, e) =>
         {
-            if (e.Data == null || duration <= 0) return;
+            if (e.Data == null || duration <= 0 && at == null) return;
             if (e.Data.StartsWith("out_time_us=") || e.Data.StartsWith("out_time_ms="))
             {
-                if (long.TryParse(e.Data[(e.Data.IndexOf('=') + 1)..], out var us))
-                    progress?.Invoke(Math.Clamp(us / 1e6 / duration, 0, 1));
+                if (!long.TryParse(e.Data[(e.Data.IndexOf('=') + 1)..], out var us)) return;
+                at?.Invoke(us);
+                if (duration > 0) progress?.Invoke(Math.Clamp(us / 1e6 / duration, 0, 1));
             }
         };
         p.Start();

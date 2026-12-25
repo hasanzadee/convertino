@@ -132,9 +132,14 @@ public sealed class LibreOffice : IOffice
         var errTask = p.StandardError.ReadToEndAsync(ct);
         _ = p.StandardOutput.ReadToEndAsync(ct);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromMinutes(3));
+        timeout.CancelAfter(TimeSpan.FromSeconds(int.TryParse(Environment.GetEnvironmentVariable("CONVERTINO_OFFICE_SECONDS"), out var limit) ? limit : 180));
         try { await p.WaitForExitAsync(timeout.Token); }
-        catch (OperationCanceledException) { try { p.Kill(true); } catch { } throw; }
+        catch (OperationCanceledException)
+        {
+            try { p.Kill(true); } catch { }
+            if (!ct.IsCancellationRequested) throw new TimeoutException(L.En("LibreOffice hung on this file"));
+            throw;
+        }
         var produced = Directory.GetFiles(outDir).FirstOrDefault(f => f.EndsWith("." + ext, StringComparison.OrdinalIgnoreCase))
                        ?? Directory.GetFiles(outDir).FirstOrDefault();
         if (produced == null)
