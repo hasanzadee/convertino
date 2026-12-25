@@ -15,7 +15,18 @@ public static partial class Receipts
     /// <summary>A number as it stands in the text, and its value.</summary>
     internal readonly record struct Num(double Value, string Raw) { public int Decimals => Raw.LastIndexOfAny(['.', ',']) is var i and >= 0 && Raw.Length - i - 1 < 3 ? Raw.Length - i - 1 : 0; }
 
-    internal sealed record Item(string Code, string Name, Num? Qty, string Unit, Num? Price, Num? Sum) { public string Note { get; set; } = ""; }
+    [Flags]
+    internal enum Cell { None = 0, Name = 1, Code = 2, Qty = 4, Price = 8, Sum = 16, Numbers = Qty | Price | Sum }
+
+    internal sealed record Item(string Code, string Name, Num? Qty, string Unit, Num? Price, Num? Sum)
+    {
+        public string Note { get; set; } = "";
+        /// <summary>The cells not to rely on.</summary>
+        public Cell Marks { get; set; }
+        public void Doubt(Cell cells, string note) { Marks |= cells; Note = Join(Note, note); }
+    }
+
+    static string Join(string had, string note) => had.Length == 0 || had == note ? note : had.Contains(note, StringComparison.Ordinal) ? had : had + "; " + note;
 
     internal sealed class Paper
     {
@@ -30,6 +41,13 @@ public static partial class Receipts
         public List<Item> Items = [];
         /// <summary>Notes by field ("total", "vat" …): what to look at again.</summary>
         public Dictionary<string, string> Notes = [];
+        /// <summary>Discounts, and what is added for delivery or service.</summary>
+        public double Less, More;
+        /// <summary>Every amount called a total, 0 the plainest, 2 a balance; and whether its line has others.</summary>
+        public List<(Num Value, int Rank, bool Several)> Said = [];
+        /// <summary>Which pages of the file it is on, when there are several papers in it.</summary>
+        public string Part = "";
+        public void Doubt(string key, string note) => Notes[key] = Join(Notes.GetValueOrDefault(key, ""), note);
         public bool Empty => Total == null && Items.Count == 0 && Date == null && Tax.Length == 0;
     }
 
@@ -50,7 +68,13 @@ public static partial class Receipts
         // currency signs and the star Turkish tills print stand right against the digits
         s = Regex.Replace(s, @"[$€£¥₽₼₺₴₸*=≡]|(?<=\d)\s?(руб|rub|azn|man|tl|usd|eur|р|p)\b\.?", " ", RegexOptions.IgnoreCase);
         foreach (Match m in NumberRx().Matches(s))
-            if (Value(m.Value, comma) is { } v && !Regex.IsMatch(s[(m.Index + m.Length)..], @"^\s?%") && !Regex.IsMatch(s[..m.Index], @"%\s?$")) list.Add(new(v, m.Value.Trim()));
+            if (Value(m.Value, comma) is { } v && !Regex.IsMatch(s[(m.Index + m.Length)..], @"^\s?%") && !Regex.IsMatch(s[..m.Index], @"%\s?$"))
+            {
+                var n = new Num(v, m.Value.Trim());
+                // "(150.00)" and "15.00-" are how books write less than nothing
+                bool minus = v > 0 && n.Decimals == 2 && (Regex.IsMatch(s[(m.Index + m.Length)..], @"^[-−–](?![\p{L}\d])") || Regex.IsMatch(s[..m.Index], @"\(\s*$") && Regex.IsMatch(s[(m.Index + m.Length)..], @"^\s*\)"));
+                list.Add(minus ? new(-v, "-" + n.Raw) : n);
+            }
         return list;
     }
 
@@ -75,9 +99,9 @@ public static partial class Receipts
 
     // ---------- labels (folded) ----------
 
-    const string Hash = @"(?:(?:n[2q9ogesa]|м[ое])(?=[\s.:;])|no|nr|num|number|nomre\w*|номер|№|nº|n|#|м)";
+    const string Hash = @"(?:(?:n[2q9ogesa]|[мm][ое2])(?=[\s.:;])|no|nr|num|number|nomre\w*|номер|№|nº|n|#|м)";
     static readonly Regex TaxRx = Rx(@"\b(v[o0]en|инн|инк|vat\s*(reg\w*)?\s*(no|number|id|#)|tax\s*(id|no|number|reg\w*)|tin|ein|vkn|tckn|gst(in)?(\s*(no|reg\w*|#))?|abn|унп|иин|бин|edrpou|едрпоу|vergi\s*(no|numarasi|kimlik\s*no))\s*[:.;#•·*'\s]*(?<v>\d(?:[\d \-]{5,17})\d)(?!\d|[.,/]\d)"),
-        BuyerRx = Rx(@"^\W*(alici|sifarisci|musteri|покупатель|заказчик|плательщик|грузополучатель|получатель|bill(ed)?\s*to|ship\s*to|sold\s*to|customer|buyer|client|to\s*:|sayin|a[li1]{2}c[il1])\b|\b(alici|a[li1]{2}c[il1]|покупатель|грузополучатель|bill\s*to|customer|buyer)\s*:"),
+        BuyerRx = Rx(@"^\W*(alici|sifarisci|musteri|покупатель|заказчик|плательщик|грузополучатель|получатель|(bill|invoice|deliver|ship|sold|issued)(ed|d)?\s*to|consignee|customer|buyer|client|to\s*:|sayin|a[li1]{2}c[il1])\b|\b(alici|a[li1]{2}c[il1]|покупатель|грузополучатель|(bill|invoice|ship|sold)(ed|d)?\s*to|customer|buyer)\s*:"),
         SellerRx = Rx(@"^\W*(sat[il1]c[il1]{1,2}|icraci|tedarukcu|поставщик|продавец|исполнитель|грузоотправитель|отправитель|seller|vendor|supplier|from|sold\s*by|issued\s*by)\s*[:.\-]\s*(?<v>.+)$"),
         TotalRx = Rx(@"^\W*(?<a>total\s*due|amount\s*due|grand\s*total|balance\s*due|total\s*to\s*pay|(please\s*)?pay\b|total\s*payable|(всего\s*)?к\s*оплате|итого\s*к\s*оплате|всего\s*с\s*ндс|итого\s*с\s*ндс|yekun\s*mebl\w*|odenilecek|umumi\s*mebl\w*|genel\s*toplam|odenecek)|^\W*(?<b>total|итого?|итог0|всего|yekun|c[aeo0]m[il1]|top\s?lam|сумма\s*по\s*чеку|сумма\s*итого)\b"),
         NetRx = Rx(@"^\W*(sub\s*-?\s*total|before\s*tax|net(\s*(total|amount))?|total\s*(excl|before|net|ex)\w*|без\s*ндс\s*\D*\d|итого\s*без\s*ндс|сумма\s*без\s*ндс|ara\s*toplam|matrah|e?dv-?siz|edvsiz)\b"),
@@ -92,10 +116,13 @@ public static partial class Receipts
     /// <summary>How many of the words a receipt or invoice has are on this line.</summary>
     internal static int Labels(string fold) => (TaxRx.IsMatch(fold) ? 1 : 0) + (TotalRx.IsMatch(fold) || VatRx.IsMatch(fold) || PaidRx.IsMatch(fold) || NetRx.IsMatch(fold) ? 1 : 0) + (NumberLabel.IsMatch(fold) || BuyerRx.IsMatch(fold) || SellerRx.IsMatch(fold) ? 1 : 0);
 
+    // "HK$", "A$" and the like are not the sign alone
     static readonly (string Code, Regex Is)[] Money =
     [
-        ("AZN", Rx(@"₼|\bazn\b|\bmanat")), ("RUB", Rx(@"₽|\brub\b|\bруб\b|\bруб(\.|лей|ля)")), ("TRY", Rx(@"₺|(?-i:\bTRY\b)|(?<=\d\s?)tl\b")), ("EUR", Rx(@"€|\beur\b")), ("GBP", Rx(@"£|\bgbp\b")), ("AUD", Rx(@"(?-i:\bAUD\b)|\ba\$")), ("CAD", Rx(@"(?-i:\bCAD\b)")),
-        ("UAH", Rx(@"₴|\buah\b|\bгрн")), ("KZT", Rx(@"₸|\bkzt\b|\bтенге")), ("GEL", Rx(@"₾|\bgel\b")), ("BYN", Rx(@"\bbyn\b")), ("PLN", Rx(@"\bpln\b|\bzł")), ("CHF", Rx(@"\bchf\b")), ("USD", Rx(@"\$|\busd\b")),
+        ("AZN", Rx(@"₼|\bazn\b|\bmanat")), ("RUB", Rx(@"₽|\brub\b|\bруб\b|\bруб(\.|лей|ля)")), ("TRY", Rx(@"₺|(?-i:\bTRY\b)|(?<=\d\s?)tl\b")), ("EUR", Rx(@"€|\beur\b")), ("GBP", Rx(@"£|\bgbp\b")),
+        ("AUD", Rx(@"(?-i:\bAUD\b)|\bau?\$")), ("CAD", Rx(@"(?-i:\bCAD\b)|\bca?\$")), ("HKD", Rx(@"(?-i:\bHKD\b)|\bhk\$")), ("NZD", Rx(@"(?-i:\bNZD\b)|\bnz\$")), ("SGD", Rx(@"(?-i:\bSGD\b)|\bsg?\$")), ("MXN", Rx(@"(?-i:\bMXN\b)|\bmx\$")), ("BRL", Rx(@"(?-i:\bBRL\b)|\br\$")), ("TWD", Rx(@"(?-i:\bTWD\b)|\bnt\$")),
+        ("UAH", Rx(@"₴|\buah\b|\bгрн")), ("KZT", Rx(@"₸|\bkzt\b|\bтенге")), ("GEL", Rx(@"₾|\bgel\b")), ("BYN", Rx(@"\bbyn\b")), ("PLN", Rx(@"\bpln\b|\bzł")), ("CHF", Rx(@"\bchf\b")), ("INR", Rx(@"₹|\binr\b")), ("AED", Rx(@"\baed\b")), ("SEK", Rx(@"(?-i:\bSEK\b)")), ("NOK", Rx(@"(?-i:\bNOK\b)")), ("DKK", Rx(@"(?-i:\bDKK\b)")), ("CNY", Rx(@"(?-i:\b(CNY|RMB)\b)")), ("JPY", Rx(@"(?-i:\bJPY\b)")), ("ILS", Rx(@"₪|(?-i:\bILS\b)")),
+        ("USD", Rx(@"(?<!\p{L})\$|\bus\s?\$|\busd\b")),
     ];
 
     static readonly string[] Months =
@@ -105,52 +132,101 @@ public static partial class Receipts
 
     // ---------- the rules ----------
 
+    /// <summary>Several invoices in one PDF, each with a number of its own, are several papers; what can't be told apart is said.</summary>
+    internal static List<Paper> Papers(string file, PaperText source)
+    {
+        var pages = source.Lines.GroupBy(l => l.Page).OrderBy(g => g.Key).Select(g =>
+        {
+            var probe = new Paper { File = file, Source = source.Of(g.Key, g.Key) };
+            var fold = probe.Source.Lines.Select(l => Fold(l.Text)).ToList();
+            Number(probe, probe.Source.Lines, fold, true);
+            return (Page: g.Key, probe.Number, Title: fold.Take(8).Any(f => TitleRx.IsMatch(f)), Total: fold.Any(f => TotalRx.IsMatch(f) && !Counted.IsMatch(f)));
+        }).ToList();
+        var starts = new List<int>();
+        string at = "";
+        bool perhaps = false;
+        foreach (var (page, number, title, _) in pages)
+        {
+            if (starts.Count == 0 || number.Length > 0 && at.Length > 0 && !number.Equals(at, StringComparison.OrdinalIgnoreCase)) { starts.Add(page); at = number; }
+            else if (number.Length > 0) at = number;
+        }
+        if (starts.Count == 1) perhaps = pages.Count(x => x.Title && x.Total) > 1;
+        var papers = new List<Paper>();
+        for (int i = 0; i < starts.Count; i++)
+        {
+            int last = i + 1 < starts.Count ? starts[i + 1] - 1 : pages.Count > 0 ? pages[^1].Page : 1;
+            var p = Look(file, starts.Count > 1 ? source.Of(starts[i], last) : source);
+            if (starts.Count > 1) p.Part = last > starts[i] ? L.T("pages {0}–{1}", starts[i], last) : L.T("page {0}", starts[i]);
+            if (perhaps) p.Doubt("papers", L.T("There may be more than one paper in this file: only one is filled in here"));
+            papers.Add(p);
+        }
+        if (papers.Count == 0) papers.Add(Look(file, source));
+        if (source.PagesRead < source.Pages) papers[^1].Doubt("papers", L.T("Only the first {0} of {1} pages were read", source.PagesRead, source.Pages));
+        return papers;
+    }
+
     internal static Paper Look(string file, PaperText source)
     {
         var p = new Paper { File = file, Source = source };
         var lines = source.Lines;
         var fold = lines.Select(l => Fold(l.Text)).ToList();
-        string all = source.Text;
-        bool comma = Comma(all);
+        bool comma = Comma(source.Text);
 
-        // whose number is whose: the buyer's stand on or under the buyer's line
-        for (int i = 0; i < lines.Count && p.Tax.Length == 0; i++)
-            foreach (Match m in TaxRx.Matches(fold[i]))
-            {
-                var buyer = BuyerRx.Match(fold[i]);
-                if (buyer.Success && buyer.Index < m.Index || i > 0 && BuyerRx.IsMatch(fold[i - 1]) && !SellerRx.IsMatch(fold[i - 1])) continue;
-                var v = m.Groups["v"].Value.Trim();
-                int digits = v.Count(char.IsAsciiDigit);
-                if (digits is < 7 or > 15) continue;
-                p.Tax = v;
-                // a digit lost in reading shows in the length
-                var by = m.Groups[1].Value;
-                if (Regex.IsMatch(by, "^(инн|инк)$") && digits is not (10 or 12) || by.StartsWith('v') && by.EndsWith("en") && digits != 10 || by == "vkn" && digits is not (10 or 11)) p.Notes["tax"] = L.T("{0} digits: some may be missing", digits);
-                break;
-            }
-
+        TaxNumber(p, fold);
         Number(p, lines, fold);
-        Dates(p, all);
-
-        foreach (var (code, rx) in Money) if (rx.IsMatch(all)) { p.Currency = code; break; }
-        if (p.Currency.Length == 0)
-        {
-            var (code, by) = fold.Any(f => Regex.IsMatch(f, @"\bv[o0]en\b")) ? ("AZN", "VÖEN") : fold.Any(f => Regex.IsMatch(f, @"\bинн\b")) ? ("RUB", "ИНН") : fold.Any(f => Regex.IsMatch(f, @"\b(vkn|topkdv|kdv)\b")) ? ("TRY", "KDV") : ("", "");
-            if (code.Length > 0) { p.Currency = code; p.Notes["currency"] = L.T("Not printed: taken from the kind of tax number ({0})", by); }
-        }
-
-        Sums(p, lines, fold, comma);
-        Seller(p, lines, fold);
+        Dates(p, source.Text);
+        Currency(p, lines, fold);
         p.Items = Table(lines, fold, comma) ?? Till(lines, fold, comma);
+        Sums(p, lines, fold, comma);
+        Total(p);
+        Seller(p, lines, fold);
+        // a number on the line of another company
+        if (p.Tax.Length > 0 && lines.FirstOrDefault(l => l.Text.Contains(p.Tax, StringComparison.Ordinal)) is { } own && LegalRx.IsMatch(Fold(TaxRx.Replace(Fold(own.Text), ""))) && !own.Text.Contains(p.Seller, StringComparison.OrdinalIgnoreCase)) p.Doubt("tax", L.T("There are several tax numbers: this may be another's"));
         Check(p);
+        Doubts(p);
         return p;
     }
 
-    static void Number(Paper p, IReadOnlyList<PaperText.Line> lines, List<string> fold)
+    /// <summary>Whose number is whose: the buyer's stand on or under the buyer's line.</summary>
+    static void TaxNumber(Paper p, List<string> fold)
+    {
+        var found = new List<(string By, string V, bool Sure)>();
+        bool buyer = false, seller = false;
+        for (int i = 0; i < fold.Count; i++)
+        {
+            var b = BuyerRx.Match(fold[i]);
+            bool sold = SellerRx.IsMatch(fold[i]) || Regex.IsMatch(fold[i], @"\b(sat[il1]c[il1]|поставщик|продавец|seller|supplier|vendor)\b");
+            if (sold) (buyer, seller) = (false, true);
+            foreach (Match m in TaxRx.Matches(fold[i]))
+            {
+                var v = m.Groups["v"].Value.Trim();
+                if (v.Count(char.IsAsciiDigit) is < 7 or > 15) continue;
+                if (b.Success && b.Index < m.Index || buyer && !b.Success) continue;
+                found.Add((m.Groups[1].Value, v, seller || i > 0 && sold));
+            }
+            if (b.Success) (buyer, seller) = (true, false);
+        }
+        if (found.Count == 0) return;
+        var (by, tax, sure) = found.FirstOrDefault(f => f.Sure) is { V: not null } s ? s : found[0];
+        p.Tax = tax;
+        int digits = tax.Count(char.IsAsciiDigit);
+        // a digit lost in reading shows in the length, one misread in the check digit
+        if (Regex.IsMatch(by, "^(инн|инк)$") && digits is not (10 or 12) || by.StartsWith('v') && by.EndsWith("en") && digits != 10 || by == "vkn" && digits is not (10 or 11)) p.Doubt("tax", L.T("{0} digits: some may be missing", digits));
+        else if (Checks(by, tax) == false) p.Doubt("tax", L.T("Its check digit doesn't fit: a digit may be misread"));
+        if (!sure && found.Select(f => f.V).Distinct().Count() > 1) p.Doubt("tax", L.T("There are several tax numbers: this may be another's"));
+    }
+
+    // what stands between "Invoice" and the number when it is somebody's or something else's
+    static readonly Regex Others = Rx(@"\b(vat|tax|v[o0]en|инн|кпп|бик|vkn|tckn|tel|phone|тел\w*|account|acc|iban|счет\s*получ\w*|customer|client|buyer|bill\s*to|to|покупател\w*|musteri\w*|alici\w*|order|заказ\w*|договор\w*|contract|page|стр\w*|касс\w*|terminal|kassa)\b");
+
+    static void Number(Paper p, IReadOnlyList<PaperText.Line> lines, List<string> fold, bool plain = false)
     {
         // the text itself, with its case, at the place found in the folded one (folding keeps every letter's place)
         string At(int i, Group g) => lines[i].Text.Length == fold[i].Length ? lines[i].Text.Substring(g.Index, g.Length) : g.Value.ToUpperInvariant();
-        foreach (var rx in new[] { NumberLabel, NumberLoose })
+        var taxes = fold.SelectMany(f => TaxRx.Matches(f)).Select(m => Digits(m.Groups["v"].Value)).ToHashSet();
+        var found = new List<(string V, bool Loose)>();
+        foreach (var rx in plain ? new[] { NumberLabel } : [NumberLabel, NumberLoose])
+        {
             for (int i = 0; i < lines.Count; i++)
             {
                 if (TaxRx.IsMatch(fold[i]) && rx == NumberLoose) continue;
@@ -158,16 +234,25 @@ public static partial class Receipts
                 {
                     var g = m.Groups["v"];
                     if (!g.Value.Any(char.IsAsciiDigit) || Regex.IsMatch(g.Value, @"^\d{1,2}[./]\d") || fold[i].Length > g.Index + g.Length && fold[i][g.Index + g.Length] is '.' or ',' && Regex.IsMatch(fold[i][(g.Index + g.Length)..], @"^[.,]\d")) continue;
-                    p.Number = At(i, g).Trim('-', '/');
-                    return;
+                    if (Others.IsMatch(fold[i][m.Index..g.Index]) || taxes.Contains(Digits(g.Value)) || BuyerRx.Match(fold[i]) is { Success: true } b && b.Index < g.Index) continue;
+                    found.Add((At(i, g).Trim('-', '/'), rx == NumberLoose));
                 }
             }
+            if (found.Count > 0) break;
+        }
+        if (found.Count == 0) return;
+        p.Number = found[0].V;
+        if (found.Select(f => f.V.ToUpperInvariant()).Distinct().Skip(1).FirstOrDefault() is { } other) p.Doubt("number", L.T("The paper also says {0}", other));
+        else if (p.Source.Read && p.Number.Length < 3) p.Doubt("number", L.T("Short for a number: some of it may be missing"));
+        else if (found[0].Loose) p.Doubt("number", L.T("This may be the number of something else"));
     }
 
     static void Dates(Paper p, string all)
     {
         var f = Fold(all);
         var found = new List<(int At, DateTime Day, string Raw, bool Either)>();
+        // 05.03.2026 is the fifth of March wherever dates are written with points; an English paper may mean May
+        bool English = !f.Any(c => c is >= 'а' and <= 'я') && !Regex.IsMatch(f, @"\b(v[o0]en|e?dv|kdv|vkn|tarix|tarih|yekun|toplam|cemi|mebleg|tutar|fatura|qebz|faktura|mmc)\b");
         void Add(Match m, string y, int mo, string d, bool either = false)
         {
             int year = int.Parse(y), day = int.Parse(d);
@@ -177,8 +262,9 @@ public static partial class Receipts
         foreach (Match m in Regex.Matches(f, @"(?<![\d.,/-])(\d{1,2})\s?([./-])\s?(\d{1,2})\s?\2\s?(\d{4}|\d{2})(?![\d/]|[.,-]\d)"))
         {
             int a = int.Parse(m.Groups[1].Value), b = int.Parse(m.Groups[3].Value);
-            bool us = m.Groups[2].Value == "/" && (b > 12 || a <= 12 && Money[^1].Is.IsMatch(all));
-            Add(m, m.Groups[4].Value, us ? a : b, us ? m.Groups[3].Value : m.Groups[1].Value, m.Groups[2].Value == "/" && a <= 12 && b <= 12 && a != b);
+            bool us = b > 12 || a <= 12 && English && American.IsMatch(all) || a <= 12 && m.Groups[2].Value == "/" && English && Money[^1].Is.IsMatch(all);
+            bool point = m.Groups[2].Value == "." && !English, year = m.Groups[4].Length == 2;
+            Add(m, m.Groups[4].Value, us ? a : b, us ? m.Groups[3].Value : m.Groups[1].Value, !point && (a <= 12 && b <= 12 && a != b || year && a is > 12 and < 32 && b <= 12 && int.Parse(m.Groups[4].Value) <= 31 && m.Groups[2].Value == "-"));
         }
         foreach (Match m in Regex.Matches(f, @"(?<!\d)(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?!\d)")) Add(m, m.Groups[1].Value, int.Parse(m.Groups[2].Value), m.Groups[3].Value);
         for (int i = 0; i < 12; i++)
@@ -188,54 +274,45 @@ public static partial class Receipts
         }
         if (found.Count == 0) return;
         // the date of the paper, not the one to pay by or the day it was delivered
-        var best = found.OrderBy(d => Regex.IsMatch(f[Math.Max(0, d.At - 24)..d.At], @"(due|pay\s*by|until|valid|срок|до|действ|son|odeme|delivery|достав)\w*\W*$") ? 1 : 0).ThenBy(d => d.At).First();
+        var best = found.OrderBy(d => Regex.IsMatch(f[Math.Max(0, d.At - 24)..d.At], @"(due|pay\s*by|until|valid|срок|до|действ|son|odeme|delivery|достав)\w*\W*$") ? 1 : 0).ThenBy(d => Regex.IsMatch(f[Math.Max(0, d.At - 24)..d.At], @"\b(date|dated|issued|дата|tarix\w*|tarih\w*)\W*$") ? 0 : 1).ThenBy(d => d.At).First();
         (p.Date, p.DateRaw) = (best.Day, best.Raw);
-        if (best.Either) p.Notes["date"] = L.T("Day and month could be the other way round: {0}", best.Raw);
-    }
-
-    static void Sums(Paper p, IReadOnlyList<PaperText.Line> lines, List<string> fold, bool comma)
-    {
-        // the amount stands at the end of the line, or alone on the next one
-        Num? Last(int i)
-        {
-            if (Numbers(lines[i].Text, comma).Cast<Num?>().LastOrDefault() is { } n) return n;
-            return i + 1 < lines.Count && !lines[i + 1].Text.Any(char.IsLetter) && Numbers(lines[i + 1].Text, comma) is { Count: 1 } one ? one[0] : null;
-        }
-        Num? strong = null, plain = null;
-        for (int i = 0; i < lines.Count; i++)
-        {
-            if (TaxRx.IsMatch(fold[i])) continue;
-            if (NetRx.IsMatch(fold[i])) { p.Net ??= Last(i); continue; }
-            if (VatRx.IsMatch(fold[i]))
-            {
-                if (Regex.Match(fold[i], @"(\d{1,2}(?:[.,]\d)?)\s?%|%\s?(\d{1,2})") is { Success: true } r) p.Rate ??= double.Parse((r.Groups[1].Success ? r.Groups[1] : r.Groups[2]).Value.Replace(',', '.'), CultureInfo.InvariantCulture);
-                if (Numbers(lines[i].Text, comma).Cast<Num?>().LastOrDefault() is { } v) p.Vat ??= v;
-                continue;
-            }
-            var m = TotalRx.Match(fold[i]);
-            if (!m.Success || PaidRx.IsMatch(fold[i])) continue;
-            // the last of its kind: invoices repeat the sum of the lines before the one to pay
-            if (Last(i) is { } t) { if (m.Groups["a"].Success) strong = t; else if (plain is not { } was || t.Value >= was.Value || Regex.IsMatch(fold[i], "^\\W*(yekun|всего)")) plain = t; }
-        }
-        p.Total = strong ?? plain;
-        // "Cəmi 4 776,00 / Yekun 5 635,68": the first is the sum before tax
-        if (strong is { } s && plain is { } b && b.Value < s.Value - .005) p.Net ??= b;
+        if (best.Either) p.Doubt("date", L.T("Day and month could be the other way round: {0}", best.Raw));
+        // a day no paper can have yet, or one of many
+        if (best.Day > DateTime.Today.AddDays(1) || best.Day < DateTime.Today.AddYears(-15)) p.Doubt("date", L.T("An unlikely date"));
+        bool Named(int at) => Regex.IsMatch(f[Math.Max(0, at - 24)..at], @"\b(date|dated|issued|дата|от|tarix\w*|tarih\w*|duzenle\w*)\W*$");
+        if (!Named(best.At) && found.FirstOrDefault(d => d.Day != best.Day) is { Raw: not null } other) p.Doubt("date", L.T("The paper also says {0}", other.Raw));
     }
 
     static void Seller(Paper p, IReadOnlyList<PaperText.Line> lines, List<string> fold)
     {
         static string Tidy(string s)
         {
-            s = Regex.Replace(s, @"^\s*(000|OOO)(?=\s*[«""“„\p{L}])", "ООО");
+            s = Regex.Replace(s, @"^\s*(000|OOO)(?=\s*[«""“”„\p{L}])", "ООО");
             s = Regex.Replace(s, @"[,;]?\s*\b(ИНН|VÖEN|VOEN|КПП|VAT|Tax)\b.*$", "", RegexOptions.IgnoreCase);
             return Regex.Replace(s, @"\s+", " ").Trim(' ', ',', ':', ';', '-', '|', '_', '.', '~').Trim() is var t && Regex.IsMatch(s, @"\.\s*$") && t.Length > 0 && LegalRx.IsMatch(Fold(t + ".")) ? t + "." : t;
         }
         for (int i = 0; i < lines.Count; i++)
-            if (SellerRx.Match(fold[i]) is { Success: true } m && lines[i].Text.Length == fold[i].Length && Tidy(lines[i].Text.Substring(m.Groups["v"].Index, m.Groups["v"].Length)) is { Length: > 2 } v) { p.Seller = v; return; }
-        bool Fits(int i) => lines[i].Text.Count(char.IsLetter) >= 3 && !BuyerRx.IsMatch(fold[i]) && !TitleRx.IsMatch(fold[i]) && !TaxRx.IsMatch(fold[i]) && !NumberLabel.IsMatch(fold[i]);
+            if (SellerRx.Match(fold[i]) is { Success: true } m && lines[i].Text.Length == fold[i].Length && lines[i].Text.Substring(m.Groups["v"].Index, m.Groups["v"].Length) is var said && Tidy(said.Split("  ")[0]) is { Length: > 2 } v)
+            {
+                p.Seller = v;
+                // tilted, the end of the name may have got onto another line
+                if (new[] { i - 1, i + 1 }.Any(k => k >= 0 && k < lines.Count && LegalRx.Replace(fold[k], "").All(c => !char.IsLetterOrDigit(c)) && LegalRx.IsMatch(fold[k]))) p.Doubt("seller", L.T("There is more on this line: {0}", lines[Math.Max(0, i - 1)].Text));
+                // "Seller: A   Buyer: B" stand side by side; anything else there may be the rest of the name
+                if (said.Split("  ", 2) is [_, { } rest] && !BuyerRx.IsMatch(Fold(rest)) && !TaxRx.IsMatch(Fold(rest))) p.Doubt("seller", L.T("There is more on this line: {0}", rest.Trim()));
+                return;
+            }
+        bool Fits(int i) => lines[i].Cells.Count < 3 && lines[i].Text.Count(char.IsLetter) >= 3 && !BuyerRx.IsMatch(fold[i]) && !TitleRx.IsMatch(fold[i]) && !TaxRx.IsMatch(fold[i]) && !NumberLabel.IsMatch(fold[i]);
         int top = Math.Min(lines.Count, 14);
-        for (int i = 0; i < top; i++) if (Fits(i) && LegalRx.IsMatch(fold[i])) { p.Seller = Tidy(lines[i].Text); return; }
-        for (int i = 0; i < Math.Min(top, 5); i++) if (Fits(i) && lines[i].Text.Count(char.IsAsciiDigit) < 4) { p.Seller = Tidy(lines[i].Text); return; }
+        string? named = null;
+        bool buyer = false, several = false;
+        for (int i = 0; i < top; i++)
+        {
+            if (BuyerRx.IsMatch(fold[i])) { buyer = true; continue; }
+            if (buyer || !Fits(i) || !LegalRx.IsMatch(fold[i]) || Regex.IsMatch(fold[i], @"\b(bank\w*|банк\w*)\b")) continue;
+            if (named == null) named = Tidy(lines[i].Text); else several = true;
+        }
+        if (named != null) { p.Seller = named; if (several || lines.Any(l => l.Cells.Count > 1 && Tidy(l.Text) == named)) p.Doubt("seller", L.T("It isn't labelled: taken from the top of the paper")); return; }
+        for (int i = 0; i < Math.Min(top, 5); i++) if (Fits(i) && lines[i].Text.Count(char.IsAsciiDigit) < 4) { p.Seller = Tidy(lines[i].Text); p.Doubt("seller", L.T("It isn't labelled: taken from the top of the paper")); return; }
     }
 
     // ---------- the lines of the paper ----------
@@ -251,7 +328,7 @@ public static partial class Receipts
         (Col.Other, Rx(@"^(скидка.*|discount.*|vat.*|ндс.*|edv.*|kdv.*|tax.*|ставка.*)$")),
     ];
 
-    static bool Ends(string fold) => TotalRx.IsMatch(fold) || NetRx.IsMatch(fold) || VatRx.IsMatch(fold) || PaidRx.IsMatch(fold);
+    static bool Ends(string fold) => Less.IsMatch(fold) || Balance.IsMatch(fold) || TotalRx.IsMatch(fold) || NetRx.IsMatch(fold) || VatRx.IsMatch(fold) || PaidRx.IsMatch(fold);
 
     /// <summary>A table under a line of headings; null when there is none.</summary>
     static List<Item>? Table(IReadOnlyList<PaperText.Line> lines, List<string> fold, bool comma)
@@ -273,15 +350,24 @@ public static partial class Receipts
             int miss = 0;
             for (int i = h + 1; i < lines.Count && miss < 3; i++)
             {
-                if (Ends(fold[i])) break;
+                if (Ends(fold[i]))
+                {
+                    // a discount or a subtotal in the middle: the table goes on if whole lines follow
+                    if (!lines.Skip(i + 1).Any(l => Full(Row(l, cols, comma)))) break;
+                    continue;
+                }
                 if (Row(lines[i], cols, comma) is { } item) { items.Add(item); miss = 0; }
-                else if (items.Count > 0 && lines[i].Cells.Count == 1 && lines[i].Text.Any(char.IsLetter) && items[^1].Name.Length > 0 && miss == 0) items[^1] = items[^1] with { Name = items[^1].Name + " " + lines[i].Text }; // a name that runs on
+                else if (items.Count > 0 && lines[i].Cells.Count == 1 && lines[i].Text.Any(char.IsLetter) && items[^1].Name.Length > 0 && miss == 0 && lines[i].Page == lines[i - 1].Page && !TitleRx.IsMatch(fold[i]) && !SellerRx.IsMatch(fold[i]) && !BuyerRx.IsMatch(fold[i]) && !TaxRx.IsMatch(fold[i]) && !NumberLabel.IsMatch(fold[i])) items[^1] = items[^1] with { Name = items[^1].Name + " " + lines[i].Text }; // a name that runs on
                 else if (!Regex.IsMatch(fold[i], @"^[\d\s.]+$")) miss++; // a row of column numbers is no miss
             }
+            // "1 Copy paper", "2 Pens": the numbers of the lines, under a heading that wasn't read
+            if (items.Count > 1 && items.Select((x, i) => Regex.IsMatch(x.Name, $@"^{i + 1}[.)]?\s+\p{{L}}")).All(x => x)) items = [.. items.Select(x => x with { Name = Regex.Replace(x.Name, @"^\d+[.)]?\s+", "") })];
             if (items.Count > 0) return items;
         }
         return null;
     }
+
+    static bool Full(Item? x) => x is { Qty: { } q, Price: { } p, Sum: { } s, Name.Length: > 0 } && Near(q.Value * p.Value, s.Value, .02 + Math.Abs(s.Value) * .002);
 
     static Item? Row(PaperText.Line line, List<(Col Col, double X1, double X2)> cols, bool comma)
     {
@@ -310,6 +396,9 @@ public static partial class Receipts
     [GeneratedRegex(@"(?<q>\d+(?:[.,]\d{1,3})?)\s*(?:шт|кг|л|kq|ed|ad|adet|kg|pcs|ea)?\.?\s*[xх×XХ@]\s*(?<p>\d[\d  ]*(?:[.,]\d{1,2})?)", RegexOptions.CultureInvariant)]
     private static partial Regex Times();
 
+    /// <summary>"1  144,52": thousands that stand apart may also be a quantity and an amount.</summary>
+    static Num? Apart(string text, bool comma) => Regex.Match(text, @"(?<![\d.,\p{L}])(\d{1,3})\s{2,}(\d{3}[.,]\d\d)\D{0,6}$") is { Success: true } m && Numbers($"{m.Groups[1].Value} {m.Groups[2].Value}", comma) is { Count: 1 } one ? one[0] : null;
+
     /// <summary>A till's lines: "name  2 x 1.50   3.00", the amount at the right or on the next line, or only a name and an amount.</summary>
     static List<Item> Till(IReadOnlyList<PaperText.Line> lines, List<string> fold, bool comma)
     {
@@ -324,13 +413,17 @@ public static partial class Receipts
         {
             var line = lines[i];
             var text = line.Text;
-            var times = Times().Match(text);
+            var times = Times().Matches(text).LastOrDefault() ?? Match.Empty; // "Milk 3,2% x 1 l  2 x 1.50"
             if (times.Success)
             {
                 var name = text[..times.Index].Trim(' ', '-', '.', '|');
                 if (name.Count(char.IsLetter) < 2) name = pending.Length > 0 ? pending : name;
                 var rest = Numbers(text[(times.Index + times.Length)..], comma);
                 var sum = rest.Count > 0 ? rest[^1] : (Num?)null;
+                // the amount on the line of the name, this one tells how it came about
+                if (sum == null && name.Count(char.IsLetter) < 2 && items.Count > 0 && items[^1] is { Qty: null, Price: null, Sum: { } above } had && One(times.Groups["q"].Value) is { } hq && One(times.Groups["p"].Value) is { } hp && Near(hq.Value * hp.Value, above.Value, .02)) { items[^1] = had with { Qty = hq, Price = hp }; continue; }
+                // "1  144,52" with a gap after the thousands
+                if (rest.Count == 2 && Apart(text[(times.Index + times.Length)..], comma) is { } whole && One(times.Groups["q"].Value) is { } wq && One(times.Groups["p"].Value) is { } wp && Near(wq.Value * wp.Value, whole.Value, .02)) sum = whole;
                 if (sum == null && i + 1 < end && !lines[i + 1].Text.Any(char.IsLetter) && Numbers(lines[i + 1].Text, comma) is { Count: 1 } next) { sum = next[0]; i++; }
                 Num? One(string s) => Numbers(s, comma) is { Count: 1 } n ? n[0] : null;
                 items.Add(new("", name, One(times.Groups["q"].Value), "", One(times.Groups["p"].Value), sum));
@@ -349,43 +442,9 @@ public static partial class Receipts
         return items;
     }
 
-    // ---------- does it add up? ----------
-
-    static bool Near(double a, double b, double slack = .011) => Math.Abs(a - b) <= slack;
-
-    internal static void Check(Paper p)
-    {
-        foreach (var k in new[] { "items", "total", "vat" }) p.Notes.Remove(k);
-        foreach (var i in p.Items)
-        {
-            i.Note = "";
-            if (i is { Qty: { } q, Price: { } pr, Sum: { } s })
-            {
-                double want = q.Value * pr.Value;
-                // a price is rounded to a cent, so many pieces may be off by some
-                if (!Near(want, s.Value, .011 + Math.Min(Math.Abs(q.Value) * .005, Math.Abs(s.Value) * .002))) i.Note = L.T("{0} × {1} is {2}, not {3}", q.Raw, pr.Raw, want.ToString("0.00", CultureInfo.InvariantCulture), s.Raw);
-            }
-            else if (i.Sum == null) i.Note = L.T("The amount wasn't found");
-        }
-        if (p.Total == null && !p.Empty) p.Notes["total"] = L.T("The total wasn't found");
-        double lines = p.Items.Sum(i => i.Sum?.Value ?? 0);
-        if (p.Items.Count > 0 && p.Total is { } t && p.Items.All(i => i.Sum != null))
-        {
-            bool ok = Near(lines, t.Value, .02) || p.Net is { } n && Near(lines, n.Value, .02) || p.Vat is { } v && Near(lines + v.Value, t.Value, .02);
-            if (!ok) p.Notes["items"] = L.T("The lines add up to {0}, the total says {1}", lines.ToString("0.00", CultureInfo.InvariantCulture), t.Raw);
-        }
-        if (p is { Total: { } total, Vat: { } vat })
-        {
-            if (vat.Value > total.Value / 2) p.Notes["vat"] = L.T("More tax than the total allows");
-            else if (p.Net is { } net && !Near(net.Value + vat.Value, total.Value, .02) && !Near(net.Value, total.Value, .02)) p.Notes["vat"] = L.T("{0} and the tax {1} don't make {2}", net.Raw, vat.Raw, total.Raw);
-            // either in the total or on top of what the lines come to; on some papers not every line is taxed, so less is fine
-            else if (p.Rate is > 0 and var r && vat.Value > total.Value * r / 100 + .02) p.Notes["vat"] = L.T("More than {0}% of the total", r.ToString("0.#", CultureInfo.InvariantCulture));
-        }
-    }
-
     /// <summary>This reading gives a paper whose sums all agree: digits read wrong wouldn't, so there is nothing left to try.</summary>
     internal static bool Sure(IReadOnlyList<PaperText.Line> lines) => Look("", new() { Lines = lines }) is var p && Sound(p) && p.Items.Count(i => i is { Qty: not null, Price: not null }) * 2 >= p.Items.Count && p.Date != null;
 
     /// <summary>The checks all held, and there was something to check.</summary>
-    static bool Sound(Paper p) => p.Total != null && p.Items.Count > 0 && !p.Notes.ContainsKey("items") && p.Items.All(i => i.Note.Length == 0);
+    static bool Sound(Paper p) => p.Total != null && p.Items.Count > 0 && !p.Notes.ContainsKey("items") && p.Items.All(i => (i.Marks & Cell.Numbers) == 0);
 }

@@ -10,6 +10,9 @@ public sealed record OcrResult(string Text, List<RectD> Lines, List<RectD> Words
     /// <summary>What each of <see cref="Words"/> says, and which of <see cref="Lines"/> it is on.</summary>
     public List<(string Text, int Line)> Said { get; init; } = [];
 
+    /// <summary>How sure the engine is of each of <see cref="Words"/>, 0 to 100; empty when it doesn't say.</summary>
+    public List<double> Sure { get; init; } = [];
+
     /// <summary>Clockwise tilt of the text in degrees, when the engine straightened the picture: the boxes are then where the words are after turning it back around its centre.</summary>
     public double Angle { get; init; }
 
@@ -130,7 +133,7 @@ public static class Tesseract
 
     static OcrResult ParseTsv(string tsv)
     {
-        var words = new List<(int block, int par, int line, RectD r, string text)>();
+        var words = new List<(int block, int par, int line, RectD r, string text, double sure)>();
         foreach (var raw in tsv.Split('\n'))
         {
             var c = raw.TrimEnd('\r').Split('\t');
@@ -138,7 +141,7 @@ public static class Tesseract
             var text = c[11].Trim();
             if (text.Length == 0) continue;
             double D(string s) => double.Parse(s, CultureInfo.InvariantCulture);
-            words.Add((int.Parse(c[2]), int.Parse(c[3]), int.Parse(c[4]), new RectD(D(c[6]), D(c[7]), D(c[8]), D(c[9])), text));
+            words.Add((int.Parse(c[2]), int.Parse(c[3]), int.Parse(c[4]), new RectD(D(c[6]), D(c[7]), D(c[8]), D(c[9])), text, D(c[10])));
         }
         var sb = new StringBuilder();
         var lines = new List<RectD>();
@@ -151,7 +154,8 @@ public static class Tesseract
             double x1 = g.Max(w => w.r.X + w.r.Width), y1 = g.Max(w => w.r.Y + w.r.Height);
             lines.Add(new RectD(x0, y0, x1 - x0, y1 - y0));
         }
-        return new OcrResult(sb.ToString().Trim(), lines, words.GroupBy(w => (w.block, w.par, w.line)).SelectMany(g => g).Select(w => w.r).ToList()) { Said = said, Blocks = true };
+        var inLine = words.GroupBy(w => (w.block, w.par, w.line)).SelectMany(g => g).ToList();
+        return new OcrResult(sb.ToString().Trim(), lines, inLine.Select(w => w.r).ToList()) { Said = said, Sure = [.. inLine.Select(w => w.sure)], Blocks = true };
     }
 
     internal static (int code, string stdout, string stderr) Run(string exe, string args, string? cwd, int timeoutMs)

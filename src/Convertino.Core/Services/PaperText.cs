@@ -13,12 +13,15 @@ sealed class PaperText
         public double Height => Y2 - Y1;
         public double Cx => (X1 + X2) / 2;
         public double Cy => (Y1 + Y2) / 2;
+        /// <summary>How sure the engine was, 0 to 100, where it says.</summary>
+        public double Sure { get; init; } = 100;
     }
 
     /// <summary>A line cut into cells where the gap is wider than a space.</summary>
     internal sealed record Line(int Page, IReadOnlyList<IReadOnlyList<Word>> Cells)
     {
         public string Text { get; } = string.Join("  ", Cells.Select(Say));
+        public double Sure { get; } = Cells.SelectMany(c => c).Select(w => w.Sure).DefaultIfEmpty(100).Min();
         public static string Say(IEnumerable<Word> c) => string.Join(' ', c.Select(w => w.Text));
         public double X1(int cell) => Cells[cell][0].X1;
         public double X2(int cell) => Cells[cell][^1].X2;
@@ -35,17 +38,37 @@ sealed class PaperText
     public IReadOnlyList<Line> AsRead { get => _asRead ?? Lines; private init => _asRead = value; }
     readonly IReadOnlyList<Line>? _asRead;
 
-    const int MaxPages = 30;
+    /// <summary>What a second look at the same paper gave (the picture evened out and straightened): what both agree on is likely what it says.</summary>
+    public IReadOnlyList<(int Page, string Text)> Again { get; init; } = [];
+    /// <summary>Pages in the file and pages read.</summary>
+    public int Pages { get; init; } = 1;
+    public int PagesRead { get; init; } = 1;
+
+    const int MaxPages = 60;
+
+    /// <summary>Some of the pages, as a paper of its own.</summary>
+    public PaperText Of(int from, int to)
+    {
+        IReadOnlyList<Line> Cut(IReadOnlyList<Line> l) => [.. l.Where(x => x.Page >= from && x.Page <= to)];
+        var part = new PaperText { Read = Read, Lines = Cut(Lines), AsRead = Cut(AsRead), Again = [.. Again.Where(a => a.Page >= from && a.Page <= to)], Pages = Pages, PagesRead = PagesRead };
+        var text = part.Text;
+        part.Repaired.AddRange(Repaired.Where(text.Contains));
+        part.Mended.AddRange(Mended.Where(m => text.Contains(m[(m.IndexOf(" → ", StringComparison.Ordinal) + 3)..])));
+        return part;
+    }
 
     public static async Task<PaperText> Open(string path, Action<double> report, CancellationToken ct)
     {
         if (Kinds.Of(path) != Kind.Pdf)
         {
-            var (png, straight) = await Task.Run(() => Picture(path, ct), ct);
-            return Mend(new() { Read = true, Lines = await Recognize(png, straight, 1, ct) });
+            var (png, straight) = await Task.Run(() => { using var img = Images.Load(path); return Picture(img, ct); }, ct);
+            List<(int, string)> twice = [];
+            var got = await Recognize(png, straight, 1, twice, ct);
+            return Mend(new() { Read = true, Lines = got, Again = twice });
         }
         if (PdfFacts.Of(path).Encrypted) PdfInk.Open(path).Dispose(); // says it's locked
         var lines = new List<Line>();
+        List<(int, string)> again = [];
         bool read = false;
         using var doc = await Task.Run(() => UglyToad.PdfPig.PdfDocument.Open(path), ct);
         int n = Math.Min(doc.NumberOfPages, MaxPages);
@@ -67,9 +90,10 @@ sealed class PaperText
             read = true;
             var size = doc.GetPage(no);
             var png = await Platform.Current.RenderPdfPage(path, no, Math.Clamp(5000 * 72 / Math.Max(size.Width, size.Height), 20, 300), ct);
-            lines.AddRange(await Recognize(png, null, no, ct));
+            var (_, straight) = await Task.Run(() => { using var img = new MagickImage(png); return Picture(img, ct); }, ct);
+            lines.AddRange(await Recognize(png, straight, no, again, ct));
         }
-        var text = new PaperText { Read = read, Lines = lines };
+        var text = new PaperText { Read = read, Lines = lines, Again = again, Pages = doc.NumberOfPages, PagesRead = n };
         return read ? Mend(text) : text;
     }
 
@@ -92,11 +116,11 @@ sealed class PaperText
                 });
                 if (fixedUp == said) return c;
                 t.Mended.Add($"{said} → {fixedUp}");
-                return (IReadOnlyList<Word>)[new Word(fixedUp, c[0].X1, c.Min(w => w.Y1), c[^1].X2, c.Max(w => w.Y2))];
+                return (IReadOnlyList<Word>)[new Word(fixedUp, c[0].X1, c.Min(w => w.Y1), c[^1].X2, c.Max(w => w.Y2)) { Sure = c.Min(w => w.Sure) }];
             });
             return new Line(l.Page, [.. cells]);
         }).ToList();
-        var mended = new PaperText { Read = t.Read, Lines = lines, AsRead = t.Lines };
+        var mended = new PaperText { Read = t.Read, Lines = lines, AsRead = t.Lines, Again = t.Again, Pages = t.Pages, PagesRead = t.PagesRead };
         mended.Mended.AddRange(t.Mended);
         mended.Repaired.AddRange(t.Repaired);
         return mended;
@@ -105,9 +129,8 @@ sealed class PaperText
     static string Clean(string s) => string.Concat(s.Normalize(NormalizationForm.FormC).Where(c => !char.IsControl(c)));
 
     /// <summary>The picture as OCR likes it, and a second try for a photo: straightened, evenly lit, more contrast.</summary>
-    static (byte[] Plain, byte[]? Straight) Picture(string path, CancellationToken ct)
+    static (byte[] Plain, byte[] Straight) Picture(MagickImage img, CancellationToken ct)
     {
-        using var img = Images.Load(path);
         img.BackgroundColor = MagickColors.White;
         img.Alpha(AlphaAction.Remove);
         uint max = Math.Max(img.Width, img.Height);
@@ -133,23 +156,23 @@ sealed class PaperText
         return (plain, img.ToByteArray(MagickFormat.Png));
     }
 
-    static async Task<List<Line>> Recognize(byte[] png, byte[]? better, int page, CancellationToken ct)
+    /// <summary>Always read twice: the better reading counts, the other one goes to <paramref name="again"/> and tells what to be sure of.</summary>
+    static async Task<List<Line>> Recognize(byte[] png, byte[] better, int page, List<(int, string)> again, CancellationToken ct)
     {
+        static string Flat(List<Line> l) => string.Join('\n', l.Select(x => x.Text));
         var lines = await Once(png, page);
         ct.ThrowIfCancellationRequested();
-        if (better != null && !Receipts.Sure(lines))
-        {
-            var again = await Once(better, page);
-            if (Worth(again) > Worth(lines)) lines = again;
-            else better = null;
-        }
-        else better = null;
+        var second = await Once(better, page);
         ct.ThrowIfCancellationRequested();
+        var used = png;
+        if (!Receipts.Sure(lines) && Worth(second) > Worth(lines)) (lines, second, used) = (second, lines, better);
+        again.Add((page, Flat(second)));
         // Azerbaijani is missing from Windows' own OCR and from the three languages Tesseract is given by default
-        if (!Receipts.Sure(lines) && Azeri().IsMatch(string.Join('\n', lines.Select(l => l.Text))) && Tesseract.Speaks("aze"))
+        if (Azeri().IsMatch(Flat(lines)) && Tesseract.Speaks("aze"))
         {
-            var az = (await Task.WhenAll(Tesseract.Recognize(better ?? png, "aze+eng"), Tesseract.Recognize(better ?? png, "aze+eng", true))).Select(r => Rows(Words(r), page)).MaxBy(Worth)!;
-            if (Worth(az) > Worth(lines) * .85) lines = az;
+            var az = (await Task.WhenAll(Tesseract.Recognize(used, "aze+eng"), Tesseract.Recognize(used, "aze+eng", true))).Select(r => Rows(Words(r), page)).ToList();
+            var best = az.MaxBy(Worth)!;
+            if (!Receipts.Sure(lines) && Worth(best) > Worth(lines) * .85 || Receipts.Sure(best)) { again.Add((page, Flat(lines))); lines = best; again.Add((page, Flat(Rows(Words(await Tesseract.Recognize(used == png ? better : png, "aze+eng")), page)))); }
         }
         return lines;
 
@@ -215,7 +238,7 @@ sealed class PaperText
         {
             // "100/0" is how 10% is often read
             var (b, text) = (r.Words[i], Regex.Replace(Regex.Replace(Clean(r.Said[i].Text), @"^(\d{1,2})[0oо]/[0oо]$", "$1%"), @"^[0oо]/[0oо](\d{1,2})$", "%$1"));
-            if (text.Length > 0 && !b.IsEmpty && !Regex.IsMatch(text, @"^[-_=.~—–|]{4,}$")) list.Add(new(text, b.X, b.Y, b.X + b.Width, b.Y + b.Height));
+            if (text.Length > 0 && !b.IsEmpty && !Regex.IsMatch(text, @"^[-_=.~—–|]{4,}$")) list.Add(new(text, b.X, b.Y, b.X + b.Width, b.Y + b.Height) { Sure = i < r.Sure.Count ? r.Sure[i] : 100 });
         }
         return list;
     }
@@ -265,7 +288,7 @@ sealed class PaperText
                 var (a, b) = (c[i], c[i + 1]);
                 bool right = Regex.IsMatch(a.Text, @"\d[.,]$") && Regex.IsMatch(b.Text, @"^[\doоeеaа]{2,3}%?$"), left = Regex.IsMatch(a.Text, @"^\W?\d+$") && Regex.IsMatch(b.Text, @"^[.,]\d{2,3}$");
                 if (Regex.IsMatch(a.Text, "^[0oоeеaа][.,]$") && Regex.IsMatch(b.Text, @"^\d{3}$")) (a, left) = (a with { Text = "0" + a.Text[1..] }, true); // 0,350 kg
-                if ((left || right) && b.X1 - a.X2 < usual * .9) { c[i] = new(a.Text + b.Text, a.X1, Math.Min(a.Y1, b.Y1), b.X2, Math.Max(a.Y2, b.Y2)); c.RemoveAt(i + 1); i--; }
+                if ((left || right) && b.X1 - a.X2 < usual * .9) { c[i] = new(a.Text + b.Text, a.X1, Math.Min(a.Y1, b.Y1), b.X2, Math.Max(a.Y2, b.Y2)) { Sure = Math.Min(a.Sure, b.Sure) }; c.RemoveAt(i + 1); i--; }
             }
         return [.. cells.Where(c => c.Count > 0)];
     }

@@ -24,7 +24,7 @@ public static partial class Receipts
         string? without = null;
         // only a model chosen before: the rules are enough for ordinary papers, so nobody is asked to download one here
         if (Assistant.Chosen.Length > 0)
-            try { chat = await Assistant.Open(job, Sent.Document); }
+            try { chat = await Assistant.Open(job, Sent.Data); }
             catch (OperationCanceledException) when (!job.Token.IsCancellationRequested) { } // "No" to sending it: the rules alone
             catch (Exception ex) when (ex is InvalidOperationException or IOException or InvalidDataException or ArgumentException) { Log.Error("data: model", ex); without = L.Saved(ex.Message); }
         int n = job.Inputs.Count;
@@ -37,15 +37,17 @@ public static partial class Receipts
             try
             {
                 var text = await PaperText.Open(src, f => job.Report(k, n, f * .6), job.Token);
-                var p = await Task.Run(() => Look(src, text), job.Token);
-                if (chat != null && text.Lines.Count > 0 && !Whole(p)) // nothing missing and it all adds up: nothing to ask
+                foreach (var p in await Task.Run(() => Papers(src, text), job.Token))
                 {
-                    job.Report(i, n, .65);
-                    try { await Improve(p, chat, job.Token); }
-                    catch (Exception ex) when (ex is IOException or InvalidDataException) { Log.Error("data: model", ex); without = L.Saved(ex.Message); chat = null; }
+                    if (chat != null && p.Source.Lines.Count > 0 && !Whole(p)) // nothing missing and it all adds up: nothing to ask
+                    {
+                        job.Report(i, n, .65);
+                        try { await Improve(p, chat, job.Token); }
+                        catch (Exception ex) when (ex is IOException or InvalidDataException) { Log.Error("data: model", ex); without = L.Saved(ex.Message); chat = null; }
+                    }
+                    Flag(p);
+                    papers.Add(p);
                 }
-                Flag(p);
-                papers.Add(p);
             }
             catch (Exception ex) when (n > 1 && ex is not OperationCanceledException) { Log.Error($"data: {Path.GetFileName(src)}", ex); failed.Add(Path.GetFileName(src)); }
         }
@@ -71,8 +73,8 @@ public static partial class Receipts
         var put = p.Source.Repaired.SelectMany(s => Numbers(s, comma)).Select(n => n.Value).ToHashSet();
         bool Is(Num? n) => n is { } x && put.Contains(x.Value);
         var note = L.T("Zeros were read as letters and put right");
-        foreach (var (key, n) in new[] { ("total", p.Total), ("net", p.Net), ("vat", p.Vat) }) if (Is(n)) p.Notes[key] = p.Notes.TryGetValue(key, out var had) ? had + "; " + note : note;
-        foreach (var i in p.Items) if (Is(i.Qty) || Is(i.Price) || Is(i.Sum)) i.Note = i.Note.Length > 0 ? i.Note + "; " + note : note;
+        foreach (var (key, n) in new[] { ("total", p.Total), ("net", p.Net), ("vat", p.Vat) }) if (Is(n)) p.Doubt(key, note);
+        foreach (var i in p.Items) foreach (var (cell, n) in new[] { (Cell.Qty, i.Qty), (Cell.Price, i.Price), (Cell.Sum, i.Sum) }) if (Is(n)) i.Doubt(cell, note);
     }
 
     static bool Whole(Paper p) => Sound(p) && p is { Seller.Length: > 0, Tax.Length: > 0, Number.Length: > 0, Currency.Length: > 0, Date: not null, Vat: not null };
@@ -101,26 +103,30 @@ public static partial class Receipts
     internal static void Take(Paper p, JsonObject o, string by)
     {
         var all = p.Source.Text;
-        bool comma = Comma(all), used = false;
+        bool comma = Comma(all);
         var numbers = p.Source.Lines.SelectMany(l => l.Cells.Select(PaperText.Line.Say).Append(l.Text)).SelectMany(s => Numbers(s, comma)).ToList();
         var flat = Regex.Replace(Fold(all), @"\s+", " ");
         string S(string name, int most = 120) => o.Get(name).Str().Trim() is var s && s.Length <= most && !s.Any(char.IsControl) ? s : "";
-        bool There(string s) => s.Length > 0 && Regex.Replace(Fold(s), @"\s+", " ") is var f && flat.Contains(f, StringComparison.Ordinal);
+        bool There(string s) => s.Length > 0 && Regex.Replace(Fold(s), @"\s+", " ") is var g && flat.Contains(g, StringComparison.Ordinal);
         // a whole number of the text with the same digits, never a part of a longer one
         Num? N(string s) => Numbers(s, comma) is { Count: 1 } mine && numbers.Where(n => Digits(n.Raw) == Digits(mine[0].Raw) && Near(n.Value, mine[0].Value, 1e-9)).Cast<Num?>().FirstOrDefault() is { } n ? n : null;
-        static bool Priced(Item i) => i is { Qty: not null, Price: not null, Sum: not null, Note.Length: 0 };
+        static bool Priced(Item i) => i is { Qty: not null, Price: not null, Sum: not null } && (i.Marks & Cell.Numbers) == 0;
+        // in the text it is, but that it is this and not something else is the model's word: its cell says so
+        var said = L.T("Filled in by {0}", by);
+        var mine = new HashSet<string>();
+        bool lines = false;
         bool Code(string s) => Digits(s).Length > 0 && Regex.IsMatch(all, $@"(?<![\p{{L}}\d]|\d[.,/-]){Regex.Escape(s)}(?![\p{{L}}\d]|[.,/-]\d)", RegexOptions.IgnoreCase);
 
-        if ((p.Seller.Length == 0 || !LegalRx.IsMatch(Fold(p.Seller)) && !p.Source.Lines.Any(l => SellerRx.IsMatch(Fold(l.Text)))) && S("seller") is var seller && There(seller) && seller.Count(char.IsLetter) >= 3 && seller != p.Seller) { p.Seller = seller; used = true; }
-        if (p.Tax.Length == 0 && S("tax_number", 24) is var tax && Digits(tax).Length is >= 7 and <= 15 && Code(tax)) { p.Tax = tax; used = true; }
-        if (p.Number.Length == 0 && S("document_number", 40) is var no && Code(no)) { p.Number = no; used = true; }
+        if ((p.Seller.Length == 0 || !LegalRx.IsMatch(Fold(p.Seller)) && !p.Source.Lines.Any(l => SellerRx.IsMatch(Fold(l.Text)))) && S("seller") is var seller && There(seller) && seller.Count(char.IsLetter) >= 3 && seller != p.Seller) { p.Seller = seller; mine.Add("seller"); }
+        if (p.Tax.Length == 0 && S("tax_number", 24) is var tax && Digits(tax).Length is >= 7 and <= 15 && Code(tax)) { p.Tax = tax; mine.Add("tax"); }
+        if (p.Number.Length == 0 && S("document_number", 40) is var no && Code(no)) { p.Number = no; mine.Add("number"); }
         if (p.Date == null && S("date", 40) is var date && There(date))
         {
             var probe = new Paper { File = "", Source = p.Source };
             Dates(probe, date);
-            if (probe.Date != null) { p.Date = probe.Date; p.DateRaw = probe.DateRaw; used = true; if (probe.Notes.TryGetValue("date", out var note)) p.Notes["date"] = note; }
+            if (probe.Date != null) { p.Date = probe.Date; p.DateRaw = probe.DateRaw; mine.Add("date"); if (probe.Notes.TryGetValue("date", out var note)) p.Notes["date"] = note; }
         }
-        if (p.Currency.Length == 0 && S("currency", 12) is var cur && There(cur) && Money.FirstOrDefault(m => m.Is.IsMatch(cur)).Code is { } code) { p.Currency = code; used = true; }
+        if (p.Currency.Length == 0 && S("currency", 12) is var cur && There(cur) && Money.FirstOrDefault(m => m.Is.IsMatch(cur)).Code is { } code) { p.Currency = code; mine.Add("currency"); }
 
         if (!Sound(p))
         {
@@ -131,18 +137,28 @@ public static partial class Receipts
                 var name = F("name");
                 var it = new Item("", There(name) ? name : "", N(F("quantity")), "", N(F("price")), N(F("amount")));
                 // the rules' own quantity and price for the same amount are kept where the model has none
-                if (it is { Sum: { } sum } && (it.Qty == null || it.Price == null) && p.Items.FirstOrDefault(i => i is { Qty: not null, Price: not null, Note.Length: 0 } && i.Sum?.Value == sum.Value) is { } had) it = had with { Name = it.Name.Length > 0 ? it.Name : had.Name };
+                if (it is { Sum: { } sum } && (it.Qty == null || it.Price == null) && p.Items.FirstOrDefault(i => Priced(i) && i.Sum?.Value == sum.Value) is { } had) it = had with { Name = it.Name.Length > 0 ? it.Name : had.Name };
                 if (it.Name.Length > 0 && (it.Sum != null || it is { Qty: not null, Price: not null })) items.Add(it);
             }
-            var other = new Paper { File = p.File, Source = p.Source, Total = N(S("total", 40)) ?? p.Total, Net = p.Net, Vat = p.Vat ?? N(S("vat", 40)), Rate = p.Rate, Items = items.Count > 0 ? items : p.Items };
+            var other = new Paper { File = p.File, Source = p.Source, Total = N(S("total", 40)) ?? p.Total, Net = p.Net, Vat = p.Vat ?? N(S("vat", 40)), Rate = p.Rate, Less = p.Less, More = p.More, Items = items.Count > 0 ? items : p.Items };
             Check(other);
             // only when it makes the sums agree, or there was nothing to begin with
-            if (Sound(other) && other.Items.Count(Priced) >= p.Items.Count(Priced) || p.Items.Count == 0 && items.Count > 0) { p.Items = other.Items; p.Total = other.Total; p.Vat = other.Vat; used = true; }
-            else if (p.Total == null && other.Total != null) { p.Total = other.Total; used = true; }
+            if (Sound(other) && other.Items.Count(Priced) >= p.Items.Count(Priced) || p.Items.Count == 0 && items.Count > 0) 
+            {
+                if (p.Total?.Value != other.Total?.Value) mine.Add("total");
+                if (p.Vat?.Value != other.Vat?.Value) mine.Add("vat");
+                lines = !ReferenceEquals(p.Items, other.Items);
+                (p.Items, p.Total, p.Vat) = (other.Items, other.Total, other.Vat);
+            }
+            else if (p.Total == null && other.Total != null) { p.Total = other.Total; mine.Add("total"); }
         }
-        if (p.Vat == null && N(S("vat", 40)) is { } vat && !(p.Total is { } t && vat.Value >= t.Value) && !Regex.IsMatch(Fold(all), @"без\s*ндс")) { p.Vat = vat; used = true; }
+        if (p.Vat == null && N(S("vat", 40)) is { } vat && !(p.Total is { } t && vat.Value >= t.Value) && !Regex.IsMatch(Fold(all), @"без\s*ндс")) { p.Vat = vat; mine.Add("vat"); }
+        foreach (var k in new[] { "total", "vat", "net" }) p.Notes.Remove(k);
         Check(p);
-        if (used) p.By = by;
+        Doubts(p);
+        foreach (var k in mine) p.Doubt(k, said);
+        if (lines) foreach (var i in p.Items) i.Doubt(Cell.Name | Cell.Numbers, said);
+        if (mine.Count > 0 || lines) p.By = by;
     }
 
     // ---------- the workbook ----------
@@ -242,6 +258,8 @@ public static partial class Receipts
         }
     }
 
+    static string Title(Paper p) => Path.GetFileName(p.File) + (p.Part.Length > 0 ? $" ({p.Part})" : "");
+
     static void Write(List<Paper> papers, string dst)
     {
         var book = new Book();
@@ -254,13 +272,13 @@ public static partial class Receipts
             foreach (var p in papers)
             {
                 var notes = p.Notes.Values.Concat(p.Items.Where(i => i.Note.Length > 0).Select(i => $"{i.Name}: {i.Note}")).ToList();
-                book.Line(s, false, C(Path.GetFileName(p.File)), C(p.Seller), C(p.Tax, p.Notes.ContainsKey("tax")), C(p.Number), C(p.Date, p.Notes.ContainsKey("date")), C(p.Currency, p.Notes.ContainsKey("currency")), C(p.Total, p.Notes.ContainsKey("total") || p.Notes.ContainsKey("items")), C(p.Vat, p.Notes.ContainsKey("vat")),
-                    C(new Num(p.Items.Count, p.Items.Count.ToString())), C(string.Join("; ", notes), notes.Count > 0));
+                book.Line(s, false, C(Title(p)), C(p.Seller, p.Notes.ContainsKey("seller")), C(p.Tax, p.Notes.ContainsKey("tax")), C(p.Number, p.Notes.ContainsKey("number")), C(p.Date, p.Notes.ContainsKey("date")), C(p.Currency, p.Notes.ContainsKey("currency")), C(p.Total, p.Notes.ContainsKey("total") || p.Notes.ContainsKey("items")), C(p.Vat, p.Notes.ContainsKey("vat")),
+                    C(new Num(p.Items.Count, p.Items.Count.ToString()), p.Notes.ContainsKey("items")), C(string.Join("; ", notes), notes.Count > 0));
             }
         }
         foreach (var p in papers)
         {
-            var s = book.Add(papers.Count > 1 ? Path.GetFileNameWithoutExtension(p.File) : L.T("Data"));
+            var s = book.Add(papers.Count > 1 ? Path.GetFileNameWithoutExtension(p.File) + (p.Part.Length > 0 ? " " + p.Part : "") : L.T("Data"));
             void Field(string name, object? v, string key) { p.Notes.TryGetValue(key, out var note); book.Line(s, false, C(name), C(v, note != null), C(note)); }
             book.Line(s, true, C(L.T("Field")), C(L.T("Value")), C(L.T("To check")));
             Field(L.T("Seller"), p.Seller, "seller");
@@ -271,6 +289,9 @@ public static partial class Receipts
             if (p.Net != null) Field(L.T("Before tax"), p.Net, "net");
             Field(p.Rate is { } r ? L.T("VAT") + $" {r.ToString("0.#", CultureInfo.InvariantCulture)}%" : L.T("VAT"), p.Vat, "vat");
             Field(L.T("Total"), p.Total, "total");
+            if (p.Less != 0) book.Line(s, false, C(L.T("Discount")), C(new Num(p.Less, Two(p.Less)), true), C(L.T("Look it over"), true));
+            if (p.More != 0) book.Line(s, false, C(L.T("Delivery or service")), C(new Num(p.More, Two(p.More)), true), C(L.T("Look it over"), true));
+            if (p.Notes.TryGetValue("papers", out var more)) book.Line(s, false, C(L.T("File")), C(Path.GetFileName(p.File), true), C(more, true));
             if (p.Notes.TryGetValue("items", out var sums)) book.Line(s, false, C(L.T("Lines")), C("", true), C(sums, true));
             if (p.Notes.TryGetValue("model", out var bad)) book.Line(s, false, C(L.T("Model")), C(""), C(bad));
             if (p.Source.Mended.Count > 0) book.Line(s, false, C(L.T("Zeros read as letters")), C(string.Join("; ", p.Source.Mended.Take(20))), C(L.T("Put right, look them over")));
@@ -281,8 +302,8 @@ public static partial class Receipts
             for (int i = 0; i < p.Items.Count; i++)
             {
                 var x = p.Items[i];
-                bool odd = x.Note.Length > 0;
-                book.Line(s, false, C(new Num(i + 1, (i + 1).ToString())), C(x.Name), C(x.Code), C(x.Qty, odd), C(x.Unit), C(x.Price, odd), C(x.Sum, odd), C(x.Note, odd));
+                bool Odd(Cell c) => (x.Marks & c) != 0;
+                book.Line(s, false, C(new Num(i + 1, (i + 1).ToString())), C(x.Name, Odd(Cell.Name)), C(x.Code, Odd(Cell.Code)), C(x.Qty, Odd(Cell.Qty)), C(x.Unit), C(x.Price, Odd(Cell.Price)), C(x.Sum, Odd(Cell.Sum)), C(x.Note, x.Marks != 0));
             }
         }
         var t = book.Add(L.T("Text"));
@@ -290,7 +311,7 @@ public static partial class Receipts
         t.Freeze = 1;
         foreach (var p in papers)
         {
-            if (papers.Count > 1) book.Line(t, true, C(Path.GetFileName(p.File)));
+            if (papers.Count > 1) book.Line(t, true, C(Title(p)));
             foreach (var line in p.Source.AsRead) book.Line(t, false, C(line.Text));
         }
         book.Save(dst);

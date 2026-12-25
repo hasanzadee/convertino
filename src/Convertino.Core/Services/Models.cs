@@ -177,5 +177,17 @@ public static class Models
         finally { try { File.Delete(part); } catch { } }
     }
 
+    /// <summary>The files are here and are the ones that were pinned.</summary>
+    public static bool Whole(Model m, CancellationToken ct = default) => m.Parts.All(p =>
+    {
+        var path = m.PathOf(p.File);
+        if (!File.Exists(path) || new FileInfo(path).Length != p.Bytes) return false;
+        using var f = File.OpenRead(path);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buf = new byte[1 << 20];
+        for (int n; (n = f.Read(buf)) > 0;) { ct.ThrowIfCancellationRequested(); hash.AppendData(buf, 0, n); }
+        return Convert.ToHexString(hash.GetHashAndReset()).Equals(p.Sha256, StringComparison.OrdinalIgnoreCase);
+    });
+
     public static void Remove(Model m) { if (m.Id == Llama.Runtime || m.Id.StartsWith("assistant-", StringComparison.Ordinal)) Llama.Forget(); foreach (var p in m.Parts) if (File.Exists(m.PathOf(p.File))) File.Delete(m.PathOf(p.File)); }
 }

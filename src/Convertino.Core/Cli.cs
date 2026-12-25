@@ -560,7 +560,13 @@ public static class Cli
         if (!m.Supported) { o.WriteLine($"{m.For} isn't available on this Mac (ONNX Runtime has no Intel-Mac build) - it needs Apple silicon."); return 2; }
         if (verb == "status") { o.WriteLine(m.Installed ? $"installed: {m.Path}" : $"not installed - run: convertino model install {m.Id}"); return 0; }
         if (verb == "remove") { Services.Models.Remove(m); o.WriteLine("removed"); return 0; }
-        if (m.Installed) { o.WriteLine($"already installed: {m.Path}"); return 0; }
+        if (m.Installed)
+        {
+            // "install" is what one tries when a model stopped working, so look whether it is still whole
+            if (await Task.Run(() => Services.Models.Whole(m))) { if (m.Id == Llama.Runtime) Llama.Forget(); o.WriteLine($"already installed, checked: {m.Path}"); return 0; }
+            o.WriteLine("the file is damaged: downloading it again");
+            Services.Models.Remove(m);
+        }
         o.WriteLine($"Downloading {m.Name}, {Paths.HumanSize(m.Size)}...");
         int last = -1;
         using var stop = new CancellationTokenSource();

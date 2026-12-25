@@ -47,7 +47,7 @@ public sealed class AssistForm
                 : L.T("The text of the document goes to this server. On your own computer it stays there; anywhere else you are asked first.");
             long size = Assistant.Needs(Model);
             return L.T("Runs on this computer; nothing is sent anywhere.") + (size > 0 ? " " + L.T("Downloaded once: {0}.", Paths.HumanSize(size)) : "") + " "
-                + (Model == Assistant.Better ? L.T("Takes about 5 GB of memory while it works.") : L.T("Takes about 3 GB of memory while it works; makes more mistakes."));
+                + (Model == Assistant.Better ? L.T("Takes about 5 GB of memory while it works.") : L.T("Takes about 3 GB of memory while it works; makes more mistakes.")) + (Llama.Room(Models.Get(Model)) is { } lack ? " " + L.Saved(lack) : "");
         }
     }
 

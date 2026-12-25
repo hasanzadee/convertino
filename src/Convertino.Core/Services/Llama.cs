@@ -89,8 +89,8 @@ public sealed partial class Llama
             // someone else's question to the other model is let finish
             while (_now is { _busy: > 0 } other && !other._process.HasExited) await Task.Delay(200, ct);
             Stop();
-            if (GC.GetGCMemoryInfo().TotalAvailableMemoryBytes is var all and > 0 && all < model.Bytes * 5 / 4 + (1L << 30))
-                throw new InvalidOperationException(L.En("This computer has too little memory for this model ({0} needed)", Paths.HumanSize(model.Bytes * 5 / 4 + (1L << 30))));
+            if (Room(model) is { } lack) throw new InvalidOperationException(lack);
+            if (new FileInfo(model.Path).Length != model.Bytes) throw Damaged(model);
             var exe = await Task.Run(() => Unpacked(ct), ct);
             Sweep();
             for (int attempt = 0; ; attempt++)
@@ -99,12 +99,39 @@ public sealed partial class Llama
                 try { return _now = await Launch(exe, model, graphics, ct); }
                 catch (PortTaken) when (attempt < 2) { }
                 catch (IOException) when (graphics) { _noGraphics = true; Log.Info("llama: once more without the graphics card"); }
+                // it doesn't start at all: is the file still what was downloaded?
+                catch (IOException) when (!Models.Whole(model, ct)) { throw Damaged(model); }
             }
         }
         finally { Gate.Release(); }
     }
 
     sealed class PortTaken : Exception;
+
+    /// <summary>A file that isn't what was downloaded is put away, so the next use asks for it again instead of failing the same way.</summary>
+    static IOException Damaged(Models.Model m)
+    {
+        Models.Remove(m);
+        return new(L.En("The file of the AI model was damaged and has been removed. The next use downloads it again ({0}).", Paths.HumanSize(m.Size)));
+    }
+
+    /// <summary>What a model takes to work: itself, what it keeps of the text, and some for everybody else.</summary>
+    static long Takes(Models.Model m) => m.Bytes * 5 / 4 + (512L << 20);
+
+    /// <summary>Null when there is memory for it now, else a sentence about how much is missing. What is free counts, not what is built in.</summary>
+    internal static string? Room(Models.Model m)
+    {
+        if (_now is { } up && up._model == m.Id && !up._process.HasExited) return null;
+        // the figures are those of the last collection, so there has to be one
+        GC.Collect(0);
+        var info = GC.GetGCMemoryInfo();
+        long all = info.TotalAvailableMemoryBytes, free = all - info.MemoryLoadBytes;
+        if (int.TryParse(Environment.GetEnvironmentVariable("CONVERTINO_FREE_MB"), out int mb)) free = (long)mb << 20; // for trying this out
+        // the other model makes room when it goes
+        if (_now is { } other && !other._process.HasExited) try { free += other._process.WorkingSet64; } catch (InvalidOperationException) { }
+        if (all <= 0 || free >= Takes(m)) return null;
+        return L.En("{0} needs {1} of free memory and {2} is free now.", Regex.Replace(m.Name, @"\s*\(.*\)$", ""), Paths.HumanSize(Takes(m)), Paths.HumanSize(Math.Max(0, free)));
+    }
 
     static async Task<Llama> Launch(string exe, Models.Model model, bool graphics, CancellationToken ct)
     {

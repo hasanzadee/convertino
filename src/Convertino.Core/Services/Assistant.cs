@@ -15,12 +15,12 @@ public sealed class AssistantPrefs
     public string Model { get; set; } = "";
     /// <summary>Let the local model use the graphics card.</summary>
     public bool Graphics { get; set; } = true;
-    /// <summary>Who may get what, "do host" or "doc host": a yes to sending a request is no yes to sending documents.</summary>
+    /// <summary>Who may get what, "do host", "doc host" (questions about a document) or "data host" (receipts): a yes to one is no yes to another.</summary>
     public List<string> Agreed { get; set; } = [];
 }
 
 /// <summary>What goes out to an online server; each is agreed to on its own.</summary>
-public enum Sent { Request, Document }
+public enum Sent { Request, Document, Data }
 
 /// <summary>
 /// The language model behind "Do it", "Data to Excel" and "Ask": one on this computer (llama.cpp and a small model, fetched
@@ -37,14 +37,15 @@ public static class Assistant
     /// <summary>The whole download for a local model that isn't here yet, in bytes.</summary>
     public static long Needs(string model) => new[] { Llama.Runtime, model }.Select(Models.Get).Where(m => !m.Installed).Sum(m => m.Size);
 
-    /// <summary>Show what can't work without a model: one is here or set up, or the user keeps AI petals on.</summary>
-    public static bool Offered => Settings.Current.AiPetals || Chosen != "";
+    /// <summary>With AI petals turned off nothing here uses a model, one set up before included; what the rules can do stays.</summary>
+    public static bool Offered => Settings.Current.AiPetals;
 
     /// <summary>The engine in use without asking anyone anything: "local" only when its model is here, "" when there is none.</summary>
     public static string Chosen
     {
         get
         {
+            if (!Offered) return "";
             if (Environment.GetEnvironmentVariable(Secrets.Place("llm")) is { Length: > 0 }) return "llm"; // set for this run, so it goes first
             return Prefs.Engine == "llm" ? "llm" : Prefs.Engine == "local" && Installed(Local) ? "local" : "";
         }
@@ -60,10 +61,11 @@ public static class Assistant
     /// <param name="agreed">The person already said yes to the download, in a window that showed its size.</param>
     public static async Task<Chat> Open(Job job, Sent what, string? engine = null, string? model = null, string? url = null, bool agreed = false)
     {
+        if (!Offered) throw new InvalidOperationException(L.En("AI petals are turned off in the panel, so no model is used"));
         engine ??= Chosen is { Length: > 0 } c ? c : Prefs.Engine;
         if (engine == "local")
         {
-            var id = model is Small or Better ? model : Local;
+            var id = await Roomy(job, model is Small or Better ? model : Local);
             await Fetch(job, id, agreed);
             return new Chat(await Llama.Start(Models.Get(id), job.Token));
         }
@@ -77,6 +79,19 @@ public static class Assistant
         return chat;
     }
 
+    /// <summary>The model, if there is room for it right now; else the smaller one, if the person agrees.</summary>
+    static async Task<string> Roomy(Job job, string id)
+    {
+        if (Llama.Room(Models.Get(id)) is not { } lack) return id;
+        if (id == Better && Llama.Room(Models.Get(Small)) == null)
+        {
+            if (job.Ask == null) throw new InvalidOperationException(L.En("{0} The smaller one fits: --model small", lack));
+            if (await job.Ask(L.T("Use the smaller model?"), L.Saved(lack) + " " + L.T("The smaller one fits, but makes more mistakes.") + (Needs(Small) is > 0 and var size ? " " + L.T("Downloaded once: {0}.", Paths.HumanSize(size)) : ""), L.T("Use the smaller one"), L.T("No"), null)) return Small;
+            throw new OperationCanceledException();
+        }
+        throw new InvalidOperationException(L.En("{0} Close some programs and try again.", lack));
+    }
+
     static async Task Fetch(Job job, string model, bool agreed)
     {
         var missing = new[] { Llama.Runtime, model }.Where(id => !Models.Get(id).Installed).ToArray();
@@ -86,7 +101,7 @@ public static class Assistant
         else await Models.Require(job, "Assistant", missing);
     }
 
-    static string Yes(Sent what, string company) => (what == Sent.Request ? "do " : "doc ") + company;
+    static string Yes(Sent what, string company) => (what switch { Sent.Request => "do ", Sent.Data => "data ", _ => "doc " }) + company;
     public static bool Agreed(Sent what, string company) => Prefs.Agreed.Contains(Yes(what, company));
     public static void Agree(Sent what, string company)
     {
@@ -96,17 +111,25 @@ public static class Assistant
     }
 
     /// <summary>What exactly would go to this company, for the question before the first time.</summary>
-    public static string SaysWhat(Sent what, string company) => what == Sent.Request
-        ? L.T("Your words and the types and number of the files go to {0}, and its terms apply to them. The names and contents of the files stay here.", company)
-        : L.T("The text of the document goes to {0}, and its terms apply to it. The file itself, its name and its pictures stay here.", company);
+    public static string SaysWhat(Sent what, string company) => what switch
+    {
+        Sent.Request => L.T("Your words and the types and number of the files go to {0}, and its terms apply to them. The names and contents of the files stay here.", company) + " " + L.T("This yes also holds for later requests in Do it."),
+        Sent.Data => L.T("The recognised text of the receipt or invoice goes to {0}, and its terms apply to it. The file itself, its name and its pictures stay here.", company) + " " + L.T("This yes also holds for the other files here and for later ones in Receipt to Excel."),
+        _ => L.T("The text of the document goes to {0}, and its terms apply to it. The file itself, its name and its pictures stay here.", company) + " " + L.T("This yes also holds for documents you ask about later."),
+    };
+
+    public static string Asks(Sent what, string company) => what switch { Sent.Request => L.T("Send your request to {0}?", company), Sent.Data => L.T("Send the text of receipts to {0}?", company), _ => L.T("Send the document's text to {0}?", company) };
 
     static async Task Consent(Job job, Chat chat, Sent what)
     {
         if (!chat.Online || Agreed(what, chat.Company)) return;
-        if (job.Ask == null) throw new InvalidOperationException(what == Sent.Request
-            ? L.En("Your request would be sent to {0}: add --agree if that's all right", chat.Company)
-            : L.En("The text of the document would be sent to {0}: add --agree if that's all right", chat.Company));
-        if (!await job.Ask(what == Sent.Request ? L.T("Send your request to {0}?", chat.Company) : L.T("Send the document's text to {0}?", chat.Company), SaysWhat(what, chat.Company), L.T("Send"), L.T("No"), null))
+        if (job.Ask == null) throw new InvalidOperationException(what switch
+        {
+            Sent.Request => L.En("Your request would be sent to {0}: add --agree if that's all right", chat.Company),
+            Sent.Data => L.En("The text of the receipt would be sent to {0}: agree to it in the app first", chat.Company),
+            _ => L.En("The text of the document would be sent to {0}: add --agree if that's all right", chat.Company),
+        });
+        if (!await job.Ask(Asks(what, chat.Company), SaysWhat(what, chat.Company), L.T("Send"), L.T("No"), null))
             throw new OperationCanceledException();
         Agree(what, chat.Company);
     }
