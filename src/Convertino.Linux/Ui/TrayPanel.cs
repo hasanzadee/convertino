@@ -317,6 +317,7 @@ public sealed partial class TrayPanel : Window
                 ToggleRow(L.T("Notifications"), s.Notifications, v => s.Notifications = v),
                 ToggleRow(L.T("Live preview"), s.LivePreview, v => s.LivePreview = v),
                 aiRow,
+                ToggleRow(L.T("Video on the graphics chip"), s.HardwareVideo, v => s.HardwareVideo = v),
                 ToggleRow(L.T("Tell me about new versions"), s.CheckForUpdates == true, Updates.Answer),
                 ToggleRow(OperatingSystem.IsMacOS() ? L.T("Open at login") : L.T("Start at login"), s.LaunchAtStartup,
                     v => { s.LaunchAtStartup = v; Platform.Current.SetAutostart(v); }),

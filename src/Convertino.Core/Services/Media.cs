@@ -132,8 +132,6 @@ public static class Media
 
     static string Q(string p) => $"\"{p}\"";
 
-    const string H264 = "-c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart";
-
     public static async Task Convert(Job job, string ext)
     {
         int n = job.Inputs.Count;
@@ -146,8 +144,6 @@ public static class Media
             var srcKind = Kinds.Of(src);
             string a = ext switch
             {
-                "mp4" => $"-i {Q(src)} {H264} -c:a aac -b:a 160k {Q(dst)}",
-                "mov" => $"-i {Q(src)} {H264} -c:a aac -b:a 160k {Q(dst)}",
                 "mkv" => $"-i {Q(src)} -map 0 -c copy {Q(dst)}",
                 "webm" => $"-i {Q(src)} -c:v libvpx-vp9 -crf 32 -b:v 0 -row-mt 1 -deadline good -cpu-used 4 -c:a libopus -b:a 128k {Q(dst)}",
                 "gif" => $"-i {Q(src)} -vf \"fps=15,scale='min(720,iw)':-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle\" -loop 0 {Q(dst)}",
@@ -173,7 +169,8 @@ public static class Media
                     catch { }
                     TryDelete(dst);
                 }
-                await Run(a, dur, p => job.Report(idx, n, p), job.Token);
+                if (ext is "mp4" or "mov") await HardwareVideo.Make(dst, dur, h => Run($"{h.Before} -i {Q(src)} {h.Vf()} {h.Args} -movflags +faststart -c:a aac -b:a 160k {Q(dst)}", dur, p => job.Report(idx, n, p), job.Token), job.Token);
+                else await Run(a, dur, p => job.Report(idx, n, p), job.Token);
                 job.Outputs.Add(dst);
             }
             catch { TryDelete(dst); throw; }
@@ -197,7 +194,8 @@ public static class Media
 
     public static Task Compress(Job job) => Each(job, "(compressed)", src => $"-i {Q(src)} -vf \"scale='if(gt(iw,ih),min(1920,iw),-2)':'if(gt(iw,ih),-2,min(1920,ih))'\" -c:v libx264 -preset medium -crf 28 -pix_fmt yuv420p -c:a aac -b:a 96k -movflags +faststart", "mp4", sizeSummary: true);
 
-    public static Task To720(Job job) => Each(job, "(720p)", src => $"-i {Q(src)} -vf \"scale=-2:'min(720,ih)'\" {H264} -c:a aac -b:a 128k", "mp4");
+    public static Task To720(Job job) => Each(job, "(720p)", null, "mp4",
+        chip: (h, src) => $"{h.Before} -i {Q(src)} {h.Vf("scale=-2:'min(720,ih)'")} {h.Args} -movflags +faststart -c:a aac -b:a 128k");
 
     public static Task Mute(Job job) => Each(job, "(muted)", src => $"-i {Q(src)} -map 0:v -c copy -an", null);
 
@@ -219,7 +217,7 @@ public static class Media
     public static Task TrimSilence(Job job) => Each(job, "(trimmed)", src =>
         $"-i {Q(src)} -af \"silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.2,areverse,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.2,areverse\"", null, audio: true);
 
-    static async Task Each(Job job, string suffix, Func<string, string> args, string? ext, bool sizeSummary = false, bool audio = false)
+    static async Task Each(Job job, string suffix, Func<string, string>? args, string? ext, bool sizeSummary = false, bool audio = false, Func<H264, string, string>? chip = null)
     {
         int n = job.Inputs.Count;
         long before = 0, after = 0;
@@ -232,7 +230,9 @@ public static class Media
             string codec = audio ? AudioCodecFor(outExt) : "";
             try
             {
-                await Run($"{args(src)} {codec} {Q(dst)}", Duration(src), p => job.Report(idx, n, p), job.Token);
+                double dur = Duration(src);
+                if (chip != null) await HardwareVideo.Make(dst, dur, h => Run($"{chip(h, src)} {Q(dst)}", dur, p => job.Report(idx, n, p), job.Token), job.Token);
+                else await Run($"{args!(src)} {codec} {Q(dst)}", dur, p => job.Report(idx, n, p), job.Token);
             }
             catch { TryDelete(dst); throw; }
             job.Outputs.Add(dst);

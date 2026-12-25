@@ -239,6 +239,7 @@ public sealed partial class Flyout : Window
                 ToggleRow(L.T("Notifications"), s.Notifications, v => { s.Notifications = v; s.Save(); }),
                 ToggleRow(L.T("Live preview"), s.LivePreview, v => { s.LivePreview = v; s.Save(); }),
                 aiRow,
+                ToggleRow(L.T("Video on the graphics chip"), s.HardwareVideo, v => { s.HardwareVideo = v; s.Save(); }, L.T("Much faster, and the files come out somewhat bigger. Compress and Fit into a size always use the processor.")),
                 ToggleRow(L.T("Right-click menu in Explorer"), s.ExplorerMenu, v => { s.ExplorerMenu = v; s.Save(); Task.Run(ExplorerMenu.Sync); }, L.T("Your most used conversions for each type of file. On Windows 11 it's under “Show more options”.")),
                 ToggleRow(L.T("Tell me about new versions"), s.CheckForUpdates == true, Updates.Answer),
                 ToggleRow(L.T("Start with Windows"), s.LaunchAtStartup, v => { s.LaunchAtStartup = v; s.Save(); AutoStart.Apply(v); }),

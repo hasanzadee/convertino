@@ -181,6 +181,8 @@ public sealed class Settings
     public bool LivePreview { get; set; } = true;
     /// <summary>Show petals whose AI model isn't downloaded yet (they ask before fetching it). Off: only the ones already here.</summary>
     public bool AiPetals { get; set; } = true;
+    /// <summary>Let the graphics chip encode video where the size isn't the point (<see cref="Services.HardwareVideo"/>).</summary>
+    public bool HardwareVideo { get; set; } = true;
     /// <summary>Daily check for a newer release: null until the user answers the one-time card, and nothing goes out before.</summary>
     public bool? CheckForUpdates { get; set; }
     public DateTime LastUpdateCheck { get; set; }

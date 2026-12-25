@@ -8,8 +8,6 @@ namespace Convertino.Services;
 /// <summary>What changes a video's picture as a whole: vertical 9:16 for Reels and TikTok, and subtitles burned in.</summary>
 public static class Reframe
 {
-    static readonly string[] Encode = ["-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p"];
-
     /// <summary>Old camcorder and DVD video has pixels that aren't square: made square before anything is measured against the frame.</summary>
     internal const string Square = "scale='trunc(iw*if(sar,sar,1)/2)*2':ih,setsar=1";
 
@@ -24,10 +22,10 @@ public static class Reframe
     public static async Task Vertical(Job job, bool blur)
     {
         // the backdrop is blurred small and blown up: the same look for a fraction of the work
-        string Filter(VideoTrack t) => blur
+        string Filter(VideoTrack t, H264 h) => blur
             ? $"[0:v:0]{Clean(t)},split[a][b];[a]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,gblur=sigma=10,eq=brightness=-0.06,scale=1080:1920:flags=bicubic[bg];"
-              + "[b]scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1[v]"
-            : $"[0:v:0]{Clean(t)},scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[v]";
+              + $"[b]scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1{h.Tail}[v]"
+            : $"[0:v:0]{Clean(t)},scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1{h.Tail}[v]";
         int n = job.Inputs.Count;
         for (int i = 0; i < n; i++)
         {
@@ -37,14 +35,16 @@ public static class Reframe
             var dst = Paths.Beside(src, "mp4", "(9x16)");
             try
             {
-                await Media.Run(["-i", src, "-filter_complex", Filter(info.Video!), "-map", "[v]", "-map", "0:a:0?", .. Encode, "-r", Math.Min(60, info.Video!.Fps).ToString("0.###", CultureInfo.InvariantCulture),
-                    "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", dst], info.Duration, p => job.Report(k, n, p), job.Token);
+                await HardwareVideo.Make(dst, info.Duration, h => Media.Run([.. Words(h.Before), "-i", src, "-filter_complex", Filter(info.Video!, h), "-map", "[v]", "-map", "0:a:0?", .. Words(h.Args), "-r", Math.Min(60, info.Video!.Fps).ToString("0.###", CultureInfo.InvariantCulture),
+                    "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", dst], info.Duration, p => job.Report(k, n, p), job.Token), job.Token);
             }
             catch { Media.TryDelete(dst); throw; }
             job.Outputs.Add(dst);
         }
         job.Summary = $"1080×1920 · {Paths.HumanSize(job.Outputs.Sum(Paths.SizeOf))}";
     }
+
+    static string[] Words(string args) => args.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
     static async Task<MediaInfo> Read(string src, CancellationToken ct)
     {
@@ -122,8 +122,8 @@ public static class Reframe
         try
         {
             await File.WriteAllTextAsync(Path.Combine(dir, "subs.ass"), text, new UTF8Encoding(false), job.Token);
-            await Media.Run(["-i", Path.GetFullPath(video), "-map", "0:v:0", "-map", "0:a:0?", "-vf", Tone(info.Video!) + "ass=subs.ass", .. Encode, "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", dst],
-                info.Duration, job.Report, job.Token, dir);
+            await HardwareVideo.Make(dst, info.Duration, h => Media.Run([.. Words(h.Before), "-i", Path.GetFullPath(video), "-map", "0:v:0", "-map", "0:a:0?", "-vf", Tone(info.Video!) + "ass=subs.ass" + h.Tail, .. Words(h.Args), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", dst],
+                info.Duration, job.Report, job.Token, dir), job.Token);
         }
         catch { Media.TryDelete(dst); throw; }
         finally { try { Directory.Delete(dir, true); } catch { } }
