@@ -29,7 +29,8 @@ public static class DoIt
         public bool Runs => Problem == null && Steps.Count > 0;
     }
 
-    public const int MaxRequest = 500;
+    /// <summary>Longer than this is turned down, never cut: what gets lost could be the "no, wait, don't" at the end.</summary>
+    public const int MaxRequest = 2000;
 
     public static bool Fits(IReadOnlyList<string> files) => files.All(f => Kinds.Of(f) is not (Kind.Folder or Kind.Checksum or Kind.Part)) && files.Select(Kinds.Of).Distinct().Count() == 1;
 
@@ -53,8 +54,8 @@ public static class DoIt
     {
         request = Trim(request);
         if (request.Length == 0 || files.Count == 0) return new() { Steps = [], Problem = L.T("Say what to do with the files") };
-        var kind = Kinds.Of(files[0]);
-        var heard = DoWords.Hear(request, kind, [.. files.Select(f => Kinds.Ext(f) switch { "jpeg" or "jfif" => "jpg", "tif" => "tiff", "htm" => "html", "doc" => "docx", "xls" => "xlsx", var e => e }).Distinct()]);
+        if (request.Length > MaxRequest) return TooLong();
+        var heard = Hear(request, files);
         var hand = heard.ByHand.Select(id => ByHand(id, files)).ToList();
         if (heard.Unknown.Count > 0 || heard.Wants.Count == 0 && hand.Count == 0)
         {
@@ -64,7 +65,13 @@ public static class DoIt
         return Arrange(heard.Wants, files, hand, null);
     }
 
-    static string Trim(string s) { s = string.Concat(s.Where(c => !char.IsControl(c) || c is '\n' or '\t')).Trim(); return s.Length > MaxRequest ? s[..MaxRequest] : s; }
+    static DoWords.Heard Hear(string request, IReadOnlyList<string> files) =>
+        DoWords.Hear(request, Kinds.Of(files[0]), Types(files));
+
+    static List<string> Types(IReadOnlyList<string> files) => [.. files.Select(f => Kinds.Ext(f) switch { "jpeg" or "jfif" => "jpg", "tif" => "tiff", "htm" => "html", "doc" => "docx", "xls" => "xlsx", var e => e }).Distinct()];
+
+    static string Trim(string s) => string.Concat(s.Select(c => char.IsControl(c) && c != '\n' ? ' ' : c)).Trim();
+    static Plan TooLong() => new() { Steps = [], Problem = L.T("That is too long: at most {0} characters", MaxRequest) };
 
     /// <summary>What an editor is for stays with the person: a chain can't wait for one in the middle.</summary>
     static string ByHand(string id, IReadOnlyList<string> files) =>
@@ -89,6 +96,8 @@ public static class DoIt
     /// </summary>
     static Plan Arrange(IReadOnlyList<DoWords.Want> wants, IReadOnlyList<string> files, IReadOnlyList<string> hand, string? by)
     {
+        // one file goes in and one comes out: with two new types only the last would be there in the end
+        if (DoWords.Outputs(wants).ToList() is { Count: > 1 } several) return new() { Steps = [], ByHand = hand, By = by, Problem = L.T("These steps make one result, and this asks for several: {0}. Ask for them one at a time.", string.Join(", ", several.Select(id => Recipes.Labels([id])[0]))) };
         List<string> chain = [];
         foreach (var w in wants)
         {
@@ -130,6 +139,7 @@ public static class DoIt
     public static async Task<Plan> AskModel(Chat chat, string request, IReadOnlyList<string> files, CancellationToken ct)
     {
         request = Trim(request);
+        if (request.Length > MaxRequest) return TooLong();
         var here = Offered(files);
         // what a PDF made on the way can go through
         var pdf = here.Any(a => a.Id == "to-pdf") ? Offered([Path.Combine(Paths.Temp, "probe", "sample.pdf")]).Where(a => here.All(h => h.Id != a.Id) && !a.Id.StartsWith("to-", StringComparison.Ordinal)).ToList() : [];
@@ -140,28 +150,34 @@ public static class DoIt
         if (translate) ids.Add("translate");
         var list = string.Join('\n', here.Where(a => ids.Contains(a.Id)).Select(Line)) + (pdf.Count > 0 ? "\n" + string.Join('\n', pdf.Where(a => ids.Contains(a.Id)).Select(a => Line(a) + " (only after to-pdf)")) : "")
             + (fit ? "\nfit: Make each file fit under a size; needs \"mb\"" : "") + (translate ? "\ntranslate: Translate into another language; needs \"to\", a language code" : "");
-        var step = Chat.Shape(("id", new() { ["type"] = "string", ["enum"] = Read.List(ids) }), ("mb", new() { ["type"] = "number" }), ("to", Chat.Text));
-        var shape = Chat.Shape(("steps", Chat.Many(step, 8)), ("all", Chat.YesNo));
+        var step = Chat.Shape(("id", new() { ["type"] = "string", ["enum"] = Read.List(ids) }), ("mb", new() { ["type"] = "number" }), ("to", Chat.Text), ("words", Chat.Text));
+        var shape = Chat.Shape(("steps", Chat.Many(step, 8)), ("left", Chat.Many(Chat.Text, 8)), ("all", Chat.YesNo));
         var kinds = string.Join(", ", files.GroupBy(f => Kinds.Of(f) == Kind.Folder ? "folder" : Safe(Kinds.Ext(f))).Take(8).Select(g => $"{g.Count()} × {g.Key}"));
         var o = await chat.Fill("You turn a request about files into steps. Use only steps from the list, only those the request asks for, in a sensible order. Never add a step that wasn't asked for."
-            + " Put false in \"all\" when some part of the request fits no step (sending, printing, deleting, writing something new, anything not in the list), and leave that part out."
+            + " In \"words\" copy the words of the request that ask for this step, exactly as they are written there, and no others."
+            + " In \"left\" copy the parts of the request that no step does (sending, printing, deleting, writing something new, what it says not to do, anything not in the list), and then put false in \"all\"."
             + " \"mb\" is 0 and \"to\" is empty where a step has no use for them.\n\nFiles: " + kinds + "\nSteps:\n" + list,
-            request, shape, """{"steps":[{"id":"…","mb":0,"to":""}],"all":true}""", 300, ct);
+            request, shape, """{"steps":[{"id":"…","mb":0,"to":"","words":"…"}],"left":[],"all":true}""", 400, ct);
         if (o == null) return new() { Steps = [], By = chat.Name, Problem = L.T("The model gave no usable answer. Try saying it in other words.") };
-        return Judge(o, ids, files, chat.Name);
+        return Judge(o, ids, request, files, chat.Name);
     }
 
     /// <summary>An extension comes from a file name, and names can say anything.</summary>
     static string Safe(string ext) => ext.Length is > 0 and <= 6 && ext.All(char.IsAsciiLetterOrDigit) ? ext : "file";
 
-    /// <summary>The model's answer, with nothing in it taken on trust.</summary>
-    internal static Plan Judge(JsonObject o, IReadOnlyCollection<string> ids, IReadOnlyList<string> files, string by)
+    /// <summary>
+    /// The model's answer, with nothing in it taken on trust: the steps must be on the list, must not go against what the request
+    /// says, and have to account for every part of it, or the plan doesn't run.
+    /// </summary>
+    internal static Plan Judge(JsonObject o, IReadOnlyCollection<string> ids, string request, IReadOnlyList<string> files, string by)
     {
         Plan No(string why) => new() { Steps = [], By = by, Problem = why };
         var steps = Read.Array(o.Get("steps"));
         if (steps.Count == 0) return No(L.T("No petal does that with these files"));
         if (steps.Count > Recipes.MaxSteps) return No(L.T("The model gave no usable answer. Try saying it in other words."));
         var wants = new List<DoWords.Want>();
+        var backed = new List<(string Id, string Words)>();
+        var heard = Hear(request, files);
         foreach (var s in steps)
         {
             var id = s.Get("id").Str();
@@ -169,6 +185,7 @@ public static class DoIt
             if (id == "fit")
             {
                 if (!double.TryParse(s.Get("mb").Str(), NumberStyles.Float, CultureInfo.InvariantCulture, out var mb) || !(mb is >= FitSize.MinMb and <= FitSize.MaxMb)) return No(L.T("The model gave no usable answer. Try saying it in other words."));
+                if (!DoWords.Says(request, mb) || heard.Unknown.Contains(mb.ToString("0.##", CultureInfo.InvariantCulture) + " MB")) return No(L.T("The model gave no usable answer. Try saying it in other words."));
                 id = "fit-" + mb.ToString("0.##", CultureInfo.InvariantCulture);
             }
             else if (id == "translate")
@@ -178,11 +195,19 @@ public static class DoIt
             }
             if (!Fine(id)) return No(L.T("The model gave no usable answer. Try saying it in other words."));
             if (wants.All(w => w.Ids[0] != id)) wants.Add(new(0, [id]));
+            backed.Add((id, s.Get("words").Str()));
         }
         // a size to fit into only holds when nothing changes the size after it
         wants = [.. wants.Where(w => !w.Ids[0].StartsWith("fit-", StringComparison.Ordinal)), .. wants.Where(w => w.Ids[0].StartsWith("fit-", StringComparison.Ordinal)).Take(1)];
-        List<string> hand = o.Get("all") is JsonValue v && v.TryGetValue(out bool all) && all ? [] : [L.T("Part of your request isn't in these steps: no petal does it")];
-        return Arrange(wants, files, hand, by);
+        // whatever the model says of itself, the words of the request are counted here
+        List<string> left = [.. DoWords.Left(request, backed, Types(files))];
+        foreach (var w in wants.Where(w => DoWords.Against(heard.Against, w.Ids[0]))) left.Add(Recipes.Labels([w.Ids[0]])[0]);
+        bool all = o.Get("all") is JsonValue v && v.TryGetValue(out bool yes) && yes;
+        var plan = Arrange(wants, files, [], by);
+        if (plan.Problem != null || left.Count == 0 && all) return plan;
+        if (left.Count == 0) left = [.. Read.Array(o.Get("left")).Select(x => x.Str()).Where(x => x.Length is > 0 and < 200)];
+        var words = left.Count > 0 ? string.Join(", ", left) : request;
+        return new() { Steps = plan.Steps, Words = plan.Words, By = by, Unknown = words, Problem = L.T("Part of your request isn't in these steps: {0}. Leave it out or say it in other words.", words.Length > 160 ? words[..160] + "…" : words) };
     }
 
     /// <summary>The same chain with a step moved or taken out by hand, looked at afresh.</summary>
