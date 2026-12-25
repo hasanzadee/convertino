@@ -548,6 +548,12 @@ public static class Catalog
         if (Translate.Fits(files, conv) && Editor("translate", "Translate", "translate", "Translate into another language") is { } translate)
             (tools.Count > 0 ? tools : conv).Insert(0, translate);
 
+        if (Speak.Fits(files) && Speak.Offered && Editor("speak", "Read aloud", "speak", "Read it aloud into a sound file") is { } speak)
+        {
+            var ring = tools.Count > 0 ? tools : conv;
+            ring.Insert(ring.Count > 0 && ring[0].Id == "translate" ? 1 : 0, speak);
+        }
+
         if (CompareA(files) is { } compare)
         {
             var ring = tools.Count > 0 ? tools : conv;

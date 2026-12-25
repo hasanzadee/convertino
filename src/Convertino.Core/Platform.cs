@@ -27,6 +27,9 @@ public interface IPlatform
     /// <summary>Interactive image window by id (crop, adjust, annotate, addbg, redact; erase, pickfaces, idphoto, scan; sign, watermark, lock, unlock, fillform) or null if this UI has none.</summary>
     Func<Job, Task>? Editor(string id);
 
+    /// <summary>The voices the system can read a text aloud with; null when it has none.</summary>
+    ISystemVoices? Voices => CommandVoices.Find();
+
     void Reveal(string path);
     void Open(string path);
     void SetAutostart(bool on);

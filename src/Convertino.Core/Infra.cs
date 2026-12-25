@@ -186,6 +186,8 @@ public sealed class Settings
     public Services.WatermarkLook Watermark { get; set; } = new();
     /// <summary>The Translate window: engine, languages, addresses. Keys are kept apart (<see cref="Services.Secrets"/>).</summary>
     public Services.TranslatePrefs Translate { get; set; } = new();
+    /// <summary>The Read aloud window: voices, speed, format.</summary>
+    public Services.SpeakPrefs Speak { get; set; } = new();
     /// <summary>The user's own order, hidden and favourite petals, by kind of file ("image", "pdf", "mixed"): <see cref="Layouts"/>.</summary>
     public Dictionary<string, PetalLayout> Petals { get; set; } = [];
     /// <summary>Windows: "Convertino" in Explorer's right-click menu.</summary>
