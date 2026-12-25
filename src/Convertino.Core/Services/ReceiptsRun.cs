@@ -38,7 +38,7 @@ public static partial class Receipts
             {
                 var text = await PaperText.Open(src, f => job.Report(k, n, f * .6), job.Token);
                 var p = await Task.Run(() => Look(src, text), job.Token);
-                if (chat != null && text.Lines.Count > 0)
+                if (chat != null && text.Lines.Count > 0 && !Whole(p)) // nothing missing and it all adds up: nothing to ask
                 {
                     job.Report(i, n, .65);
                     try { await Improve(p, chat, job.Token); }
@@ -61,6 +61,8 @@ public static partial class Receipts
             + (marks > 0 ? " · " + L.N(marks, "{0} place to check", "{0} places to check") : "") + (failed.Count > 0 ? " · " + L.T("left out: {0}", string.Join(", ", failed.Take(3)) + (failed.Count > 3 ? "…" : "")) : "")
             + (without != null ? " · " + L.T("without the model: {0}", without) : "");
     }
+
+    static bool Whole(Paper p) => Sound(p) && p is { Seller.Length: > 0, Tax.Length: > 0, Number.Length: > 0, Currency.Length: > 0, Date: not null, Vat: not null };
 
     // ---------- the model ----------
 
@@ -93,6 +95,7 @@ public static partial class Receipts
         bool There(string s) => s.Length > 0 && Regex.Replace(Fold(s), @"\s+", " ") is var f && flat.Contains(f, StringComparison.Ordinal);
         // a whole number of the text with the same digits, never a part of a longer one
         Num? N(string s) => Numbers(s, comma) is { Count: 1 } mine && numbers.Where(n => Digits(n.Raw) == Digits(mine[0].Raw) && Near(n.Value, mine[0].Value, 1e-9)).Cast<Num?>().FirstOrDefault() is { } n ? n : null;
+        static bool Priced(Item i) => i is { Qty: not null, Price: not null, Sum: not null, Note.Length: 0 };
         bool Code(string s) => Digits(s).Length > 0 && Regex.IsMatch(all, $@"(?<![\p{{L}}\d]|\d[.,/-]){Regex.Escape(s)}(?![\p{{L}}\d]|[.,/-]\d)", RegexOptions.IgnoreCase);
 
         if ((p.Seller.Length == 0 || !LegalRx.IsMatch(Fold(p.Seller)) && !p.Source.Lines.Any(l => SellerRx.IsMatch(Fold(l.Text)))) && S("seller") is var seller && There(seller) && seller.Count(char.IsLetter) >= 3 && seller != p.Seller) { p.Seller = seller; used = true; }
@@ -114,12 +117,14 @@ public static partial class Receipts
                 string F(string f) => x.Get(f).Str().Trim() is var s && s.Length <= 200 ? s : "";
                 var name = F("name");
                 var it = new Item("", There(name) ? name : "", N(F("quantity")), "", N(F("price")), N(F("amount")));
+                // the rules' own quantity and price for the same amount are kept where the model has none
+                if (it is { Sum: { } sum } && (it.Qty == null || it.Price == null) && p.Items.FirstOrDefault(i => i is { Qty: not null, Price: not null, Note.Length: 0 } && i.Sum?.Value == sum.Value) is { } had) it = had with { Name = it.Name.Length > 0 ? it.Name : had.Name };
                 if (it.Name.Length > 0 && (it.Sum != null || it is { Qty: not null, Price: not null })) items.Add(it);
             }
             var other = new Paper { File = p.File, Source = p.Source, Total = N(S("total", 40)) ?? p.Total, Net = p.Net, Vat = p.Vat ?? N(S("vat", 40)), Rate = p.Rate, Items = items.Count > 0 ? items : p.Items };
             Check(other);
             // only when it makes the sums agree, or there was nothing to begin with
-            if (Sound(other) || p.Items.Count == 0 && items.Count > 0) { p.Items = other.Items; p.Total = other.Total; p.Vat = other.Vat; used = true; }
+            if (Sound(other) && other.Items.Count(Priced) >= p.Items.Count(Priced) || p.Items.Count == 0 && items.Count > 0) { p.Items = other.Items; p.Total = other.Total; p.Vat = other.Vat; used = true; }
             else if (p.Total == null && other.Total != null) { p.Total = other.Total; used = true; }
         }
         if (p.Vat == null && N(S("vat", 40)) is { } vat && !(p.Total is { } t && vat.Value >= t.Value) && !Regex.IsMatch(Fold(all), @"без\s*ндс")) { p.Vat = vat; used = true; }

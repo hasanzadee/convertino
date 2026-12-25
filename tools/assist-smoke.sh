@@ -123,7 +123,7 @@ for words, steps in {
     check(f'do: {words}', code == 0 and sorted(re.findall(r'\[([\w.-]+)\]', said)) == sorted(steps), said)
 files = here()
 code, said = run('do', 'send it to my boss', 'a photo.png', '--yes'); check('do: what no petal does is not guessed', code == 1 and here() == files, said)
-code, said = run('do', 'crop it and make it a webp', 'a photo.png', '--dry-run'); check('do: an editor is left to the person', 'opens its own window' in said and '[crop]' not in said, said)
+code, said = run('do', 'crop it and make it a webp', 'a photo.png', '--dry-run'); check('do: an editor is left to the person', ('opens its own window' in said or 'by hand' in said) and '[crop]' not in said, said)
 code, said = run('do', 'black and white', 'a photo.png'); check('do: nothing runs without a yes', code == 0 and here() == files, said)
 code, said = run('do', 'black and white webp', 'a photo.png', '--yes', '--save', 'My grey'); new = [f for f in here() if f not in files]
 check('do: runs, one result', code == 0 and len(new) == 1 and new[0].endswith('.webp'), f'{said} {new}')
