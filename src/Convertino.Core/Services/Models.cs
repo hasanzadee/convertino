@@ -60,6 +60,8 @@ public static class Models
             "8F2383E4DD3CFBB4553EA8718107FC0423210DC964F9F4280604804ED2552FA4", 232_589, "YuNet, OpenCV Zoo (MIT)", L.En("Find faces")),
         new("plates", "lpd-yunet-2023mar.onnx", "https://huggingface.co/opencv/license_plate_detection_yunet/resolve/962e8d8849878106cb84039dab61cf97bb683b31/license_plate_detection_lpd_yunet_2023mar.onnx",
             "6D4978A7B6D25514D5E24811B82BFB511D166BDD8CA3B03AA63C1623D4D039C7", 4_146_213, "LPD-YuNet, OpenCV Zoo (Apache-2.0)", L.En("Find number plates")),
+        // the program and the language models of the assistant
+        .. Llama.Catalog(),
         // one per language, for Translate
         .. LocalTranslator.Packs,
     ];
@@ -175,5 +177,5 @@ public static class Models
         finally { try { File.Delete(part); } catch { } }
     }
 
-    public static void Remove(Model m) { foreach (var p in m.Parts) if (File.Exists(m.PathOf(p.File))) File.Delete(m.PathOf(p.File)); }
+    public static void Remove(Model m) { if (m.Id == Llama.Runtime || m.Id.StartsWith("assistant-", StringComparison.Ordinal)) Llama.Forget(); foreach (var p in m.Parts) if (File.Exists(m.PathOf(p.File))) File.Delete(m.PathOf(p.File)); }
 }

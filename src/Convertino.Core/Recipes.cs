@@ -370,7 +370,7 @@ public static class Recipes
             "compress" => Canon(type) switch { "jpg" => "jpg", "png" or "webp" or "avif" or "gif" or "heic" => Canon(type), _ => "jpg" },
             "upscale2" or "upscale4" or "blurfaces" or "scanauto" => Services.EditOps.OutputExt("x." + type) is var e && e == "gif" ? "png" : e,
             "square" => type == "png" ? "png" : "jpg",
-            _ => null,
+            _ => Services.Steps.Makes(id, type),
         };
     }
 
@@ -394,6 +394,7 @@ public static class Recipes
                             Known.TryAdd(a.Id, (a.EnglishLabel, a.Icon));
             if (Known.TryGetValue(id, out var k)) return k;
         }
+        if (Services.Steps.Label(id) is { } own) return (own, null);
         return id.StartsWith("to-") && id.Length > 3 ? (id[3..].ToUpperInvariant(), null) : null;
     }
 
@@ -419,7 +420,7 @@ public static class Recipes
                     : L.T("can't follow {0}: what it makes can't be told ahead, so it has to be the last step", before)));
                 return (steps, null);
             }
-            var a = (i == 0 && first != null ? first : StepsFor(current, file)).FirstOrDefault(x => x.Id == id);
+            var a = (i == 0 && first != null ? first : StepsFor(current, file)).FirstOrDefault(x => x.Id == id) ?? Services.Steps.For(id, current);
             if (a == null && IsFormat(id, type))
             {
                 steps.Add(new(id, LabelOf(id, file), null, null)); // already that format: passed over
@@ -440,6 +441,13 @@ public static class Recipes
             if (type is { Length: > 0 }) current = [Probe(type)];
         }
         return (steps, type);
+    }
+
+    /// <summary>What these steps would do to these very files, without a name or a file for the chain; the problem is null when it would run.</summary>
+    internal static (List<Step> Steps, string? Problem) Try(IReadOnlyList<string> ids, IReadOnlyList<string> files)
+    {
+        var walk = Walk(ids, files, Load()).Steps;
+        return (walk, FirstProblem(walk));
     }
 
     static string? FirstProblem(List<Step> walk) => FirstProblem(walk, out _);
@@ -661,7 +669,7 @@ public static class Recipes
                 job.Report(s, n);
                 Directory.SetLastWriteTimeUtc(root, DateTime.UtcNow); // still in use: Sweep leaves it alone
                 var id = r.Steps[s];
-                var action = StepsFor(current, file).FirstOrDefault(a => a.Id == id);
+                var action = StepsFor(current, file).FirstOrDefault(a => a.Id == id) ?? Services.Steps.For(id, current);
                 if (action == null && current.All(c => IsFormat(id, TypeOf(c)))) continue; // already that format
                 var label = action?.Label ?? LabelOf(id, file);
                 if (action == null || action.Interactive)
@@ -678,7 +686,7 @@ public static class Recipes
                     finished = true;
                 }
                 int at = s;
-                var step = new Job { Inputs = current, Action = action, Where = job.Where, Token = job.Token, OnProgress = p => job.Report(at, n, p) };
+                var step = new Job { Inputs = current, Action = action, Where = job.Where, Token = job.Token, Ask = job.Ask, OnProgress = p => job.Report(at, n, p) };
                 try { await action.Run(step); }
                 catch (OperationCanceledException) when (job.Token.IsCancellationRequested) { throw; }
                 catch (Exception ex)

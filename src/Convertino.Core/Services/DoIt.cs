@@ -1,0 +1,187 @@
+using System.Globalization;
+using System.IO;
+using System.Text.Json.Nodes;
+
+namespace Convertino.Services;
+
+/// <summary>
+/// "Do it": a request in one's own words becomes a chain of the petals that are there anyway. It is shown in words first and
+/// runs as a recipe does, on copies, with the results beside the originals. The built-in parser (<see cref="DoWords"/>) goes
+/// first; a model, if one is set up, gets only what that doesn't understand, and picks from a list. What it picks is checked
+/// like any stranger's input: only petals named here, only with values in range, only if the chain works on these files.
+/// </summary>
+public static class DoIt
+{
+    /// <summary>What was made of a request. <see cref="Runs"/>: there is something to run, and nothing in it was left to a guess.</summary>
+    public sealed class Plan
+    {
+        public required IReadOnlyList<string> Steps { get; init; }
+        /// <summary>The steps in words, in the UI language.</summary>
+        public IReadOnlyList<string> Words { get; init; } = [];
+        /// <summary>Parts that need the person: each a whole sentence.</summary>
+        public IReadOnlyList<string> ByHand { get; init; } = [];
+        /// <summary>Why it can't run, a whole sentence; null when it can.</summary>
+        public string? Problem { get; init; }
+        /// <summary>The words of the request that weren't understood (and no model was there to ask).</summary>
+        public string Unknown { get; init; } = "";
+        /// <summary>The model that chose the steps; null for the built-in parser.</summary>
+        public string? By { get; init; }
+        public bool Runs => Problem == null && Steps.Count > 0;
+    }
+
+    public const int MaxRequest = 500;
+
+    /// <summary>
+    /// The petals a request can lead to. Written out, so nothing new gets in by accident: none that opens a window or a web page,
+    /// none that sends anything, none that fills the clipboard, no commands or recipes of the user's own and none from plugins.
+    /// </summary>
+    static readonly HashSet<string> Allowed =
+    [
+        "compress", "meta", "clean", "cutout", "upscale2", "upscale4", "blurfaces", "scanauto", "half", "fithd", "gray", "searchable", "messenger", "square", "rounded", "palette", "favicon", "sheet", "slideshow", "cbz",
+        "merge", "mergepdf", "pdfimages", "pagenum", "cover", "split", "rotate", "vcompress", "denoise", "720p", "mute", "frame", "subtitles", "reels", "reelsblur", "cleanvoice", "vocals", "normalize", "trim",
+        "zip", "extract", "attachments", "pretty", "minify", "utf8", "lf", "crlf", "data-xlsx",
+    ];
+
+    static bool Fine(string id) => Allowed.Contains(id) || id.StartsWith("to-", StringComparison.Ordinal) && id.Length is > 3 and < 12 || Steps.For(id, ["x.pdf"]) != null || id.StartsWith("translate-", StringComparison.Ordinal) && Steps.Label(id) != null;
+
+    static List<PetalAction> Offered(IReadOnlyList<string> files) => [.. Catalog.Builtin(files).Where(a => !a.Interactive && !a.Quick && Fine(a.Id)).DistinctBy(a => a.Id)];
+
+    /// <summary>With the parser alone: at once, on this computer. A plan with <see cref="Plan.Unknown"/> words can go on to a model.</summary>
+    public static Plan Parse(string request, IReadOnlyList<string> files)
+    {
+        request = Trim(request);
+        if (request.Length == 0 || files.Count == 0) return new() { Steps = [], Problem = L.T("Say what to do with the files") };
+        var kind = Kinds.Of(files[0]);
+        var heard = DoWords.Hear(request, kind, [.. files.Select(f => Kinds.Ext(f) switch { "jpeg" or "jfif" => "jpg", "tif" => "tiff", "htm" => "html", "doc" => "docx", "xls" => "xlsx", var e => e }).Distinct()]);
+        var hand = heard.ByHand.Select(id => ByHand(id, files)).ToList();
+        if (heard.Unknown.Count > 0 || heard.Wants.Count == 0 && hand.Count == 0)
+        {
+            var words = heard.Unknown.Count > 0 ? string.Join(' ', heard.Unknown) : request;
+            return new() { Steps = [], Unknown = words, ByHand = hand, Problem = L.T("Didn't understand: {0}", words.Length > 120 ? words[..120] + "…" : words) };
+        }
+        return Arrange(heard.Wants, files, hand, null);
+    }
+
+    static string Trim(string s) { s = string.Concat(s.Where(c => !char.IsControl(c) || c is '\n' or '\t')).Trim(); return s.Length > MaxRequest ? s[..MaxRequest] : s; }
+
+    /// <summary>What an editor is for stays with the person: a chain can't wait for one in the middle.</summary>
+    static string ByHand(string id, IReadOnlyList<string> files) =>
+        Catalog.All(files).FirstOrDefault(a => a.Id == id && a.Interactive) is { } a ? L.T("{0}: this petal opens its own window, so it is left for you", a.Label) : L.T("Part of this has to be done by hand: no petal does it with these files");
+
+    /// <summary>
+    /// The steps in an order that works. Each has its usual place (what changes the picture, then the format, then the size); where
+    /// one doesn't fit there, say "compress" after "to PDF" without Ghostscript, it is tried in the other places.
+    /// </summary>
+    static Plan Arrange(IReadOnlyList<DoWords.Want> wants, IReadOnlyList<string> files, IReadOnlyList<string> hand, string? by)
+    {
+        List<string> chain = [];
+        foreach (var w in wants)
+        {
+            string? problem = null;
+            List<string>? next = null;
+            foreach (int at in Enumerable.Range(0, chain.Count + 1).Reverse())
+            {
+                foreach (var id in w.Ids)
+                {
+                    List<string> with = [.. chain[..at], id, .. chain[at..]];
+                    var (_, p) = Recipes.Try(with, files);
+                    if (p == null) { next = with; break; }
+                    if (at == chain.Count) problem ??= Doesnt(id, files);
+                }
+                if (next != null) break;
+            }
+            if (next == null) return new() { Steps = [], ByHand = hand, By = by, Problem = problem };
+            chain = next;
+        }
+        if (chain.Count > Recipes.MaxSteps) return new() { Steps = [], ByHand = hand, By = by, Problem = L.T("A recipe has at most {0} steps", Recipes.MaxSteps) };
+        var walk = Recipes.Try(chain, files).Steps;
+        // steps with nothing to do (a JPG to JPG) aren't worth a line
+        var real = walk.Where(s => s.Action != null).ToList();
+        if (real.Count == 0 && hand.Count == 0) return new() { Steps = [], By = by, Problem = L.T("The files are like that already") };
+        return new() { Steps = [.. real.Select(s => s.Id)], Words = [.. real.Select(s => s.Action!.Verb)], ByHand = hand, By = by };
+    }
+
+    static string Doesnt(string id, IReadOnlyList<string> files)
+    {
+        var name = Recipes.Labels([id])[0];
+        // the ones that need something installed or turned on say so by not being there
+        return id is "cutout" && !Models.Offered("cutout") ? L.T("{0} needs AI petals, which are turned off in the panel", name)
+            : L.T("{0}: no petal does that with these files", name);
+    }
+
+    // ---------- the model ----------
+
+    /// <summary>For what the parser didn't understand. The model sees the request and the kinds of files, not their names, and can only point at a list.</summary>
+    public static async Task<Plan> AskModel(Chat chat, string request, IReadOnlyList<string> files, CancellationToken ct)
+    {
+        request = Trim(request);
+        var here = Offered(files);
+        // what a PDF made on the way can go through
+        var pdf = here.Any(a => a.Id == "to-pdf") ? Offered([Path.Combine(Paths.Temp, "probe", "sample.pdf")]).Where(a => here.All(h => h.Id != a.Id) && !a.Id.StartsWith("to-", StringComparison.Ordinal)).ToList() : [];
+        bool fit = Steps.For("fit-5", files) != null || pdf.Count > 0, translate = Steps.For("translate-en", files) != null;
+        string Line(PetalAction a) => $"{a.Id}: {a.EnglishVerb}";
+        var ids = here.Concat(pdf).Select(a => a.Id).Where(id => !id.StartsWith("fit-", StringComparison.Ordinal)).ToList();
+        if (fit) ids.Add("fit");
+        if (translate) ids.Add("translate");
+        var list = string.Join('\n', here.Where(a => ids.Contains(a.Id)).Select(Line)) + (pdf.Count > 0 ? "\n" + string.Join('\n', pdf.Where(a => ids.Contains(a.Id)).Select(a => Line(a) + " (only after to-pdf)")) : "")
+            + (fit ? "\nfit: Make each file fit under a size; needs \"mb\"" : "") + (translate ? "\ntranslate: Translate into another language; needs \"to\", a language code" : "");
+        var step = Chat.Shape(("id", new() { ["type"] = "string", ["enum"] = Read.List(ids) }), ("mb", new() { ["type"] = "number" }), ("to", Chat.Text));
+        var shape = Chat.Shape(("steps", Chat.Many(step, 8)), ("all", Chat.YesNo));
+        var kinds = string.Join(", ", files.GroupBy(f => Kinds.Of(f) == Kind.Folder ? "folder" : Safe(Kinds.Ext(f))).Take(8).Select(g => $"{g.Count()} × {g.Key}"));
+        var o = await chat.Fill("You turn a request about files into steps. Use only steps from the list, only those the request asks for, in a sensible order. Never add a step that wasn't asked for."
+            + " Put false in \"all\" when some part of the request fits no step (sending, printing, deleting, writing something new, anything not in the list), and leave that part out."
+            + " \"mb\" is 0 and \"to\" is empty where a step has no use for them.\n\nFiles: " + kinds + "\nSteps:\n" + list,
+            request, shape, """{"steps":[{"id":"…","mb":0,"to":""}],"all":true}""", 300, ct);
+        if (o == null) return new() { Steps = [], By = chat.Name, Problem = L.T("The model gave no usable answer. Try saying it in other words.") };
+        return Judge(o, ids, files, chat.Name);
+    }
+
+    /// <summary>An extension comes from a file name, and names can say anything.</summary>
+    static string Safe(string ext) => ext.Length is > 0 and <= 6 && ext.All(char.IsAsciiLetterOrDigit) ? ext : "file";
+
+    /// <summary>The model's answer, with nothing in it taken on trust.</summary>
+    internal static Plan Judge(JsonObject o, IReadOnlyCollection<string> ids, IReadOnlyList<string> files, string by)
+    {
+        Plan No(string why) => new() { Steps = [], By = by, Problem = why };
+        var steps = Read.Array(o.Get("steps"));
+        if (steps.Count == 0) return No(L.T("No petal does that with these files"));
+        if (steps.Count > Recipes.MaxSteps) return No(L.T("The model gave no usable answer. Try saying it in other words."));
+        var wants = new List<DoWords.Want>();
+        foreach (var s in steps)
+        {
+            var id = s.Get("id").Str();
+            if (!ids.Contains(id)) { Log.Info("do: the model named a step that isn't there"); return No(L.T("The model gave no usable answer. Try saying it in other words.")); }
+            if (id == "fit")
+            {
+                if (!double.TryParse(s.Get("mb").Str(), NumberStyles.Float, CultureInfo.InvariantCulture, out var mb) || !(mb is >= FitSize.MinMb and <= FitSize.MaxMb)) return No(L.T("The model gave no usable answer. Try saying it in other words."));
+                id = "fit-" + mb.ToString("0.##", CultureInfo.InvariantCulture);
+            }
+            else if (id == "translate")
+            {
+                if (s.Get("to").Str() is not { Length: > 0 and < 30 } to || Languages.Find(to) is not { } code) return No(L.T("The model gave no usable answer. Try saying it in other words."));
+                id = "translate-" + code;
+            }
+            if (!Fine(id)) return No(L.T("The model gave no usable answer. Try saying it in other words."));
+            if (wants.All(w => w.Ids[0] != id)) wants.Add(new(0, [id]));
+        }
+        // a size to fit into only holds when nothing changes the size after it
+        wants = [.. wants.Where(w => !w.Ids[0].StartsWith("fit-", StringComparison.Ordinal)), .. wants.Where(w => w.Ids[0].StartsWith("fit-", StringComparison.Ordinal)).Take(1)];
+        List<string> hand = o.Get("all") is JsonValue v && v.TryGetValue(out bool all) && all ? [] : [L.T("Part of your request isn't in these steps: no petal does it")];
+        return Arrange(wants, files, hand, by);
+    }
+
+    // ---------- running ----------
+
+    static Recipe Chain(IReadOnlyList<string> steps, IReadOnlyList<string> files, string name) => new() { Name = name, Icon = "wand", Steps = [.. steps], For = [.. files.Select(f => Kinds.Of(f)).Distinct().Select(k => k.ToString().ToLowerInvariant())] };
+
+    /// <summary>The plan as one petal, run like any recipe.</summary>
+    public static PetalAction Petal(Plan plan, IReadOnlyList<string> files)
+    {
+        if (!plan.Runs) throw new InvalidOperationException(plan.Problem ?? L.T("No petal does that with these files"));
+        // checked once more: the plan may have been shown for a while
+        return Recipes.PetalFor(Chain(plan.Steps, files, L.T("Do it")), files, out var problem) ?? throw new InvalidOperationException(problem);
+    }
+
+    /// <summary>Keep the chain as a recipe for files of this kind.</summary>
+    public static Recipe Save(Plan plan, IReadOnlyList<string> files, string name) => Recipes.Save(Chain(plan.Steps, files, name));
+}
