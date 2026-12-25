@@ -132,8 +132,7 @@ public sealed partial class Llama
         p.BeginOutputReadLine();
         try
         {
-            // on the processor it gives way to what the person is doing; with the graphics card it hardly needs the processor, but at once
-            try { if (!graphics) p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            // at its usual priority: a lower one starves on a busy computer (no answer in four minutes), and half the cores stay free anyway
             var wire = await Wire.To($"http://127.0.0.1:{port}/v1", ct);
             var root = await Wire.To($"http://127.0.0.1:{port}", ct);
             var clock = Stopwatch.StartNew();
