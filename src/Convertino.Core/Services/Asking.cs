@@ -224,18 +224,22 @@ public static partial class Asking
         var q = Plain(quote).Trim('.', '…', ' ', '\'', ',');
         // "the" is in every file and proves nothing
         if (q.Length < 4 || q.Length < 12 && !q.Any(char.IsAsciiDigit) && !q.Contains(' ')) return -1;
+        static bool Joined(string t, int at, int way, char edge)
+        {
+            if (at < 0 || at >= t.Length || !char.IsLetterOrDigit(edge)) return false;
+            return char.IsLetterOrDigit(t[at]) || char.IsDigit(edge) && t[at] is ('.' or ',') && at + way >= 0 && at + way < t.Length && char.IsDigit(t[at + way]);
+        }
         bool In(string text)
         {
             for (int at = text.IndexOf(q, StringComparison.Ordinal); at >= 0; at = text.IndexOf(q, at + 1, StringComparison.Ordinal))
-                // "120" isn't in "1200", nor "12 may" in "112 may"
-                if ((at == 0 || !char.IsLetterOrDigit(text[at - 1]) || !char.IsLetterOrDigit(q[0])) && (at + q.Length == text.Length || !char.IsLetterOrDigit(text[at + q.Length]) || !char.IsLetterOrDigit(q[^1]))) return true;
+                // "120" isn't in "1200" or "120.50", nor "12 may" in "112 may"
+                if (!Joined(text, at - 1, -1, q[0]) && !Joined(text, at + q.Length, 1, q[^1])) return true;
             return false;
         }
         foreach (int i in first.Concat(Enumerable.Range(0, doc.Parts.Count)))
-        {
             if (In(doc.Parts[i].Flat)) return i;
-            if (i + 1 < doc.Parts.Count && In(doc.Parts[i].Flat + " " + doc.Parts[i + 1].Flat)) return i;
-        }
+        for (int i = 0; i + 1 < doc.Parts.Count; i++)
+            if (In(doc.Parts[i].Flat + " " + doc.Parts[i + 1].Flat)) return i;
         return -1;
     }
 
@@ -255,15 +259,15 @@ public static partial class Asking
             // asked in another language than the document's, or in other words: the model names what to look for
             report(.1);
             var sample = string.Join("\n", doc.Parts.Take(2).Select(p => p.Text));
-            var o = await chat.Fill("Give up to 12 search words for finding the answer to the question in a document: single words in the language the document is written in, with synonyms.",
-                $"Start of the document:\n{sample[..Math.Min(600, sample.Length)]}\n\nQuestion: {question}", Chat.Shape(("words", Chat.Many(Chat.Text, 12))), """{"words":["…"]}""", 200, ct);
-            var more = string.Join(' ', Read.Array(o.Get("words")).Select(w => w.Str()).Where(w => w.Length is > 0 and < 60).Take(12));
-            if (more.Length > 0) (ids, _) = Find(doc, question + " " + more, room);
+            var o = await chat.Fill("The question may be in another language than the document. Look at the start of the document, translate the question into the document's language, and give up to 12 single search words in that language, with synonyms, for finding the answer.",
+                $"Start of the document:\n{sample[..Math.Min(600, sample.Length)]}\n\nQuestion: {question}", Chat.Shape(("translated", Chat.Short(400)), ("words", Chat.Many(Chat.Short(40), 12))), """{"translated":"…","words":["…"]}""", 260, ct);
+            var more = string.Join(' ', Read.Array(o.Get("words")).Select(w => w.Str()).Where(w => w.Length is > 0 and < 60).Take(12).Append(o.Get("translated").Str() is { Length: < 800 } t ? t : ""));
+            if (more.Trim().Length > 0) (ids, _) = Find(doc, question + " " + more, room);
         }
         report(.25);
         var text = string.Join("\n\n", ids.Select((id, i) => $"[{i + 1}] ({doc.Parts[id].Where})\n{doc.Parts[id].Text}"));
-        var shape = Chat.Shape(("quotes", Chat.Many(Chat.Shape(("passage", new JsonObject { ["type"] = "integer" }), ("text", Chat.Text)), 4)), ("answer", Chat.Text), ("found", Chat.YesNo)); // in the order a small model needs: evidence, answer, verdict
-        var r = await chat.Fill("You answer a question about a document, using only the passages given. First copy into \"quotes\" the one to four short pieces of text (up to 25 words each) that the answer rests on, word for word as they stand, in their own language, with the number of the passage."
+        var shape = Chat.Shape(("quotes", Chat.Many(Chat.Shape(("passage", new JsonObject { ["type"] = "integer" }), ("text", Chat.Short(220))), 3)), ("answer", Chat.Text), ("found", Chat.YesNo)); // in the order a small model needs: evidence, answer, verdict
+        var r = await chat.Fill("You answer a question about a document, using only the passages given. First copy into \"quotes\" the one to three short pieces of text (up to 25 words each) that the answer rests on, word for word as they stand, in their own language, with the number of the passage."
             + " Then write \"answer\": short, plain sentences in the language of the question. Last, \"found\": true if the passages contain the answer. If they don't, leave the quotes empty, set \"found\" to false and don't guess." + Untrusted,
             text + "\n\nQuestion: " + question, shape, """{"quotes":[{"passage":1,"text":"…"}],"answer":"…","found":true}""", 700, ct);
         if (r == null) throw new InvalidDataException(L.En("The model's answer couldn't be used; ask again or in other words"));
@@ -278,6 +282,9 @@ public static partial class Asking
             int at = Locate(doc, said, no >= 0 ? [no] : []);
             if (at < 0) wrong++; else if (!quotes.Any(z => z.Item2 == said)) quotes.Add((doc.Parts[at].Where, said));
         }
+        // small models fill the list up with whatever is near: what has no word in common with the question or the answer goes, if something else has
+        var about = Words(question + " " + answer).Where(w => w.Length > 3 || char.IsDigit(w[0])).ToHashSet();
+        if (quotes.Where(q => Words(q.Item2).Any(about.Contains)).ToList() is { Count: > 0 } fitting) quotes = fitting;
         bool found = r.Get("found") is JsonValue v && v.TryGetValue(out bool yes) ? yes : quotes.Count > 0;
         if (!found || answer.Length == 0 || quotes.Count == 0)
             return new(ids.Count == doc.Parts.Count ? L.T("The document doesn't seem to say.") : L.T("Nothing about this was found in the document."), [],

@@ -93,7 +93,7 @@ public static partial class Receipts
         bool There(string s) => s.Length > 0 && Regex.Replace(Fold(s), @"\s+", " ") is var f && flat.Contains(f, StringComparison.Ordinal);
         // a whole number of the text with the same digits, never a part of a longer one
         Num? N(string s) => Numbers(s, comma) is { Count: 1 } mine && numbers.Where(n => Digits(n.Raw) == Digits(mine[0].Raw) && Near(n.Value, mine[0].Value, 1e-9)).Cast<Num?>().FirstOrDefault() is { } n ? n : null;
-        bool Code(string s) => Digits(s).Length > 0 && Regex.IsMatch(all, $@"(?<![\p{{L}}\d]){Regex.Escape(s)}(?![\p{{L}}\d])", RegexOptions.IgnoreCase);
+        bool Code(string s) => Digits(s).Length > 0 && Regex.IsMatch(all, $@"(?<![\p{{L}}\d]|\d[.,/-]){Regex.Escape(s)}(?![\p{{L}}\d]|[.,/-]\d)", RegexOptions.IgnoreCase);
 
         if ((p.Seller.Length == 0 || !LegalRx.IsMatch(Fold(p.Seller)) && !p.Source.Lines.Any(l => SellerRx.IsMatch(Fold(l.Text)))) && S("seller") is var seller && There(seller) && seller.Count(char.IsLetter) >= 3 && seller != p.Seller) { p.Seller = seller; used = true; }
         if (p.Tax.Length == 0 && S("tax_number", 24) is var tax && Digits(tax).Length is >= 7 and <= 15 && Code(tax)) { p.Tax = tax; used = true; }

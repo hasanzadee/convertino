@@ -97,15 +97,15 @@ public static class Assistant
 
     /// <summary>What exactly would go to this company, for the question before the first time.</summary>
     public static string SaysWhat(Sent what, string company) => what == Sent.Request
-        ? L.T("Your words and the types and number of the files go to {0} over the internet, and its terms apply to them. The names and contents of the files stay here.", company)
-        : L.T("The text of the document goes to {0} over the internet, and its terms apply to it. The file itself, its name and its pictures stay here.", company);
+        ? L.T("Your words and the types and number of the files go to {0}, and its terms apply to them. The names and contents of the files stay here.", company)
+        : L.T("The text of the document goes to {0}, and its terms apply to it. The file itself, its name and its pictures stay here.", company);
 
     static async Task Consent(Job job, Chat chat, Sent what)
     {
         if (!chat.Online || Agreed(what, chat.Company)) return;
         if (job.Ask == null) throw new InvalidOperationException(what == Sent.Request
-            ? L.En("Your request would be sent to {0} over the internet: add --agree if that's all right", chat.Company)
-            : L.En("The text of the document would be sent to {0} over the internet: add --agree if that's all right", chat.Company));
+            ? L.En("Your request would be sent to {0}: add --agree if that's all right", chat.Company)
+            : L.En("The text of the document would be sent to {0}: add --agree if that's all right", chat.Company));
         if (!await job.Ask(what == Sent.Request ? L.T("Send your request to {0}?", chat.Company) : L.T("Send the document's text to {0}?", chat.Company), SaysWhat(what, chat.Company), L.T("Send"), L.T("No"), null))
             throw new OperationCanceledException();
         Agree(what, chat.Company);
@@ -128,10 +128,11 @@ public sealed class Chat
     public string Company => _llama != null ? L.T("On this computer") : _wire.Host;
     /// <summary>For the "answered by" line.</summary>
     public string Name => _llama != null ? _llama.Name : $"{_model} · {_wire.Host}";
-    public bool Online => _llama == null && !_wire.Local;
+    /// <summary>Anywhere but this computer, a server on the local network too: it is asked about by name first.</summary>
+    public bool Online => _llama == null && !(Uri.TryCreate(_wire.Origin, UriKind.Absolute, out var u) && u.IsLoopback);
 
-    /// <summary>Characters of a document that go into one question. Unknown for a server of one's own, so it's the same careful size.</summary>
-    public int Room => 9000;
+    /// <summary>Characters of a document that go into one question: less on this computer, where reading takes the time.</summary>
+    public int Room => _llama != null ? 6500 : 12000;
 
     const int MostBytes = 2 << 20, MostText = 60_000;
 
@@ -244,6 +245,8 @@ public sealed class Chat
         return new() { ["type"] = "object", ["properties"] = p, ["required"] = Read.List(fields.Select(f => f.Name)), ["additionalProperties"] = false };
     }
     internal static JsonObject Text => new() { ["type"] = "string" };
+    /// <summary>A text of limited length, so an answer that repeats itself comes to an end.</summary>
+    internal static JsonObject Short(int most) => new() { ["type"] = "string", ["maxLength"] = most };
     internal static JsonObject YesNo => new() { ["type"] = "boolean" };
     internal static JsonObject Many(JsonObject of, int most) => new() { ["type"] = "array", ["maxItems"] = most, ["items"] = of };
 }
