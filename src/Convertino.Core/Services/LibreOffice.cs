@@ -104,7 +104,7 @@ public sealed class LibreOffice : IOffice
         try
         {
             var pages = await Pdfs.RenderPages(pdf, 150, ct);
-            var dir = Paths.UniqueDir(Path.GetDirectoryName(src)!, Path.GetFileNameWithoutExtension(src) + " (slides)");
+            var dir = Paths.UniqueDir(Paths.HomeOf(src), Path.GetFileNameWithoutExtension(src) + " (slides)");
             Directory.CreateDirectory(dir);
             for (int p = 0; p < pages.Count; p++)
                 await File.WriteAllBytesAsync(Path.Combine(dir, $"Slide {p + 1:D2}.png"), pages[p], ct);

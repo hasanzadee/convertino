@@ -637,7 +637,7 @@ public static class Docs
             string? dir = null;
             string Place(string name)
             {
-                dir ??= Paths.UniqueDir(Path.GetDirectoryName(src)!, Path.GetFileNameWithoutExtension(src) + " (attachments)");
+                dir ??= Paths.UniqueDir(Paths.HomeOf(src), Path.GetFileNameWithoutExtension(src) + " (attachments)");
                 Directory.CreateDirectory(dir);
                 name = Fetch.SafeName(name, "attachment");
                 n++;
