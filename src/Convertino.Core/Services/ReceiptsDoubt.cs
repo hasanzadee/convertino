@@ -136,6 +136,8 @@ public static partial class Receipts
 
     // ---------- does it add up? ----------
 
+    static readonly Regex NoName = new(@"\d\s*\p{L}{0,5}\.?\s*[xхXХ×*]\s*\d[\d  ]*[.,]\d|\d[.,]\d\d$|^\W*(шт|ед|pcs?|ədəd|eded|adet|ad|кг|kg|kq|l|л)\W*$|^[\d\s.,]*$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
     static bool Near(double a, double b, double slack = .011) => Math.Abs(a - b) <= slack;
     static string Two(double v) => v.ToString("0.00", CultureInfo.InvariantCulture);
 
@@ -154,7 +156,10 @@ public static partial class Receipts
             else if (i.Sum == null) i.Doubt(Cell.Sum, L.T("The amount wasn't found"));
             else if (i.Qty != null && i.Price == null) i.Doubt(Cell.Price, L.T("The price wasn't found"));
             else if (i.Price != null && i.Qty == null) i.Doubt(Cell.Qty, L.T("The quantity wasn't found"));
+            if (i is { Qty: null, Price: null, Sum: not null } && p.Items.Count(x => x.Price != null) * 2 > p.Items.Count) i.Doubt(Cell.Qty | Cell.Price, L.T("The quantity and the price weren't found"));
             if (i.Name.Length == 0 && i.Code.Length == 0) i.Doubt(Cell.Name, L.T("No name was found"));
+            // "3 pcs x 41.15", "pcs", "Tape 12 11.99": something of the line, but not what was bought
+            else if (NoName.IsMatch(i.Name)) i.Doubt(Cell.Name, L.T("This may not be the name"));
         }
         if (p.Empty) return;
         if (p.Total == null) p.Doubt("total", L.T("The total wasn't found"));
@@ -194,7 +199,7 @@ public static partial class Receipts
 
     // ---------- was it read right? ----------
 
-    static readonly Regex Broken = new(@"[|~{}\\<>^_¢©®¬¦§]|\p{IsCyrillic}[A-Za-zƏəıİ]|[A-Za-zƏəıİ]\p{IsCyrillic}|\p{L}[01](?=\p{Ll})|\p{Ll}\p{Lu}{1}\p{Ll}*(?!\p{L})(?<=\p{Ll}\p{Lu}\p{Ll}*)|[?!]\p{L}|[0oOоО]/[0oOоО]|(?<!\p{L})l[bcdfghjkmnpqrstvwxz]|\d\s*[1lIn]t?(?![\p{L}\d])(?<=\d\s*[lIn]t?|\d\s+1|\p{L}\s+11)|(?<!\p{L})\p{Lu}{2}\p{Ll}{2}|(?<=\p{Ll}\s+)I+$|\p{Ll}\d+(?!\p{L}|\d)|^\d{4,}\s|\s\d+t?$", RegexOptions.CultureInvariant);
+    static readonly Regex Broken = new(@"[|~{}\[\]\\<>^_¢©®¬¦§]|\p{IsCyrillic}[A-Za-zƏəıİ]|[A-Za-zƏəıİ]\p{IsCyrillic}|\p{L}[01](?=\p{Ll})|\p{Ll}\p{Lu}{1}\p{Ll}*(?!\p{L})(?<=\p{Ll}\p{Lu}\p{Ll}*)|[?!]\p{L}|[0oOоО]/[0oOоО]|(?<!\p{L})l[bcdfghjkmnpqrstvwxz]|\d\s*[1lIn]t?(?![\p{L}\d])(?<=\d\s*[lIn]t?|\d\s+1|\p{L}\s+11)|(?<!\p{L})\p{Lu}{2}\p{Ll}{2}|(?<=\p{Ll}\s+)I+$|\p{Ll}\d+(?!\p{L}|\d)|^\d{4,}\s|\s\d+t?$", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// A picture can be misread without anything looking wrong. What the sums bear out stands; the rest has to come out the same when
@@ -226,6 +231,9 @@ public static partial class Receipts
         if (p.Number.Length > 0 && !(Same(p.Number) && p.Source.Again.Any(a => a.Text.Contains(p.Number, StringComparison.Ordinal)))) p.Doubt("number", twice);
         if (p.Date != null && !Same(p.DateRaw)) p.Doubt("date", twice);
         // "Сахар-песок" read with Latin letters that look the same
+        bool latin = all.Count(c => c is >= 'Ѐ' and <= 'ӿ') < all.Count(char.IsLetter) / 10;
+        // a word more in the second reading, on the same line, next to what the first took for the whole name
+        bool Longer(string name) => p.Source.Again.Any(a => Regex.IsMatch(a.Text, $@"(?<!\p{{L}})(\p{{L}}{{2,}}[ \t]{{1,2}}{Regex.Escape(name)}(?!\p{{L}})|{Regex.Escape(name)}[ \t]{{1,2}}(?!(шт|уп|ед|компл|pcs?|box|unit|[əae]d[əaeo]d|adet|qutu|kutu|кг|kg|kq)(?!\p{{L}}))\p{{L}}{{2,}})", RegexOptions.IgnoreCase));
         bool cyrillic = all.Count(c => c is >= 'Ѐ' and <= 'ӿ') > all.Count(char.IsLetter) / 2;
         // "391.44" cut to "391": the paper writes its amounts with cents
         bool cents = p.Items.SelectMany(i => new[] { i.Price, i.Sum }).Count(n => n is { Decimals: 2 }) * 2 > p.Items.Count;
@@ -234,11 +242,16 @@ public static partial class Receipts
         foreach (var i in p.Items)
         {
             if (i.Name.Length > 0) { if (!Text(i.Name)) i.Doubt(Cell.Name, twice); else if (strange) i.Doubt(Cell.Name, letters); }
+            if (i.Name.Length > 0 && (Longer(i.Name) || Regex.IsMatch(i.Name, @"^\d{1,3}[.)]?\s+\p{Lu}"))) i.Doubt(Cell.Name, twice);
+            // "Ад kağıt"
+            if (i.Name.Any(c => c is >= 'Ѐ' and <= 'ӿ') && Regex.IsMatch(i.Name, @"(?<!\p{L})(?=\p{L}*\p{Ll})[a-zA-ZğışçöüəİĞŞÇÖÜƏ]{3,}")) i.Doubt(Cell.Name, L.T("Read with the letters of another alphabet"));
+            // "АА" on a battery may be either
+            if (latin && i.Name.Any(c => c is >= 'Ѐ' and <= 'ӿ') || cyrillic && Regex.IsMatch(i.Name, @"(?<!\p{L})[АВСЕНКМОРТХУ]{2,3}(?!\p{L})")) i.Doubt(Cell.Name, L.T("Read with the letters of another alphabet"));
             if (cyrillic && i.Name.Any(char.IsLetter) && !i.Name.Any(c => c is >= 'Ѐ' and <= 'ӿ')) i.Doubt(Cell.Name, L.T("Read with the letters of another alphabet"));
             if (i.Code.Length > 0 && !Same(i.Code)) i.Doubt(Cell.Code, twice);
             if (cents) foreach (var (cell, n) in new[] { (Cell.Price, i.Price), (Cell.Sum, i.Sum) }) if (n is { Decimals: 0 }) i.Doubt(cell, L.T("Read without cents, unlike the rest"));
             // a lone amount may have landed in the wrong column
-            if (i is { Qty: { } lone, Price: null } && lone.Decimals == 2) i.Doubt(Cell.Qty, L.T("Nothing on the paper confirms it"));
+            if (i is { Qty: not null, Price: null }) i.Doubt(Cell.Qty, L.T("Nothing on the paper confirms it"));
             if (i is { Qty: not null, Price: not null, Sum: not null } && (i.Marks & Cell.Numbers) == 0) continue;
             foreach (var (cell, n) in new[] { (Cell.Qty, i.Qty), (Cell.Price, i.Price), (Cell.Sum, i.Sum) }) if (n is { } x && !(cell == Cell.Sum && borne) && !Digits(x)) i.Doubt(cell, twice);
         }

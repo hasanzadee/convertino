@@ -104,7 +104,7 @@ public static partial class Receipts
     const string Hash = @"(?:(?:n[2q9ogesa]|[мm][ое2])(?=[\s.:;])|no|nr|num|number|nomre\w*|номер|№|nº|n|#|м)";
     static readonly Regex TaxRx = Rx(@"\b(v[o0]en|инн|инк|vat\s*(reg\w*)?\s*(no|number|id|#)|tax\s*(id|no|number|reg\w*)|tin|ein|vkn|tckn|gst(in)?(\s*(no|reg\w*|#))?|abn|унп|иин|бин|edrpou|едрпоу|vergi\s*(no|numarasi|kimlik\s*no))\s*[:.;#•·*'\s]*(?<v>\d(?:[\d \-]{5,17})\d)(?!\d|[.,/]\d)"),
         BuyerRx = Rx(@"^\W*(alici|sifarisci|musteri|покупатель|заказчик|плательщик|грузополучатель|получатель|(bill|invoice|deliver|ship|sold|issued)(ed|d)?\s*to|consignee|customer|buyer|client|to\s*:|sayin|a[li1]{2}c[il1])\b|\b(alici|a[li1]{2}c[il1]|покупатель|грузополучатель|(bill|invoice|ship|sold)(ed|d)?\s*to|customer|buyer)\s*:"),
-        SellerRx = Rx(@"^\W*(sat[il1]c[il1]{1,2}|icraci|tedarukcu|поставщик|продавец|исполнитель|грузоотправитель|отправитель|seller|vendor|supplier|from|sold\s*by|issued\s*by)\s*[:.\-]\s*(?<v>.+)$"),
+        SellerRx = Rx(@"^\W*(sat[il1]c[il1]{1,2}|icraci|te[dc][ah]?r[iu]kcu|techizatci|gonderen|shipper|consignor|sender|supplied\s*by|поставщик|продавец|исполнитель|грузоотправитель|отправитель|seller|vendor|supplier|from|sold\s*by|issued\s*by)\s*[:.\-]\s*(?<v>.+)$"),
         TotalRx = Rx(@"^\W*(?<a>total\s*due|amount\s*due|grand\s*total|balance\s*due|total\s*to\s*pay|(please\s*)?pay\b|total\s*payable|(всего\s*)?к\s*оплате|итого\s*к\s*оплате|всего\s*с\s*ндс|итого\s*с\s*ндс|yekun\s*mebl\w*|odenilecek|umumi\s*mebl\w*|genel\s*toplam|odenecek)|^\W*(?<b>total|итого?|итог0|всего|yekun|c[aeo0]m[il1]|top\s?lam|сумма\s*по\s*чеку|сумма\s*итого)\b"),
         NetRx = Rx(@"^\W*(sub\s*-?\s*total|before\s*tax|net(\s*(total|amount))?|total\s*(excl|before|net|ex)\w*|без\s*ндс\s*\D*\d|итого\s*без\s*ндс|сумма\s*без\s*ндс|ara\s*toplam|matrah|e?dv-?siz|edvsiz)\b"),
         VatRx = Rx(@"^\W*((в\s*т\W*ч\W*|в\s*том\s*числе|incl\w*|including)\s*)?(сумма\s*)?(vat|ндс|hдc|[e3оo0з]dv|kdv|topkdv|top\.?\s*kdv|gst|sales\s*tax|tax|mwst|tva)\b"),
@@ -311,10 +311,10 @@ public static partial class Receipts
         {
             if (BuyerRx.IsMatch(fold[i])) { buyer = true; continue; }
             if (buyer || !Fits(i) || !LegalRx.IsMatch(fold[i]) || Regex.IsMatch(fold[i], @"\b(bank\w*|банк\w*)\b")) continue;
-            if (named == null) named = Tidy(lines[i].Text); else several = true;
+            if (named == null) named = Tidy(Regex.Replace(lines[i].Text, @"^\s*\p{L}[\p{L} ]{2,20}:\s*", "")); else several = true;
         }
         if (named != null) { p.Seller = named; if (several || lines.Any(l => l.Cells.Count > 1 && Tidy(l.Text) == named)) p.Doubt("seller", L.T("It isn't labelled: taken from the top of the paper")); return; }
-        for (int i = 0; i < Math.Min(top, 5); i++) if (Fits(i) && lines[i].Text.Count(char.IsAsciiDigit) < 4) { p.Seller = Tidy(lines[i].Text); p.Doubt("seller", L.T("It isn't labelled: taken from the top of the paper")); return; }
+        for (int i = 0; i < Math.Min(top, 5); i++) if (Fits(i) && lines[i].Text.Count(char.IsAsciiDigit) < 4) { p.Seller = Tidy(Regex.Replace(lines[i].Text, @"^\s*\p{L}[\p{L} ]{2,20}:\s*", "")); p.Doubt("seller", L.T("It isn't labelled: taken from the top of the paper")); return; }
     }
 
     // ---------- the lines of the paper ----------
@@ -396,7 +396,7 @@ public static partial class Receipts
         return new(code, name.Trim(), qty, at.GetValueOrDefault(Col.Unit, ""), price, sum);
     }
 
-    [GeneratedRegex(@"(?<q>\d+(?:[.,]\d{1,3})?)\s*(?:шт|кг|л|kq|ed|ad|adet|kg|pcs|ea)?\.?\s*[xх×XХ@]\s*(?<p>\d[\d  ]*(?:[.,]\d{1,2})?)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<q>\d+(?:[.,]\d{1,3})?)\s*(?:\p{L}{1,4}\.?)?\s*[xх×XХ@]\s*(?<p>\d[\d  ]*(?:[.,]\d{1,2})?)", RegexOptions.CultureInvariant)]
     private static partial Regex Times();
 
     /// <summary>"1  144,52": thousands that stand apart may also be a quantity and an amount.</summary>
@@ -417,6 +417,8 @@ public static partial class Receipts
             var line = lines[i];
             var text = line.Text;
             var times = Times().Matches(text).LastOrDefault() ?? Match.Empty; // "Milk 3,2% x 1 l  2 x 1.50"
+            // "Nails 3x70" and the count on the next line: the size is a part of the name
+            if (times.Success && i + 1 < end && times.Index > 0 && !times.Groups["p"].Value.AsSpan().ContainsAny('.', ',') && Numbers(text[(times.Index + times.Length)..], comma).Count == 0 && Times().IsMatch(lines[i + 1].Text)) { pending = text; continue; }
             if (times.Success)
             {
                 var name = text[..times.Index].Trim(' ', '-', '.', '|');

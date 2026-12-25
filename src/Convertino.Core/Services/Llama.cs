@@ -90,7 +90,8 @@ public sealed partial class Llama
             while (_now is { _busy: > 0 } other && !other._process.HasExited) await Task.Delay(200, ct);
             Stop();
             if (Room(model) is { } lack) throw new InvalidOperationException(lack);
-            if (new FileInfo(model.Path).Length != model.Bytes) throw Damaged(model);
+            // a second or two, and the file is in memory for the model afterwards: one changed byte in the middle gives nonsense, not an error
+            if (!await Task.Run(() => Models.Whole(model, ct), ct)) throw Damaged(model);
             var exe = await Task.Run(() => Unpacked(ct), ct);
             Sweep();
             for (int attempt = 0; ; attempt++)
@@ -99,8 +100,6 @@ public sealed partial class Llama
                 try { return _now = await Launch(exe, model, graphics, ct); }
                 catch (PortTaken) when (attempt < 2) { }
                 catch (IOException) when (graphics) { _noGraphics = true; Log.Info("llama: once more without the graphics card"); }
-                // it doesn't start at all: is the file still what was downloaded?
-                catch (IOException) when (!Models.Whole(model, ct)) { throw Damaged(model); }
             }
         }
         finally { Gate.Release(); }
