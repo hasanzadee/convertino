@@ -271,8 +271,13 @@ public sealed partial class Llama
     {
         if (OperatingSystem.IsWindows()) Win.Tie(p);
         try { File.WriteAllText(Note, p.Id.ToString()); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("llama: note", ex); }
-        if (Interlocked.Exchange(ref _hooked, 1) == 0) AppDomain.CurrentDomain.ProcessExit += (_, _) => Stop();
+        if (Interlocked.Exchange(ref _hooked, 1) != 0) return;
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => Stop();
+        // logging out and "kill" end the app without that event; it still ends by itself after this
+        if (!OperatingSystem.IsWindows()) _signals = [PosixSignalRegistration.Create(PosixSignal.SIGTERM, _ => Stop()), PosixSignalRegistration.Create(PosixSignal.SIGHUP, _ => Stop())];
     }
+
+    static PosixSignalRegistration[]? _signals; // kept, or they stop listening
 
     static int _hooked;
 
