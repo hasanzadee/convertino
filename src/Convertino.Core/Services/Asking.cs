@@ -259,12 +259,39 @@ public static partial class Asking
             // asked in another language than the document's, or in other words: the model names what to look for
             report(.1);
             var sample = string.Join("\n", doc.Parts.Take(2).Select(p => p.Text));
-            var o = await chat.Fill("The question may be in another language than the document. Look at the start of the document, translate the question into the document's language, and give up to 12 single search words in that language, with synonyms, for finding the answer.",
-                $"Start of the document:\n{sample[..Math.Min(600, sample.Length)]}\n\nQuestion: {question}", Chat.Shape(("translated", Chat.Short(400)), ("words", Chat.Many(Chat.Short(40), 12))), """{"translated":"…","words":["…"]}""", 260, ct);
-            var more = string.Join(' ', Read.Array(o.Get("words")).Select(w => w.Str()).Where(w => w.Length is > 0 and < 60).Take(12).Append(o.Get("translated").Str() is { Length: < 800 } t ? t : ""));
-            if (more.Trim().Length > 0) (ids, _) = Find(doc, question + " " + more, room);
+            var o = await chat.Fill("Say in which language the document is written, judging by its start. Then translate the question into that language, and give up to 12 single search words in that same language, with synonyms, for finding the answer.",
+                $"Question: {question}\n\nStart of the document:\n{sample[..Math.Min(600, sample.Length)]}", Chat.Shape(("document_language", Chat.Short(40)), ("question_in_document_language", Chat.Short(400)), ("words", Chat.Many(Chat.Short(40), 12))), """{"document_language":"…","question_in_document_language":"…","words":["…"]}""", 260, ct);
+            var more = string.Join(' ', Read.Array(o.Get("words")).Select(w => w.Str()).Where(w => w.Length is > 0 and < 60).Take(12).Append(o.Get("question_in_document_language").Str() is { Length: < 800 } t ? t : ""));
+            if (more.Trim().Length > 0) { covered = Math.Max(covered, Find(doc, more, room).Covered); (ids, _) = Find(doc, question + " " + more, room); }
         }
-        report(.25);
+        // the best places first; when the search came up with next to nothing, the rest of the document in turns, as far as is bearable
+        var turns = new List<IReadOnlyList<int>> { ids };
+        if (covered < .15)
+        {
+            int size = 0;
+            foreach (int i in Enumerable.Range(0, doc.Parts.Count).Except(ids))
+            {
+                if (turns.Count == 1 || size + doc.Parts[i].Text.Length > room) { if (turns.Count > MoreTurns) break; turns.Add(new List<int>()); size = 0; }
+                ((List<int>)turns[^1]).Add(i);
+                size += doc.Parts[i].Text.Length;
+            }
+        }
+        Reply? last = null;
+        for (int t = 0; t < turns.Count; t++)
+        {
+            report(.25 + .7 * t / turns.Count);
+            last = await From(doc, chat, question, turns[t], ct);
+            if (last.Found) return last;
+        }
+        int read = turns.Sum(t => t.Count);
+        return last! with { Text = read == doc.Parts.Count ? L.T("The document doesn't seem to say.") : L.T("Nothing about this was found in the {0} of {1} passages that were read.", read, doc.Parts.Count) };
+    }
+
+    const int MoreTurns = 4;
+
+    /// <summary>The answer out of these passages, as far as it holds up.</summary>
+    static async Task<Reply> From(Doc doc, Chat chat, string question, IReadOnlyList<int> ids, CancellationToken ct)
+    {
         var text = string.Join("\n\n", ids.Select((id, i) => $"[{i + 1}] ({doc.Parts[id].Where})\n{doc.Parts[id].Text}"));
         var shape = Chat.Shape(("quotes", Chat.Many(Chat.Shape(("passage", new JsonObject { ["type"] = "integer" }), ("text", Chat.Short(220))), 3)), ("answer", Chat.Text), ("found", Chat.YesNo)); // in the order a small model needs: evidence, answer, verdict
         var r = await chat.Fill("You answer a question about a document, using only the passages given. First copy into \"quotes\" the one to three short pieces of text (up to 25 words each) that the answer rests on, word for word as they stand, in their own language, with the number of the passage."
@@ -287,7 +314,7 @@ public static partial class Asking
         if (quotes.Where(q => Words(q.Item2).Any(about.Contains)).ToList() is { Count: > 0 } fitting) quotes = fitting;
         bool found = r.Get("found") is JsonValue v && v.TryGetValue(out bool yes) ? yes : quotes.Count > 0;
         if (!found || answer.Length == 0 || quotes.Count == 0)
-            return new(ids.Count == doc.Parts.Count ? L.T("The document doesn't seem to say.") : L.T("Nothing about this was found in the document."), [],
+            return new("", [],
                 found && answer.Length > 0 ? L.T("The model gave an answer, but nothing in the file backs it, so it isn't shown.") : null, chat.Name, false);
         var warn = new List<string>();
         if (wrong > 0) warn.Add(L.N(wrong, "{0} quote wasn't in the file and is left out", "{0} quotes weren't in the file and are left out"));

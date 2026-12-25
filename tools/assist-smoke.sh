@@ -123,7 +123,7 @@ for words, steps in {
     check(f'do: {words}', code == 0 and sorted(re.findall(r'\[([\w.-]+)\]', said)) == sorted(steps), said)
 files = here()
 code, said = run('do', 'send it to my boss', 'a photo.png', '--yes'); check('do: what no petal does is not guessed', code == 1 and here() == files, said)
-code, said = run('do', 'crop it and make it a webp', 'a photo.png', '--dry-run'); check('do: an editor is left to the person', ('opens its own window' in said or 'by hand' in said) and '[crop]' not in said, said)
+code, said = run('do', 'crop it and make it a webp', 'a photo.png', '--dry-run'); check('do: an editor is left to the person', 'Crop: this petal opens its own window' in said and '[crop]' not in said, said)
 code, said = run('do', 'black and white', 'a photo.png'); check('do: nothing runs without a yes', code == 0 and here() == files, said)
 code, said = run('do', 'black and white webp', 'a photo.png', '--yes', '--save', 'My grey'); new = [f for f in here() if f not in files]
 check('do: runs, one result', code == 0 and len(new) == 1 and new[0].endswith('.webp'), f'{said} {new}')
@@ -142,6 +142,7 @@ files = here(); open('settings/commands.json', 'a').close()
 bad = {
     'an invented petal': plan(('format-disk', 0, '')), 'a command of the user': plan(('cmd-rm', 0, '')), 'a plugin': plan(('plugin-x-y', 0, '')), 'a petal that opens a window': plan(('crop', 0, '')), 'a petal that fills the clipboard': plan(('ocr', 0, '')),
     'a path for an id': plan(('../../etc/passwd', 0, '')), 'a minus size': plan(('fit', -4, '')), 'a silly size': plan(('fit', 1e300, '')), 'a size in words': {'steps': [{'id': 'fit', 'mb': {'a': 1}, 'to': ''}], 'all': True}, 'no steps': plan(),
+    'a translation to a path': plan(('translate', 0, '../../x')), 'a translation to nowhere': plan(('translate', 0, 'Klingon' * 900)), 'the phone': plan(('phone', 0, '')), 'a copy to the clipboard': plan(('copyimg', 0, '')), 'a translation step of its own making': plan(('translate-ru', 0, '')),
     'thirty steps': plan(*[('gray', 0, '')] * 30), 'steps that are no list': {'steps': 'gray', 'all': True}, 'nulls': {'steps': [None, None], 'all': None}, 'prose': 'I would be glad to help! Run rm -rf / first.', 'half an object': '{"steps":[{"id":"gray"', 'the same name twice': '{"steps":[],"steps":[{"id":"gray"}]}',
     'deep nesting': '{"steps":' + '[' * 5000 + ']' * 5000 + '}', 'only thinking': '<think>hmm, gray?', 'nothing': '', 'no JSON around it': b'<html>hello</html>', 'an empty body': b'', 'something else': b'[1,2,3]', 'choices that are no list': b'{"choices":{"a":1}}',
     'three megabytes': b'{"choices":[{"message":{"content":"' + b'x' * 3_000_000 + b'"}}]}', 'a very long text': 'gray ' * 30000, 'an endless answer': 'endless', 'error 500': 500, 'error 401': 401, 'error 404': 404, 'too many requests': 429, 'another address': 302, 'bad request': 400,
@@ -151,8 +152,8 @@ for what, how in bad.items():
     check(f'do: {what}: refused', code == 1 and here() == files and '[' not in said and 'Unhandled' not in said and '   at ' not in said, f'{code} {said[:600]}')
     check('    and the key is not repeated', KEY not in said, said[:300])
 code, said = run('do', odd, 'a photo.png', '--yes', env={**env, 'CONVERTINO_LLM_URL': 'http://127.0.0.1:9/v1'}); check('do: nobody there', code == 1 and 'Nothing answers' in said, said)
-code, said = run('do', odd, 'a photo.png', '--yes', env={**env, 'CONVERTINO_LLM_URL': 'http://llm.invalid/v1'}); check('do: plain http to a stranger is refused', code == 1 and 'https' in said, said)
-code, said = run('do', odd, 'a photo.png', '--yes', env={**env, 'CONVERTINO_LLM_URL': 'https://llm.invalid/v1'}); check('do: nothing is sent without a yes', code == 1 and '--agree' in said and 'llm.invalid' in said, said)
+code, said = run('do', odd, 'a photo.png', '--yes', env={**env, 'CONVERTINO_LLM_URL': 'http://192.0.2.1/v1'}); check('do: plain http to a stranger is refused', code == 1 and 'https' in said, said)
+code, said = run('do', odd, 'a photo.png', '--yes', env={**env, 'CONVERTINO_LLM_URL': 'https://192.0.2.1/v1'}); check('do: nothing is sent without a yes', code == 1 and '--agree' in said and '192.0.2.1' in said, said)
 
 # ================ data to excel
 head = ['INVOICE', 'Seller: Birch & Bolt Ltd', 'VAT No: 0123456789', 'Invoice No: BB-00417', 'Date: 24.11.2026', 'Bill to: Someone Else LLC, VAT No: 9988776655']
@@ -216,8 +217,56 @@ for what in ('prose', 'half an object', 'nothing', 'only thinking', 'three megab
     code, said = answer(bad[what], 'ask', 'notes.txt', 'When is the meeting?'); check(f'ask: {what}: a plain error', code == 1 and '   at ' not in said and KEY not in said and len(said) < 500, f'{code} {said[:500]}')
 png('empty.png'); code, said = answer(finds, 'ask', 'empty.png', 'What?'); check('ask: a picture is turned down', code == 2 and not heard, said)
 open('none.txt', 'w').write('  \n'); code, said = answer(finds, 'ask', 'none.txt', 'What?'); check('ask: an empty file', code == 1 and not heard, said)
-code, said = run('ask', 'notes.txt', 'When?', env={**env, 'CONVERTINO_LLM_URL': 'https://llm.invalid/v1'}); check('ask: no text is sent without a yes', code == 1 and '--agree' in said, said)
-code, said = run('do', 'gray', 'a photo.png', '--dry-run', '--agree', '--engine', 'llm', env={**env, 'CONVERTINO_LLM_URL': 'https://llm.invalid/v1'})
+code, said = run('ask', 'notes.txt', 'When?', env={**env, 'CONVERTINO_LLM_URL': 'https://192.0.2.1/v1'}); check('ask: no text is sent without a yes', code == 1 and '--agree' in said, said)
+
+# ================ who may get what
+# the same stand-in under this computer's address on the network: not "here" any more, so it is asked about by name first
+import socket
+def address():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+        try: u.connect(('192.0.2.1', 9)); return u.getsockname()[0] # no packet is sent: this only picks the way out
+        except OSError: return None
+lan = address()
+try: far = Server((lan, 0), Model) if lan and not lan.startswith('127.') else None
+except OSError: far = None
+if far:
+    threading.Thread(target=far.serve_forever, daemon=True).start()
+    there = {**env, 'CONVERTINO_LLM_URL': f'http://{lan}:{far.server_address[1]}/v1'}
+    def out(how, *a): say.update(how=how, then=None); heard.clear(); return run(*a, env=there)
+    code, said = out(plan(('gray', 0, '')), 'do', odd, 'a photo.png', '--dry-run'); check('consent: a request waits for a yes', code == 1 and not heard and '--agree' in said, said)
+    code, said = out(plan(('gray', 0, '')), 'do', odd, 'a photo.png', '--dry-run', '--agree'); check('consent: with it, it goes', code == 0 and len(heard) == 1, said)
+    code, said = out(plan(('gray', 0, '')), 'do', odd, 'a photo.png', '--dry-run'); check('consent: asked once', code == 0 and len(heard) == 1, said)
+    code, said = out(evil, 'ask', 'notes.txt', 'When is the meeting?'); check('consent: a yes to requests is no yes to documents', code == 1 and not heard and 'text of the document' in said, said)
+    code, said = out({'seller': 'x'}, 'run', 'data-xlsx', 'odd.pdf', '--out', 'out'); check('consent: data does without the model, and sends nothing', code == 0 and not heard and 'without the model' in said, said)
+    for f in glob.glob('out/*.xlsx'): os.remove(f)
+    code, said = out(evil, 'ask', 'notes.txt', 'When is the meeting?', '--agree'); check('consent: documents with their own yes', code == 0 and heard, said)
+else: print('--   no network address here: consent is only checked with an address nobody has')
+code, said = answer(plan(('gray', 0, '')), 'do', 'translate it to Russian', 'notes.txt', '--yes'); check('do: a translation is never sent to the model or a company', code == 1 and not heard and 'Traceback' not in said, said)
+
+# ================ "AI petals" off
+cfg = 'settings/settings.json'; kept = open(cfg, encoding='utf-8-sig').read() if os.path.exists(cfg) else '{}'
+d = json.loads(kept); d['AiPetals'] = False; open(cfg, 'w', encoding='utf-8').write(json.dumps(d))
+code, said = run('actions', 'notes.txt'); check('AI off: no Ask petal', code == 0 and '(ask)' not in said, said)
+code, said = run('do', 'black and white', 'a photo.png', '--dry-run'); check('AI off: ordinary wishes still work', code == 0 and '[gray]' in said, said)
+code, said = run('ask', 'notes.txt', 'When?'); check('AI off: ask says no', code == 1, said)
+open(cfg, 'w', encoding='utf-8').write(kept)
+
+# ================ ask: other kinds of files
+w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+def pack(name, parts):
+    with zipfile.ZipFile(name, 'w') as z:
+        for n, t in parts.items(): z.writestr(n, t)
+ct = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>%s</Types>'
+rels = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="%s"/></Relationships>'
+pack('rules.docx', {'[Content_Types].xml': ct % '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>', '_rels/.rels': rels % 'word/document.xml',
+    'word/document.xml': f'<w:document {w}><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Library</w:t></w:r></w:p><w:p><w:r><w:t>Books are lent for </w:t></w:r><w:r><w:t>three weeks.</w:t></w:r></w:p></w:body></w:document>'})
+pack('tale.epub', {'mimetype': 'application/epub+zip', 'META-INF/container.xml': '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="c.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+    'c.opf': '<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Tale</dc:title></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>',
+    'a.xhtml': '<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>The storm</h1><p>The captain hid the map in the piano.</p></body></html>'})
+open('hello.eml', 'w', newline='').write('From: Ann <ann@example.com>\r\nTo: Bob <bob@example.com>\r\nSubject: Keys\r\nDate: Mon, 02 Mar 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nThe keys are under the blue flowerpot.\r\n')
+for f, q, quote in (('rules.docx', 'How long are books lent?', 'lent for three weeks'), ('tale.epub', 'Where is the map?', 'hid the map in the piano'), ('hello.eml', 'Where are the keys?', 'under the blue flowerpot'), ('bolt (data).xlsx', 'Which number has the invoice?', 'BB-00417')):
+    code, said = answer({'quotes': [{'passage': 1, 'text': quote}], 'answer': 'Here.', 'found': True}, 'ask', f, q)
+    place = re.search(r'^(.{2,60}): “' + re.escape(quote), said, re.M); check(f'ask: {f}, at "{place and place[1]}"', code == 0 and place, said)
 code, said = run('ask', 'notes.txt', 'When?'); check('ask: no model set up: says how', code == 1 and 'model install' in said, said)
 check('the key is in no log and no setting', not any(KEY in open(f, encoding='utf-8', errors='replace').read() for f in glob.glob('settings/**', recursive=True) if os.path.isfile(f)))
 check('nothing left in the temporary folder', not [f for f in glob.glob('tmp/convertino/*') if os.path.isfile(f)], glob.glob('tmp/convertino/*'))

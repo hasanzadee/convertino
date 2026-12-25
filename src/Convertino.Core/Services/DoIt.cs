@@ -68,7 +68,20 @@ public static class DoIt
 
     /// <summary>What an editor is for stays with the person: a chain can't wait for one in the middle.</summary>
     static string ByHand(string id, IReadOnlyList<string> files) =>
-        Catalog.All(files).FirstOrDefault(a => a.Id == id && a.Interactive) is { } a ? L.T("{0}: this petal opens its own window, so it is left for you", a.Label) : L.T("Part of this has to be done by hand: no petal does it with these files");
+        (Catalog.All(files).FirstOrDefault(a => a.Id == id && a.Interactive)?.Label ?? Away(id, Kinds.Of(files[0]))) is { } name ? L.T("{0}: this petal opens its own window, so it is left for you", name) : L.T("Part of this has to be done by hand: no petal does it with these files");
+
+    /// <summary>On a command line without the desktop app the editors aren't in the list, but they are in the app: name them all the same.</summary>
+    static string? Away(string id, Kind kind) => Platform.Current.Editor("crop") != null ? null : (id, kind) switch
+    {
+        ("crop", Kind.Image) => L.T("Crop"),
+        ("adjust", Kind.Image) => L.T("Adjust"),
+        ("annotate", Kind.Image) => L.T("Annotate"),
+        ("watermark", Kind.Image or Kind.Pdf) => L.T("Watermark"),
+        ("sign", Kind.Pdf) => L.T("Sign"),
+        ("lock", Kind.Pdf) => L.T("Password"),
+        ("rename", _) => L.T("Rename"),
+        _ => null,
+    };
 
     /// <summary>
     /// The steps in an order that works. Each has its usual place (what changes the picture, then the format, then the size); where

@@ -29,6 +29,11 @@ sealed class PaperText
     public string Text => string.Join('\n', Lines.Select(l => l.Text));
     /// <summary>Amounts whose zeros were read as letters and put right, as read: shown to the user.</summary>
     public List<string> Mended { get; } = [];
+    /// <summary>The amounts put right, as they stand now: wherever one ends up, it is marked.</summary>
+    public List<string> Repaired { get; } = [];
+    /// <summary>The lines before anything was put right.</summary>
+    public IReadOnlyList<Line> AsRead { get => _asRead ?? Lines; private init => _asRead = value; }
+    readonly IReadOnlyList<Line>? _asRead;
 
     const int MaxPages = 30;
 
@@ -78,15 +83,22 @@ sealed class PaperText
             var cells = l.Cells.Select(c =>
             {
                 var said = Line.Say(c);
-                var fixedUp = Zeros.Replace(said, m => m.Value.Any(char.IsAsciiDigit) && Regex.IsMatch(m.Value, "[^\\d ,.*]") ? Regex.Replace(m.Value, "[oоeеaа@OО]", "0") : m.Value);
+                var fixedUp = Zeros.Replace(said, m =>
+                {
+                    if (!m.Value.Any(char.IsAsciiDigit) || !Regex.IsMatch(m.Value, "[^\\d ,.*]")) return m.Value;
+                    var good = Regex.Replace(m.Value, "[oоeеaа@OО]", "0");
+                    t.Repaired.Add(good);
+                    return good;
+                });
                 if (fixedUp == said) return c;
                 t.Mended.Add($"{said} → {fixedUp}");
                 return (IReadOnlyList<Word>)[new Word(fixedUp, c[0].X1, c.Min(w => w.Y1), c[^1].X2, c.Max(w => w.Y2))];
             });
             return new Line(l.Page, [.. cells]);
         }).ToList();
-        var mended = new PaperText { Read = t.Read, Lines = lines };
+        var mended = new PaperText { Read = t.Read, Lines = lines, AsRead = t.Lines };
         mended.Mended.AddRange(t.Mended);
+        mended.Repaired.AddRange(t.Repaired);
         return mended;
     }
 

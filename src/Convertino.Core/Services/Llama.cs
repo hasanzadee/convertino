@@ -277,8 +277,9 @@ public sealed partial class Llama
     static int _hooked;
 
     /// <summary>Servers left behind by an app that was killed: only a process that still runs our own file is ended.</summary>
-    static void Sweep()
+    public static void Sweep()
     {
+        if (!Directory.Exists(Models.Folder)) return;
         foreach (var note in Directory.EnumerateFiles(Models.Folder, "llama-*.pid"))
             try
             {

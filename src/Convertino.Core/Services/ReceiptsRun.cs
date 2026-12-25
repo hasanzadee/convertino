@@ -44,6 +44,7 @@ public static partial class Receipts
                     try { await Improve(p, chat, job.Token); }
                     catch (Exception ex) when (ex is IOException or InvalidDataException) { Log.Error("data: model", ex); without = L.Saved(ex.Message); chat = null; }
                 }
+                Flag(p);
                 papers.Add(p);
             }
             catch (Exception ex) when (n > 1 && ex is not OperationCanceledException) { Log.Error($"data: {Path.GetFileName(src)}", ex); failed.Add(Path.GetFileName(src)); }
@@ -60,6 +61,18 @@ public static partial class Receipts
         job.Summary = L.N(papers.Sum(p => p.Items.Count), "{0} line", "{0} lines") + (papers is [{ Total: { } t }] ? $" · {t.Raw} {papers[0].Currency}".TrimEnd() : "")
             + (marks > 0 ? " · " + L.N(marks, "{0} place to check", "{0} places to check") : "") + (failed.Count > 0 ? " · " + L.T("left out: {0}", string.Join(", ", failed.Take(3)) + (failed.Count > 3 ? "…" : "")) : "")
             + (without != null ? " · " + L.T("without the model: {0}", without) : "");
+    }
+
+    /// <summary>A number with a zero that was read as a letter is likely right, but it isn't what was read: its own cell says so.</summary>
+    static void Flag(Paper p)
+    {
+        if (p.Source.Repaired.Count == 0) return;
+        bool comma = Comma(p.Source.Text);
+        var put = p.Source.Repaired.SelectMany(s => Numbers(s, comma)).Select(n => n.Value).ToHashSet();
+        bool Is(Num? n) => n is { } x && put.Contains(x.Value);
+        var note = L.T("Zeros were read as letters and put right");
+        foreach (var (key, n) in new[] { ("total", p.Total), ("net", p.Net), ("vat", p.Vat) }) if (Is(n)) p.Notes[key] = p.Notes.TryGetValue(key, out var had) ? had + "; " + note : note;
+        foreach (var i in p.Items) if (Is(i.Qty) || Is(i.Price) || Is(i.Sum)) i.Note = i.Note.Length > 0 ? i.Note + "; " + note : note;
     }
 
     static bool Whole(Paper p) => Sound(p) && p is { Seller.Length: > 0, Tax.Length: > 0, Number.Length: > 0, Currency.Length: > 0, Date: not null, Vat: not null };
@@ -241,7 +254,7 @@ public static partial class Receipts
             foreach (var p in papers)
             {
                 var notes = p.Notes.Values.Concat(p.Items.Where(i => i.Note.Length > 0).Select(i => $"{i.Name}: {i.Note}")).ToList();
-                book.Line(s, false, C(Path.GetFileName(p.File)), C(p.Seller), C(p.Tax), C(p.Number), C(p.Date, p.Notes.ContainsKey("date")), C(p.Currency, p.Notes.ContainsKey("currency")), C(p.Total, p.Notes.ContainsKey("total") || p.Notes.ContainsKey("items")), C(p.Vat, p.Notes.ContainsKey("vat")),
+                book.Line(s, false, C(Path.GetFileName(p.File)), C(p.Seller), C(p.Tax, p.Notes.ContainsKey("tax")), C(p.Number), C(p.Date, p.Notes.ContainsKey("date")), C(p.Currency, p.Notes.ContainsKey("currency")), C(p.Total, p.Notes.ContainsKey("total") || p.Notes.ContainsKey("items")), C(p.Vat, p.Notes.ContainsKey("vat")),
                     C(new Num(p.Items.Count, p.Items.Count.ToString())), C(string.Join("; ", notes), notes.Count > 0));
             }
         }
@@ -278,7 +291,7 @@ public static partial class Receipts
         foreach (var p in papers)
         {
             if (papers.Count > 1) book.Line(t, true, C(Path.GetFileName(p.File)));
-            foreach (var line in p.Source.Lines) book.Line(t, false, C(line.Text));
+            foreach (var line in p.Source.AsRead) book.Line(t, false, C(line.Text));
         }
         book.Save(dst);
     }

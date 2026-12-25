@@ -58,6 +58,7 @@ public sealed class App : Application
         MacPlatform.Editors = EditorHost.ById;
         Images.WarmUp();
         Task.Run(Renames.Recover); // a rename the power cut in half
+        Task.Run(Services.Llama.Sweep); // a model left running when the app was killed
 
         _input = new MacInput(a => Dispatcher.UIThread.Post(a));
         _input.Start();
