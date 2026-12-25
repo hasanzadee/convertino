@@ -181,8 +181,10 @@ public sealed class PhoneShare : IDisposable
                     bool place = false;
                     try { place = await Place(); }
                     catch (OperationCanceledException) { }
-                    finally { Interlocked.Decrement(ref _waiting); if (!place) c.Dispose(); }
-                    if (place) await Seated(c);
+                    finally { Interlocked.Decrement(ref _waiting); }
+                    if (place) { await Seated(c); return; }
+                    using (c) try { await Head(c.GetStream(), 503, "Retry-After: 5\r\nContent-Length: 0\r\n").WaitAsync(TimeSpan.FromSeconds(2)); }
+                        catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException or ObjectDisposedException or InvalidOperationException) { }
                 });
             }
         }
@@ -273,7 +275,7 @@ public sealed class PhoneShare : IDisposable
     static string Reason(int code) => code switch
     {
         200 => "OK", 206 => "Partial Content", 403 => "Forbidden", 404 => "Not Found", 405 => "Method Not Allowed", 411 => "Length Required",
-        413 => "Content Too Large", 415 => "Unsupported Media Type", 416 => "Range Not Satisfiable", 507 => "Insufficient Storage", _ => "Error",
+        413 => "Content Too Large", 415 => "Unsupported Media Type", 416 => "Range Not Satisfiable", 503 => "Service Unavailable", 507 => "Insufficient Storage", _ => "Error",
     };
 
     Task Head(NetworkStream s, int code, string headers) => Send(s, Encoding.ASCII.GetBytes($"HTTP/1.1 {code} {Reason(code)}\r\n{headers}{Common}\r\n"));

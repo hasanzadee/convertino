@@ -171,8 +171,8 @@ public static partial class SpeakText
             double x = l.StartBaseLine.X, y = l.StartBaseLine.Y, end = l.EndBaseLine.X, size = Math.Abs(l.PointSize);
             if (size < .5) size = l.BoundingBox.Height * 1.3;
             if (!double.IsFinite(x + y + end + size) || size < .5) continue;
-            // sideways text is a stamp in the margin
-            if (Math.Abs(l.EndBaseLine.Y - y) > .5 * size || Math.Abs(l.EndBaseLine.Y - y) > .2 * size && Math.Abs(l.EndBaseLine.Y - y) > Math.Abs(end - x))
+            // sideways text is a stamp in the margin; upside down its letters would come in the wrong order
+            if (end - x < -.2 * size || Math.Abs(l.EndBaseLine.Y - y) > .5 * size || Math.Abs(l.EndBaseLine.Y - y) > .2 * size && Math.Abs(l.EndBaseLine.Y - y) > Math.Abs(end - x))
             {
                 if (string.IsNullOrWhiteSpace(s)) { sideways = 0; continue; }
                 if (sideways++ == 0 || Math.Abs(x - asideX) + Math.Abs(y - asideY) > .25 * size) wordsAside++;

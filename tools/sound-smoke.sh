@@ -170,6 +170,13 @@ with zipfile.ZipFile('pics.docx', 'w') as z:
     z.writestr('word/document.xml', f'<w:document xmlns:w="{W}" xmlns:a="{A}" xmlns:r="{R}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body><w:p>' + run('About 10') + run('6', 'up') + run(' people on an area') + run('2', 'up') + run(' of 5 m') + run('2', 'up') + run('.') + '</w:p>'
         + drawing('<pic:blipFill xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><a:blip r:embed="p"/></pic:blipFill>') + drawing('<pic:blipFill xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><a:blip r:embed="b"/></pic:blipFill>')
         + drawing('<d:relIds xmlns:d="http://schemas.openxmlformats.org/drawingml/2006/diagram" r:dm="d"/>') + '<w:p><m:oMath><m:r><m:t>x=</m:t></m:r><m:sSup><m:e><m:r><m:t>10</m:t></m:r></m:e><m:sup><m:r><m:t>6</m:t></m:r></m:sup></m:sSup></m:oMath></w:p><w:p><w:r><w:t>The last line.</w:t></w:r></w:p></w:body></w:document>')
+# a picture beside a page, and one inside a book as books have them
+open('beside.png', 'wb').write(picture); open('beside.html', 'w').write('<body><p>Before.</p><p><img src="beside.png"></p><p>After.</p></body>')
+with zipfile.ZipFile('beside.epub', 'w') as z:
+    z.writestr('mimetype', 'application/epub+zip'); z.writestr('OEBPS/img/p.png', picture)
+    z.writestr('META-INF/container.xml', '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OEBPS/c.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+    z.writestr('OEBPS/c.opf', '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="i"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>B</dc:title><dc:identifier id="i">x</dc:identifier><dc:language>en</dc:language></metadata><manifest><item id="a" href="t/a.xhtml" media-type="application/xhtml+xml"/><item id="p" href="img/p.png" media-type="image/png"/></manifest><spine><itemref idref="a"/></spine></package>')
+    z.writestr('OEBPS/t/a.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>One</h1><p>Before.</p><p><img src="../img/p.png"/></p><p>After.</p></body></html>')
 with zipfile.ZipFile('hidden.pptx', 'w') as z:
     P = 'http://schemas.openxmlformats.org/presentationml/2006/main'; n = (1, 2, 3)
     z.writestr('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>'); z.writestr('_rels/.rels', rels(('a', 'officeDocument', 'ppt/presentation.xml')))
@@ -222,9 +229,10 @@ sees strips.pdf "parts of 1 page"; has strips.pdf "Case 1:24-cv-00512 Document 3
 n="$(grep -ci "scanned page says" strips.pdf.said || true)"; [ "$n" = 0 ] || [ "$n" = 8 ] || fail "$n of 8 strips of a scan are read"
 sees letter.pdf "1 picture without readable text"; has letter.pdf "The end of the letter."; if grep -q "picture" letter.pdf.left; then [ "$(grep -c "1 picture " letter.pdf.left)" = 1 ] || fail "a logo and a rule count as pictures"; fi
 reads head.pdf; grep -q "1 picture without readable text" head.pdf.left || { cat head.pdf.left; fail "a letterhead on four pages is one picture"; }; echo "ok   a letterhead counts once"
-sees pics.docx "2 pictures without readable text"; grep -q "pictures\? without readable text" pics.docx.left || fail "an unreadable picture in Word isn't mentioned"
+sees pics.docx "2 pictures without readable text"; grep -Eq "pictures? without readable text" pics.docx.left || fail "an unreadable picture in Word isn't mentioned"
 has pics.docx "Plan the work"; has pics.docx "Do the work"; has pics.docx "The last line."
 has pics.docx "About 10⁶ people on an area² of 5 m²."; has pics.docx "x=10⁶"
+for f in beside.html beside.epub; do sees $f "1 picture without readable text"; has $f "After."; done
 sees pics.epub "1 picture without readable text"; has pics.epub "He had 10⁶ reasons."
 same hidden.pptx "Words of slide number 1 Words of slide number 3"; left hidden.pptx "Left out: 1 hidden slide"
 same raised.html "About 10⁶ people, 10⁻⁶ m, area², 5 m², 10₂. A note and another, 5 1/2 cups on the 5th. 10⁶"; left raised.html "Left out: 1 picture without readable text, 2 marks of notes"
