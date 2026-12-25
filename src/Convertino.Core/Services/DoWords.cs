@@ -143,7 +143,7 @@ static class DoWords
 
     static readonly Regex Amount = X(@"(?<![\d.,])(\d{1,5}(?:[.,]\d{1,3})?)\s*(m(ega)?b(ayte?|yte)?s?|mega|meqabayt|мб|мегабайт\w*|мег\w?|мегов|k(ilo)?b(ayte?|yte)?s?|кб|килобайт\w*|gb|гб)(?=$|[^\p{L}\d]|[ea]\b|y[ea]\b|[dt][ea]n?\b|l[iu]k\b)['-]?(?<end>[ea]\b|y[ea]\b|[dt][ea]n?\b|l[iu]k\b)?");
     // what stands between two parts of a request, the weakest last
-    static readonly Regex Between = X(@"(?<or>/|\b(?:or|nor|или|либо|yaxud|veya|yoxsa|ve\s+ya)\b)|(?<hard>[.;!?\n]+|\b(?:then|потом|затем|sonra)\b)|(?<but>\b(?:but|а|но|amma|ama|ancaq|fakat)\b)|(?<and>[+&]|\b(?:and|plus|и|ve|hem|hemcinin|ayrica|also|также)\b)|(?<comma>[,()]|\s[-–—]\s)");
+    static readonly Regex Between = X(@"(?<or>/|\b(?:or|nor|или|либо|yaxud|veya|yoxsa|ve\s+ya)\b)|(?<hard>[.;!?\n]+|\b(?:then|потом|затем|sonra)\b)|(?<and>\b(?:а\s+также|но\s+и|а\s+еще|but\s+also|as\s+well\s+as|ama\s+ayrica)\b)|(?<but>\b(?:but|а|но|amma|ama|ancaq|fakat)\b)|(?<and>[+&]|\b(?:and|plus|и|ve|hem|hemcinin|ayrica|also|также)\b)|(?<comma>[,()]|\s[-–—]\s)");
 
     sealed record Token(string Text, string Raw, W? Word, string? Value)
     {
@@ -342,6 +342,8 @@ static class DoWords
                 if (doing && prev.Bare) { first.Mode = Mode.Not; first.Bare = true; }
                 else if (join == Join.And && prev is { Mode: Mode.Not, Before: true }) first.Broken = true; // "don't enlarge and compress"
             }
+            // "remove the GPS, but the page numbers": what about them?
+            if (join == Join.But && free && k > 0 && tail[k - 1] is { Mode: Mode.Gone }) first.Broken = true;
             if (!free) continue;
             Group? next = null;
             for (int j = k + 1; j < cut.Count && items[j].Join is Join.Comma or Join.And; j++)

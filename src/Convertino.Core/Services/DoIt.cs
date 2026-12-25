@@ -202,10 +202,11 @@ public static class DoIt
         // whatever the model says of itself, the words of the request are counted here
         List<string> left = [.. DoWords.Left(request, backed, Types(files))];
         foreach (var w in wants.Where(w => DoWords.Against(heard.Against, w.Ids[0]))) left.Add(Recipes.Labels([w.Ids[0]])[0]);
+        // and what it says it left out itself, even when it says "all" as well
+        if (left.Count == 0) left = [.. Read.Array(o.Get("left")).Select(x => x.Str().Trim()).Where(x => x.Any(char.IsLetterOrDigit)).Select(x => x.Length > 200 ? x[..200] + "…" : x)];
         bool all = o.Get("all") is JsonValue v && v.TryGetValue(out bool yes) && yes;
         var plan = Arrange(wants, files, [], by);
         if (plan.Problem != null || left.Count == 0 && all) return plan;
-        if (left.Count == 0) left = [.. Read.Array(o.Get("left")).Select(x => x.Str()).Where(x => x.Length is > 0 and < 200)];
         var words = left.Count > 0 ? string.Join(", ", left) : request;
         return new() { Steps = plan.Steps, Words = plan.Words, By = by, Unknown = words, Problem = L.T("Part of your request isn't in these steps: {0}. Leave it out or say it in other words.", words.Length > 160 ? words[..160] + "…" : words) };
     }
@@ -215,7 +216,7 @@ public static class DoIt
     {
         if (steps.Count == 0) return new() { Steps = [], ByHand = plan.ByHand, Problem = L.T("Say what to do with the files") };
         var (walk, problem) = Recipes.Try(steps, files);
-        return new() { Steps = steps, Words = [.. steps.Select((id, i) => i < walk.Count && walk[i].Action is { } a ? a.Verb : Recipes.Labels([id])[0])], ByHand = plan.ByHand, Problem = problem, By = plan.By };
+        return new() { Steps = steps, Words = [.. steps.Select((id, i) => i < walk.Count && walk[i].Action is { } a ? a.Verb : Recipes.Labels([id])[0])], ByHand = plan.ByHand, Unknown = plan.Unknown, Problem = plan.Unknown.Length > 0 ? plan.Problem : problem, By = plan.By };
     }
 
     // ---------- running ----------

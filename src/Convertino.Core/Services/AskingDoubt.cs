@@ -102,8 +102,15 @@ public static partial class Asking
         + "nedir neqeder nece necedir hansi harada haqqinda haqda kim kimdir nedi olar olarmi olur olan varmi var yoxdur icaze verilir verilirmi bilerem bilerik mumkun mumkundur mumkundurmu saxlamaq saxlaya saxlayim sened senedde muqavile muqavilede ucun ile gore bunu burada "
         + "ne kadar nasil hangi nerede hakkinda kac kim mi mu miyim misin musun olabilir izin verilir veriliyor verilir yapabilir tutabilir besleyebilir belge belgede sozlesme sozlesmede icin gore bunu burada var midir").Split(' ')];
 
-    static List<string> Topic(string question) => [.. Regex.Matches(DoWords.Fold(question), @"\p{L}[\p{L}\p{M}]+").Select(m => m.Value).Where(w => w.Length > 2 && !Empty.Contains(w)).Distinct()];
-    static bool About(string word, string flat) => Regex.IsMatch(flat, $@"(?<!\p{{L}}){Regex.Escape(word.Length > 5 ? word[..5] : word.Length > 4 ? word[..4] : word)}{(word.Length > 4 ? "" : @"\p{L}{0,3}(?!\p{L})")}");
+    // "it" is a dog in Azerbaijani, "ev" a house and "su" water: short words count there, but for these
+    static readonly HashSet<string> Short = ["ve", "bu", "ne", "mi", "mu", "da", "de", "ki", "ya", "en", "iz", "mı", "ha"];
+    static List<string> Topic(string question)
+    {
+        bool two = TongueOf(question) is "az" or "tr";
+        return [.. Regex.Matches(DoWords.Fold(question), @"\p{L}[\p{L}\p{M}]+").Select(m => m.Value).Where(w => w.Length > 2 ? !Empty.Contains(w) : two && !Short.Contains(w)).Distinct()];
+    }
+    // "vermək", "verebilir": the stem is what the document may have with another ending
+    static bool About(string word, string flat) => Regex.Match(word, @"^([a-z]{2,}?)(m[ae][kq]|y?[ae]\s?bil[a-z]*)$") is { Success: true } verb ? Regex.IsMatch(flat, $@"(?<!\p{{L}}){verb.Groups[1].Value}") : Regex.IsMatch(flat, $@"(?<!\p{{L}}){Regex.Escape(word.Length > 5 ? word[..5] : word.Length > 4 ? word[..4] : word)}{(word.Length > 4 ? "" : @"\p{L}{0,3}(?!\p{L})")}");
 
     /// <summary>
     /// What in the answer its own quotes don't bear out: numbers, dates, percentages, currencies, a yes over a "may not", a subject
