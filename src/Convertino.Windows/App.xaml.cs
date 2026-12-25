@@ -55,6 +55,26 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length == 3 && e.Args[0] == "--packaged-selftest") // from, to: what a first start of the Store copy takes over
+        {
+            AttachConsole(-1);
+            Console.WriteLine($"packaged {Packaged.Is}, real {Packaged.Real}, imported {Packaged.FirstStart(System.IO.Path.GetFullPath(e.Args[1]), System.IO.Path.GetFullPath(e.Args[2]))}");
+            Console.WriteLine($"says: {Packaged.AboutOtherCopy(System.IO.Path.GetFullPath(e.Args[2]), false)}");
+            Console.WriteLine($"panel: {Packaged.NotTakenThere(System.IO.Path.GetFullPath(e.Args[2]))}");
+            Shutdown();
+            return;
+        }
+
+        if (e.Args.Length == 3 && e.Args[0] == "--set" && Environment.GetEnvironmentVariable("CONVERTINO_APPDATA") is { Length: > 0 }) // a setting changed as the panel does it
+        {
+            Settings.Load();
+            var p = typeof(Settings).GetProperty(e.Args[1])!;
+            p.SetValue(Settings.Current, System.ComponentModel.TypeDescriptor.GetConverter(p.PropertyType).ConvertFromInvariantString(e.Args[2]));
+            Settings.Current.Save();
+            Shutdown();
+            return;
+        }
+
         if (e.Args.Length == 2 && e.Args[0] == "--write-icon")
         {
             AppIcon.WriteIco(e.Args[1]);
@@ -252,7 +272,8 @@ public partial class App : Application
         }
         if (!first)
         {
-            _wake.Set(); // already running: just pop the flyout there
+            // at sign-in both a normal copy and the Store's may start: the second one leaves without opening the panel
+            if (!StoreStart.AtSignIn()) _wake.Set(); // already running: just pop the flyout there
             Shutdown();
             return;
         }
@@ -267,7 +288,7 @@ public partial class App : Application
 
         Settings.Load();
         Theme.Apply(Settings.Current.Theme);
-        Log.Info($"Convertino {Cli.Version} starting");
+        Log.Info($"Convertino {Cli.Version} starting{(Packaged.Is ? " (Store)" : "")}");
         Images.WarmUp();
         Task.Run(Renames.Recover); // a rename the power cut in half
         _ = Task.Run(() => { HalfMade.Sweep(); Recordings.Recover((title, text) => Dispatcher.BeginInvoke(() => Shortcuts.Card(title, text, "record"))); }); // a recording it cut short
@@ -305,6 +326,22 @@ public partial class App : Application
             });
         }
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, UpdateCards.Start);
+        if (Packaged.Is && Packaged.NormalCopyThere && Packaged.AboutOtherCopy(Paths.AppData, Settings.Current.OtherCopySaid) is { } about)
+        {
+            if (Packaged.OtherCopySaid(Paths.AppData))
+            {
+                Settings.Current.OtherCopySaid = true;
+                Settings.Current.Save();
+            }
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+            {
+                var t = Toasts.Create(Win32.Cursor);
+                t.OnClick = () => Shell.Open("ms-settings:appsfeatures");
+                t.SetDone(L.T("Two copies of Convertino"), about, AppIcon.Render(84), "");
+                t.Wrap();
+                Toasts.Show(t);
+            });
+        }
     }
 
     void Menu(IReadOnlyList<string> files)

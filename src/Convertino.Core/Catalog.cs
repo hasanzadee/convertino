@@ -167,6 +167,8 @@ public static class Catalog
         [
             locked ? Editor("unlock", "Unlock", "unlock", "Remove the password") : null,
             single && !locked ? Editor("sign", "Sign", "sign", "Put your signature or stamp on it") : null,
+            Editor("pages", "Pages", "pages", "Arrange the pages"),
+            single ? Editor("certsign", "Certificate", "certsign", "Sign with a certificate") : null,
             single && PdfFacts.Of(files[0]).Form ? Editor("fillform", "Fill in", "form", "Fill in the form") : null,
             !locked && Searchable.Available ? Tool("searchable", "Searchable", "searchable", "Make a scan searchable", Searchable.Run) : null,
             locked ? null : Editor("lock", "Password", "lock", "Set a password"),

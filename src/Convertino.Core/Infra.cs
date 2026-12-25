@@ -16,7 +16,7 @@ public static class Paths
         if (string.IsNullOrEmpty(over)) over = Environment.GetEnvironmentVariable("CONVERTINO_HOME");
         if (!string.IsNullOrEmpty(over)) dir = Path.GetFullPath(over);
         else if (OperatingSystem.IsWindows())
-            dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Convertino");
+            dir = Services.Packaged.Settings ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Convertino");
         else if (OperatingSystem.IsMacOS())
             dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support", "Convertino");
         else
@@ -196,6 +196,8 @@ public sealed class Settings
     public DateTime LastUpdateCheck { get; set; }
     /// <summary>The newest version already announced, so the same release isn't shown again.</summary>
     public string? LastNotifiedVersion { get; set; }
+    /// <summary>The Microsoft Store copy has said once that a normal copy is installed too.</summary>
+    public bool OtherCopySaid { get; set; }
     /// <summary>Where results go (<see cref="Output"/>): "beside" the original, a "subfolder" of its folder named <see cref="SaveSubfolder"/>, or one fixed "folder".</summary>
     public string SaveTo { get; set; } = "beside";
     public string SaveSubfolder { get; set; } = "Converted";
@@ -226,8 +228,11 @@ public sealed class Settings
                 Current = JsonSerializer.Deserialize<Settings>(File.ReadAllText(file)) ?? new();
         }
         catch (Exception ex) { Log.Error("settings load", ex); Current = new(); }
+        if (Services.Packaged.Is) _last = JsonSerializer.Serialize(Current, Json);
         L.Use(Current.Language);
     }
+
+    static string? _last; // as loaded or saved last; only the Store copy needs it
 
     static readonly object SaveGate = new();
 
@@ -241,9 +246,13 @@ public sealed class Settings
             {
                 string json;
                 lock (Recent) json = JsonSerializer.Serialize(this, Json);
+                bool waiting = Services.Packaged.Waiting(Paths.AppData);
+                var was = waiting && File.Exists(Paths.Settings) ? File.ReadAllText(Paths.Settings) : null;
                 var tmp = Paths.Settings + ".tmp";
                 File.WriteAllText(tmp, json);
                 File.Move(tmp, Paths.Settings, true);
+                if (waiting) Services.Packaged.Changed(Paths.AppData, was, _last, json);
+                _last = json;
             }
         }
         catch (Exception ex) { Log.Error("settings save", ex); }
