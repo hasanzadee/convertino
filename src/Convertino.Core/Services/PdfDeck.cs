@@ -14,8 +14,10 @@ public sealed class PageSource
     public bool Encrypted { get; private init; }
     /// <summary>It can't be opened without a password (else only some things are forbidden).</summary>
     public bool Locked { get; private init; }
-    /// <summary>Its table of contents was broken and has been rebuilt.</summary>
-    public bool Repaired { get; private init; }
+    /// <summary>What was wrong with it, for the person to look at the pages before saving; null when nothing was.</summary>
+    public string? Trouble { get; private init; }
+    /// <summary>Things that exist once per document, so those of an added file have no place in the new one.</summary>
+    internal bool Tagged, Scripts, Threads;
 
     string? _password;
     (long, DateTime) _stamp;
@@ -38,10 +40,18 @@ public sealed class PageSource
         var pages = doc.Pages();
         if (pages.Count == 0) throw new IOException(L.En("This PDF has no pages"));
         var labels = Mix.LabelsOf(doc, pages.Count);
+        long said = doc.Get(doc.DictAt(doc.Root.At("Pages"))?.At("Count")) is long n ? n : pages.Count;
+        var name = System.IO.Path.GetFileName(path);
+        var trouble = doc.Repaired ? L.T("{0} is damaged, and its pages were gathered again. Check that none is missing or in the wrong place", name)
+            : doc.Unread > 0 || said != pages.Count ? L.T("{0} should have {1} pages, but {2} could be read. Check that none is missing", name, Math.Max(said, pages.Count + doc.Unread), pages.Count) : null;
+        bool Script(object? v) => doc.DictAt(v)?.At("S") is Name { V: "JavaScript" };
         return new()
         {
-            Path = path, _password = password, _stamp = stamp, Encrypted = doc.Crypt != null, Locked = doc.Crypt is { OpensFreely: false }, Repaired = doc.Repaired, Signed = Seals.Any(doc),
-            _open = doc.Crypt != null || doc.Repaired ? doc : null,
+            Path = path, _password = password, _stamp = stamp, Encrypted = doc.Crypt != null, Locked = doc.Crypt is { OpensFreely: false }, Trouble = trouble, Signed = Seals.Any(doc),
+            Tagged = doc.DictAt(doc.Root.At("StructTreeRoot"))?.At("K") != null, Threads = doc.Get(doc.Root.At("Threads")) is Arr { Count: > 0 },
+            Scripts = doc.DictAt(doc.Root.At("Names"))?.At("JavaScript") != null || doc.Root.ContainsKey("AA") || Script(doc.Root.At("OpenAction")),
+            // another program may count the pages of a file like this differently
+            _open = doc.Crypt != null || trouble != null || pages.Where(p => p.Id != null).Select(p => p.Id).Distinct().Count() < pages.Count(p => p.Id != null) ? doc : null,
             Pages = [.. pages.Select((p, i) => { var f = doc.Frame(p.All); return (f.ViewW, f.ViewH, labels[i].Text); })],
         };
     }
@@ -302,10 +312,23 @@ public sealed class PageDeck
         get
         {
             var used = Items.Where(i => i.Source >= 0).Select(i => i.Source).Distinct().Select(i => Sources[i]).ToList();
-            if (used.Any(s => s.Signed)) return L.T("This PDF is digitally signed. The new file can't keep that: its signature is taken out, only its look stays");
-            if (used.Any(s => s.Locked)) return L.T("The new file is protected with the password you entered");
-            return null;
+            var say = used.Select(s => s.Trouble).OfType<string>().ToList();
+            if (used.Any(s => s.Signed)) say.Add(L.T("This PDF is digitally signed. The new file can't keep that: its signature is taken out, only its look stays"));
+            if (used.Any(s => s.Locked)) say.Add(L.T("The new file is protected with the password you entered"));
+            if (Left(Items) is { Count: > 0 } left) say.Add(L.T("The new file won't have: {0}", string.Join(", ", left)));
+            return say.Count > 0 ? string.Join("\n", say) : null;
         }
+    }
+
+    /// <summary>What of the files used for these pages finds no place in the new one.</summary>
+    List<string> Left(IEnumerable<PageItem> items)
+    {
+        var used = items.Where(i => i.Source >= 0).Select(i => i.Source).Distinct().Order().Select(i => Sources[i]).ToList();
+        var o = new List<string>();
+        if (used.Skip(1).Any(s => s.Tagged)) o.Add(L.T("the tags for screen readers of added files"));
+        if (used.Skip(1).Any(s => s.Scripts)) o.Add(L.T("the scripts of added files"));
+        if (used.Any(s => s.Threads)) o.Add(L.T("article threads"));
+        return o;
     }
 
     /// <summary>"2-5, 9": the selected pages, for the name of a file made of them.</summary>
@@ -348,6 +371,7 @@ public sealed class PageDeck
         if (report.Links > 0) say.Add(L.N(report.Links, "{0} link to a deleted page removed", "{0} links to deleted pages removed"));
         if (report.Attachments > 0) say.Add(L.N(report.Attachments, "{0} attached file left out", "{0} attached files left out"));
         if (report.Xfa) say.Add(L.T("the form keeps its plain fields only"));
+        if (Left(items) is { Count: > 0 } left) say.Add(L.T("left out: {0}", string.Join(", ", left)));
         job.Summary = string.Join(" · ", say);
         job.Saved = 0;
     }

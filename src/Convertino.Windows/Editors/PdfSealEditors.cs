@@ -378,7 +378,7 @@ sealed class CheckEditor : PdfEditor
         if (_seals.Count == 0) _list.Children.Add(Line(Seals.Tone.Note, L.T("There is no digital signature in this PDF"), 13.5, true));
         foreach (var s in _seals)
         {
-            var name = PdfEditors.Text(s.Signer.Length > 0 ? s.Signer : s.Name, 15, true);
+            var name = PdfEditors.Text(s.Who, 15, true);
             name.FontWeight = FontWeights.SemiBold;
             name.Margin = new Thickness(0, 0, 0, 6);
             var card = new StackPanel { Children = { name, Line(Of(s.Verdict), s.Headline, 13, true) } };
@@ -396,7 +396,7 @@ sealed class CheckEditor : PdfEditor
         _note.Text = L.T("Asking…");
         try
         {
-            _seals = await Task.Run(() => Seals.CheckFile(Job.Inputs[0], _found.Password, true));
+            _seals = await Task.Run(() => Seals.CheckFile(Job.Inputs[0], _found.Password, _found.Hosts));
             Fill();
             _note.Text = L.T("Asked: {0}", string.Join(", ", _found.Hosts));
             _ask.Visibility = Visibility.Collapsed;

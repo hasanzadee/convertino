@@ -244,10 +244,11 @@ static class PdfPagesCli
 
     static int Verify(List<string> files, bool online, bool agreed, TextWriter o)
     {
+        List<string>? hosts = null;
         if (online)
         {
-            var hosts = files.SelectMany(f => With(pw => Seals.Hosts(f, pw))).Distinct().ToList();
-            if (hosts.Count == 0) { o.WriteLine(L.T("The certificates don't say whom to ask if they were withdrawn")); online = false; }
+            hosts = files.SelectMany(f => With(pw => Seals.Hosts(f, pw))).Distinct().ToList();
+            if (hosts.Count == 0) { o.WriteLine(L.T("The certificates don't say whom to ask if they were withdrawn")); hosts = null; }
             else if (!agreed) { o.WriteLine(L.T("These servers would learn which certificates you are checking: {0}", string.Join(", ", hosts)) + ". --agree"); return 2; }
         }
         bool good = true;
@@ -256,7 +257,7 @@ static class PdfPagesCli
             if (files.Count > 1) o.WriteLine($"{Path.GetFileName(f)}:");
             List<Seals.Seal> seals;
             // one that can't be opened doesn't keep the others from being checked
-            try { seals = With(pw => Seals.CheckFile(f, pw, online)); }
+            try { seals = With(pw => Seals.CheckFile(f, pw, hosts)); }
             catch (Exception ex) when (files.Count > 1 && ex is IOException or UnauthorizedAccessException && ex is not PdfPasswordException) { Log.Error("pdf verify", ex); o.WriteLine("  ! " + ex.Message); good = false; continue; }
             if (seals.Count == 0) { o.WriteLine(L.T("There is no digital signature in this PDF")); good = false; }
             foreach (var s in seals)

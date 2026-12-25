@@ -142,38 +142,58 @@ public static partial class Seals
     public static async Task<string> Sign(string src, Certs.Id who, SealLook look, string? password, CancellationToken ct)
     {
         if (Certs.Problem(who.Cert) is { } bad) throw new IOException(bad);
+        Room(new FileInfo(src).Length);
         Uri? clock = look.Clock == null ? null : ClockAt(look.Clock);
         var chain = await Task.Run(() => Chain(who), ct);
         var (file, from, to) = await Task.Run(() => Prepare(src, who.Cert, look, password, chain.Sum(c => c.RawData.Length) + 6000 + (clock == null ? 0 : 24_000)), ct);
         ct.ThrowIfCancellationRequested();
 
-        // everything but the place of the signature itself
-        var content = new byte[file.Length - (to - from)];
-        file.AsSpan(0, from).CopyTo(content);
-        file.AsSpan(to).CopyTo(content.AsSpan(from));
-        var cms = new SignedCms(new ContentInfo(content), true);
-        var signer = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, who.Cert) { DigestAlgorithm = new Oid("2.16.840.1.101.3.4.2.1"), IncludeOption = X509IncludeOption.None };
-        signer.Certificates.AddRange(chain);
-        signer.SignedAttributes.Add(new AsnEncodedData(new Oid(SigningCertificate), Fingerprint(who.Cert)));
-        try { await Task.Run(() => cms.ComputeSignature(signer, false), ct); } // not silent: Windows asks for a smart card's PIN itself
-        catch (CryptographicException ex) when (ex.HResult is unchecked((int)0x8010006E) or unchecked((int)0x80090036) or unchecked((int)0x800704C7)) { throw new OperationCanceledException(ex.Message, ex); }
-        catch (CryptographicException ex) { throw new IOException(L.En("The key couldn't sign: {0}", ex.Message), ex); }
-        if (clock != null)
+        // everything but the place of the signature itself; not kept in a variable, as a copy of a large file is a lot of memory
+        byte[] Content()
         {
-            var token = await Stamp(clock, cms.SignerInfos[0], ct);
-            cms.SignerInfos[0].AddUnsignedAttribute(new AsnEncodedData(new Oid(TimeStampToken), token.AsSignedCms().Encode()));
+            var o = GC.AllocateUninitializedArray<byte>(file.Length - (to - from));
+            file.AsSpan(0, from).CopyTo(o);
+            file.AsSpan(to).CopyTo(o.AsSpan(from));
+            return o;
         }
-        var made = Convert.ToHexString(cms.Encode());
+        var made = await Compute();
+        async Task<string> Compute()
+        {
+            var cms = new SignedCms(new ContentInfo(Content()), true);
+            var signer = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, who.Cert) { DigestAlgorithm = new Oid("2.16.840.1.101.3.4.2.1"), IncludeOption = X509IncludeOption.None };
+            signer.Certificates.AddRange(chain);
+            signer.SignedAttributes.Add(new AsnEncodedData(new Oid(SigningCertificate), Fingerprint(who.Cert)));
+            try { await Task.Run(() => cms.ComputeSignature(signer, false), ct); } // not silent: Windows asks for a smart card's PIN itself
+            catch (CryptographicException ex) when (ex.HResult is unchecked((int)0x8010006E) or unchecked((int)0x80090036) or unchecked((int)0x800704C7)) { throw new OperationCanceledException(ex.Message, ex); }
+            catch (CryptographicException ex) { throw new IOException(L.En("The key couldn't sign: {0}", ex.Message), ex); }
+            if (clock != null)
+            {
+                var token = await Stamp(clock, cms.SignerInfos[0], ct);
+                cms.SignerInfos[0].AddUnsignedAttribute(new AsnEncodedData(new Oid(TimeStampToken), token.AsSignedCms().Encode()));
+            }
+            return Convert.ToHexString(cms.Encode());
+        }
         if (made.Length > to - from - 2) throw new IOException(L.En("The signature is larger than expected ({0} bytes)", made.Length / 2));
         Encoding.ASCII.GetBytes(made).CopyTo(file, from + 1);
 
         // never hand out a signature that our own check wouldn't accept
-        var seal = await Task.Run(() => Check(file, password, false, ct).LastOrDefault(s => s.From == from), ct);
+        var seal = await Task.Run(() => Check(file, password, null, ct).LastOrDefault(s => s.From == from), ct);
         if (seal == null || seal.Verdict is not (Verdict.Good or Verdict.Unconfirmed)) throw new IOException(L.En("The signature didn't pass its own check, so nothing was saved: {0}", seal?.Headline ?? "?"));
         var dst = Paths.Beside(src, "pdf", "(signed)");
-        try { await File.WriteAllBytesAsync(dst, file, ct); }
-        catch { try { File.Delete(dst); } catch (Exception ex) { Log.Error("half a PDF", ex); } throw; }
+        // whatever happens meanwhile, half a file never has the name of a whole one
+        var half = dst + ".part";
+        try { await File.WriteAllBytesAsync(half, file, ct); File.Move(half, dst); }
+        catch { try { File.Delete(half); } catch (Exception ex) { Log.Error("half a PDF", ex); } throw; }
         return dst;
+    }
+
+    /// <summary>Signing holds the file in memory about three times. Better a clear no than a computer that grinds to a halt.</summary>
+    static void Room(long size)
+    {
+        if (size > 0x7fff_0000 - (64 << 20)) throw new IOException(L.En("PDFs over 2 GB aren't supported here"));
+        var m = GC.GetGCMemoryInfo(GCKind.Any);
+        long free = m.TotalAvailableMemoryBytes - Math.Max(m.MemoryLoadBytes, 0), need = size * 7 / 2;
+        if (size > 50 << 20 && free < need) throw new IOException(L.En("There isn't enough free memory to sign this PDF: it takes {0}, and {1} are free. Close other programs and try again", Paths.HumanSize(need), Paths.HumanSize(Math.Max(0, free))));
     }
 
     internal const string SigningCertificate = "1.2.840.113549.1.9.16.2.47", TimeStampToken = "1.2.840.113549.1.9.16.2.14";
@@ -305,19 +325,20 @@ public static partial class Seals
         edits[fieldId.Num] = (Gen0(fieldId.Num), field);
         int Gen0(int n) => d.Xref.ContainsKey(n) ? Gen(n) : 0;
 
-        using var o = new MemoryStream(d.Bytes.Length + room * 2 + 200_000);
-        o.Write(d.Bytes);
+        // what is appended; places count from the start of the file
+        using var o = new MemoryStream(room * 2 + 200_000);
+        int Here() => checked(d.Bytes.Length + (int)o.Position);
         if (d.Bytes[^1] is not ((byte)'\n' or (byte)'\r')) o.WriteByte((byte)'\n');
         var at = new SortedDictionary<int, Doc.Entry>();
         int from = 0, to = 0, range = 0;
         foreach (var (num, (gen, v)) in edits)
         {
-            at[num] = new(1, checked((int)o.Position), gen);
+            at[num] = new(1, Here(), gen);
             if (num != sig.Num) { Text.Object(o, new(num, gen), v, d.Crypt); continue; }
             var id = new Ref(num, 0);
             void Put(string s) => o.Write(Encoding.ASCII.GetBytes(s));
             Put($"{num} 0 obj\n<</Type /Sig /Filter /Adobe.PPKLite /SubFilter /ETSI.CAdES.detached /ByteRange ");
-            range = (int)o.Position;
+            range = Here();
             Put(new string(' ', 48));
             foreach (var (k, text) in new[] { ("M", Date(now)), ("Name", Certs.Name(cert)), ("Reason", look.Reason.Trim()), ("Location", look.Place.Trim()) })
             {
@@ -326,16 +347,16 @@ public static partial class Seals
                 Text.Put(o, Str.Of(text), d.Crypt == null ? null : b => d.Crypt.Encrypt(b, id, false));
             }
             Put(" /Contents ");
-            from = (int)o.Position;
+            from = Here();
             Put("<" + new string('0', room * 2) + ">");
-            to = (int)o.Position;
+            to = Here();
             Put(">>\nendobj\n");
         }
         // the same kind of table as the file's newest one: readers may refuse a mixture
         var trailer = new Dict();
         foreach (var k in new[] { "Root", "Info", "ID", "Encrypt" }) if (d.Trailer.At(k) is { } v) trailer[k] = v;
         trailer["Prev"] = (long)d.StartXref;
-        int table = checked((int)o.Position);
+        int table = Here();
         if (d.Sections[0].Stream)
         {
             at[next] = new(1, table, 0);
@@ -344,12 +365,13 @@ public static partial class Seals
         }
         else
         {
-            table = checked((int)o.Position);
             trailer["Size"] = (long)next;
             Text.Table(o, at, trailer);
         }
         o.Write(Encoding.ASCII.GetBytes($"startxref\n{table}\n%%EOF\n"));
-        var file = o.ToArray();
+        var file = GC.AllocateUninitializedArray<byte>(Here());
+        d.Bytes.CopyTo(file, 0);
+        o.GetBuffer().AsSpan(0, (int)o.Position).CopyTo(file.AsSpan(d.Bytes.Length));
         Encoding.ASCII.GetBytes($"[0 {from} {to} {file.Length - to}]").CopyTo(file, range);
         return (file, from, to);
     }

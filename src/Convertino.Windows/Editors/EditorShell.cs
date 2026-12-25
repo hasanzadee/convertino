@@ -24,6 +24,8 @@ public abstract class Editor
     public virtual string CancelLabel => L.T("Cancel");
     /// <summary>Esc, before it closes the window; true: it was used for something else.</summary>
     public virtual bool Escape() => false;
+    /// <summary>The window is about to close without saving, whichever way. False: not yet, something was said about it.</summary>
+    public virtual bool Leave() => true;
     /// <summary>More files Save made besides the one it returned.</summary>
     public List<string> Extra { get; } = [];
     /// <summary>What the card says afterwards; null = the title.</summary>
@@ -142,6 +144,7 @@ public sealed class EditorShell : Window
         SourceInitialized += (_, _) => ApplyBackdrop(this, _root);
         StateChanged += (_, _) => _root.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
         Loaded += (_, _) => editor.Opened();
+        Closing += (_, e) => e.Cancel |= !_done.Task.IsCompleted && !editor.Leave();
         Closed += (_, _) => { editor.Closed(); _done.TrySetResult(null); };
         PreviewKeyDown += async (_, e) =>
         {

@@ -101,17 +101,21 @@ sealed class Mix
         foreach (var d in docs)
         {
             var s = new Side { Doc = d, Pages = d.Pages(), Base = _sides.Count == 0 };
-            for (int i = 0; i < s.Pages.Count; i++) if (s.Pages[i].Id is { } r) s.PageAt.TryAdd(r.Num, i);
             _sides.Add(s);
         }
+        // a page that the file lists twice is copied like one that was asked for twice: they turn and go one by one
+        var used = new HashSet<(Side, int)>();
         var slots = new List<Slot>();
         foreach (var p in picks)
         {
             var s = _sides[docs.IndexOf(p.Doc)];
             if (p.Page < 0 || p.Page >= s.Pages.Count) throw new IOException(L.En("This PDF has {0} pages", s.Pages.Count));
             int num = _out.Reserve();
-            slots.Add(new(s, p.Page, num, p.Turn, s.Kept.TryAdd(p.Page, num), p.Size));
+            bool first = s.Kept.TryAdd(p.Page, num);
+            if (s.Pages[p.Page].Id is { } id) { first &= used.Add((s, id.Num)); if (first) s.PageAt[id.Num] = p.Page; }
+            slots.Add(new(s, p.Page, num, p.Turn, first, p.Size));
         }
+        foreach (var s in _sides) for (int i = 0; i < s.Pages.Count; i++) if (s.Pages[i].Id is { } r) s.PageAt.TryAdd(r.Num, i);
         foreach (var s in _sides) Prepare(s);
         foreach (var slot in slots) Annots(slot);
 

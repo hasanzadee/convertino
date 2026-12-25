@@ -569,7 +569,7 @@ public static partial class Seals
         {
             if (f.Kind != "Sig" || f.Filled || f.D.ContainsKey("V") || _now.Object(f.Id.Num) is not Dict d || Gen(_now, f.Id.Num) != Gen(_then, f.Id.Num)) throw new No("");
             if (!Except(f.D, d, "V", "AP", "M") || d.At("M") is not (null or Str) || !Used(f.Id.Num, Places)) throw new No("");
-            if (Locked(_then, f.Name)) throw new No(L.T("A field that a signature had locked was signed afterwards: {0}", Clean(f.Name)));
+            if (Locked(_then, f.Name)) throw new No(L.T("A field that a signature had locked was signed afterwards: {0}", Quoted(f.Name)));
             Claim(f.Id.Num);
             var own = Value(d.At("V"));
             if (_then.Get(f.D.At("Kids")) is not Arr kids) { Widget(f.Id.Num, d, own, f.D); return; }
@@ -689,9 +689,9 @@ public static partial class Seals
                 else if (_fields.TryGetValue(n, out var f))
                 {
                     var d = _now.Object(n) as Dict;
-                    if (f.Kind == "Sig") { if (f.Filled) Bad.Add(L.T("A signature that was there has been changed")); else if (d?.ContainsKey("V") != true) Bad.Add(L.T("Form fields were rebuilt after signing: {0}", Clean(f.Name))); }
-                    else if (d != null && Except(f.D, d, "V", "AP", "AS", "M", "MK", "I", "RV")) Filled.Add(Clean(f.Name));
-                    else Bad.Add(L.T("Form fields were rebuilt after signing: {0}", Clean(f.Name)));
+                    if (f.Kind == "Sig") { if (f.Filled) Bad.Add(L.T("A signature that was there has been changed")); else if (d?.ContainsKey("V") != true) Bad.Add(L.T("Form fields were rebuilt after signing: {0}", Quoted(f.Name))); }
+                    else if (d != null && Except(f.D, d, "V", "AP", "AS", "M", "MK", "I", "RV")) Filled.Add(Quoted(f.Name));
+                    else Bad.Add(L.T("Form fields were rebuilt after signing: {0}", Quoted(f.Name)));
                 }
                 else if (_marks.Contains(n)) Comments++;
                 else if (page >= 0 && _now.Object(n) is Dict now)

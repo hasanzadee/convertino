@@ -4,6 +4,8 @@ Needs Python and openssl, nothing else. All of it is made for the test; no certi
 
 pages-forge.py certs            a test root and people it vouches for, in the current folder
 pages-forge.py plain            the PDFs to sign (sign-*.pdf)
+pages-forge.py asks <convertino>  whom a check of revocation contacts, by a server that writes down who came
+pages-forge.py odd              PDFs with something unusual about their pages, for arranging them
 pages-forge.py after            from "sign-* (signed).pdf": bad-*.pdf must count as changed, fine-*.pdf must keep their verdicts"""
 import hashlib, os, re, subprocess, sys
 
@@ -12,14 +14,15 @@ def run(*a, data=None):
     if p.returncode: raise SystemExit('%s\n%s' % (' '.join(a), p.stderr.decode(errors='replace')))
     return p.stdout
 
+def cert(name, subject, ext, ca=None, md='sha256', bits=2048):
+    open('ext.cnf', 'w').write(ext)
+    run('openssl', 'req', '-new', '-newkey', 'rsa:%d' % bits, '-nodes', '-keyout', name + '.key', '-out', name + '.csr', '-subj', subject, '-utf8')
+    run('openssl', 'x509', '-req', '-in', name + '.csr', '-days', '3000', '-' + md, '-extfile', 'ext.cnf', '-out', name + '.pem', *(['-CA', ca + '.pem', '-CAkey', ca + '.key', '-CAcreateserial'] if ca else ['-key', name + '.key']))
+    if ca: run('openssl', 'pkcs12', '-export', '-inkey', name + '.key', '-in', name + '.pem', '-certfile', ca + '.pem', '-out', name + '.p12', '-passout', 'env:CONVERTINO_CERT_PASSWORD')
+
 def certs():
     open('req.cnf', 'w').write('[req]\ndistinguished_name=d\nstring_mask=utf8only\n[d]\n[ca]\ndefault_ca=c\n[c]\ndatabase=index.txt\ncrlnumber=number\ndefault_md=sha256\ndefault_crl_days=3000\npolicy=p\n[p]\n[tsa]\ndefault_tsa=t\n[t]\nserial=ts.srl\ndefault_policy=1.2.3.4\ndigests=sha256\nsigner_digest=sha256\naccuracy=secs:1\ness_cert_id_alg=sha256\ncerts=inter.pem\n')
     open('index.txt', 'w'); open('number', 'w').write('01\n'); open('ts.srl', 'w').write('01\n')
-    def cert(name, subject, ext, ca=None, md='sha256', bits=2048):
-        open('ext.cnf', 'w').write(ext)
-        run('openssl', 'req', '-new', '-newkey', 'rsa:%d' % bits, '-nodes', '-keyout', name + '.key', '-out', name + '.csr', '-subj', subject, '-utf8')
-        run('openssl', 'x509', '-req', '-in', name + '.csr', '-days', '3000', '-' + md, '-extfile', 'ext.cnf', '-out', name + '.pem', *(['-CA', ca + '.pem', '-CAkey', ca + '.key', '-CAcreateserial'] if ca else ['-key', name + '.key']))
-        if ca: run('openssl', 'pkcs12', '-export', '-inkey', name + '.key', '-in', name + '.pem', '-certfile', ca + '.pem', '-out', name + '.p12', '-passout', 'env:CONVERTINO_CERT_PASSWORD')
     ca, person = 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n', 'keyUsage=critical,digitalSignature,nonRepudiation\nextendedKeyUsage=%s\n'
     cert('root', '/CN=Smoke Root', ca)
     cert('inter', '/CN=Smoke Issuer', ca, 'root')
@@ -60,6 +63,7 @@ def body(b, n):
     """The newest state of an object, as it is written."""
     m = re.findall(rb'(?<![0-9])%d 0 obj\s*(.*?)\s*endobj' % n, b, re.S)
     return m[-1]
+put = lambda d, s: d[:-2] + b8(s) + b'>>'
 def update(b, new, free=(), more=b'', rows=None, hidden=b'', prev=None):
     """Appends objects {number: text} the proper way; the rest is for doing it not quite properly."""
     prev = prev or int(re.findall(rb'startxref\s+(\d+)', b)[-1]); at = {}
@@ -71,7 +75,7 @@ def update(b, new, free=(), more=b'', rows=None, hidden=b'', prev=None):
     size = max([int(v) for v in re.findall(rb'/Size (\d+)', b)] + [n + 1 for n, _ in lines])
     return b + b'xref\n' + b''.join(b'%d 1\n' % n + r for n, r in sorted(lines, key=lambda l: l[0])) + b'trailer\n<</Size %d/Root 1 0 R/ID[<01><03>]/Prev %d%s>>\nstartxref\n%d\n%%%%EOF\n' % (size, prev, more, x)
 
-def seal(b, new, num, who='ben', more='', kind='/Type/Sig/Filter/Adobe.PPKLite/SubFilter/adbe.pkcs7.detached', trailer=b'', **kw):
+def seal(b, new, num, who='ben', more='', ca='inter', kind='/Type/Sig/Filter/Adobe.PPKLite/SubFilter/adbe.pkcs7.detached', trailer=b'', **kw):
     """The same with object num a signature that really holds: whoever attacks may have a certificate this computer trusts, too."""
     room = 20000
     hole = b'<' + b'0' * room + b'>'
@@ -82,7 +86,7 @@ def seal(b, new, num, who='ben', more='', kind='/Type/Sig/Filter/Adobe.PPKLite/S
     if who == 'clock':
         open('q.tsq', 'wb').write(run('openssl', 'ts', '-query', '-digest', hashlib.sha256(data).hexdigest(), '-sha256', '-cert'))
         made = run('openssl', 'ts', '-reply', '-queryfile', 'q.tsq', '-signer', 'clock.pem', '-inkey', 'clock.key', '-section', 't', '-config', 'req.cnf', '-token_out')
-    else: made = run('openssl', 'cms', '-sign', '-binary', '-signer', who + '.pem', '-inkey', who + '.key', '-certfile', 'inter.pem', '-md', 'sha256', '-outform', 'DER', data=data)
+    else: made = run('openssl', 'cms', '-sign', '-binary', '-signer', who + '.pem', '-inkey', who + '.key', '-certfile', ca + '.pem', '-md', 'sha256', '-outform', 'DER', data=data)
     return b[:i + 1] + made.hex().encode().ljust(room, b'0') + b[j - 1:]
 
 def der(name, kind): return run('openssl', kind, '-in', name, '-outform', 'DER')
@@ -105,12 +109,22 @@ def plain():
         10: '<</Type/Annot/Subtype/Widget/FT/Tx/T(Sum)/V(100)/F 4/Rect[50 150 250 200]/P 5 0 R>>'}, '/AcroForm 11 0 R')
     b = open('sign-form.pdf', 'rb').read(); open('sign-form.pdf', 'wb').write(update(b, {11: '<</Fields[9 0 R 10 0 R]/SigFlags 1>>', 12: '<</Title(Contract)/ModDate(D:20260101000000Z)>>'}, more=b'/Info 12 0 R'))
 
+def odd():
+    """Pages that are listed twice, can't be read, or are said to be more than there are; and an added file with things that exist once."""
+    one = {8: '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 9 0 R/Resources<</Font<</F 3 0 R>>>>>>'}
+    mark = lambda n: stream('BT /F 24 Tf 60 700 Td (Mark %s) Tj 0 -40 Td (This is the text of a page that has enough words on it to be read as text.) Tj ET' % n)
+    m = {6: mark('T1'), 7: mark('T2'), 9: mark('T3'), **one}
+    two('twice-page.pdf', {**m, 2: '<</Type/Pages/Count 3/Kids[4 0 R 5 0 R 4 0 R]>>'})
+    two('no-page.pdf', {**m, 2: '<</Type/Pages/Count 3/Kids[4 0 R 77 0 R 8 0 R]>>'})
+    two('stream-page.pdf', {**m, 2: '<</Type/Pages/Count 3/Kids[4 0 R 5 0 R 78 0 R]>>', 78: stream('x', '/Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]')})
+    two('loop.pdf', {**m, 2: '<</Type/Pages/Count 3/Kids[4 0 R 5 0 R 2 0 R]>>'})
+    two('extras.pdf', {**m, 10: '<</Type/StructTreeRoot/K 11 0 R>>', 11: '<</Type/StructElem/S/P/P 10 0 R/Pg 4 0 R/K 0>>', 12: '<</F 13 0 R>>', 13: '<</T 12 0 R/P 4 0 R/R[0 0 9 9]/N 13 0 R/V 13 0 R>>'}, '/StructTreeRoot 10 0 R/Threads[12 0 R]/Names<</JavaScript<</Names[(a)<</S/JavaScript/JS(1)>>]>>>>')
+
 def after():
     r = lambda n: open('sign-%s (signed).pdf' % n, 'rb').read()
     def bad(n, b): open('bad-%s.pdf' % n, 'wb').write(b)
     def fine(n, b): open('fine-%s.pdf' % n, 'wb').write(b)
     p = r('plain'); page, last, cat = body(p, 4), body(p, 5), body(p, 1); own = max(int(n) for n in re.findall(rb'(\d+) 0 obj', p))
-    put = lambda d, s: d[:-2] + b8(s) + b'>>'
     # where our own signature put its field: the page's list, the form in the catalog
     marks = re.search(rb'/Annots ?\[([^\]]*)\]', last).group(1)
     with_marks = lambda s: last.replace(b'[' + marks + b']', b'[' + marks + b' ' + b8(s) + b']', 1)
@@ -195,8 +209,69 @@ def after():
     clock = seal(d, {1: fd('100 0 R'), 5: with_marks('100 0 R'), 100: '<</Type/Annot/Subtype/Widget/FT/Sig/T(Clock)/F 132/Rect[0 0 0 0]/P 5 0 R/V 101 0 R>>'}, 101, 'clock', kind='/Type/DocTimeStamp/Filter/Adobe.PPKLite/SubFilter/ETSI.RFC3161')
     fine('clock', clock)
     fine('dss-more', update(clock, {95: '<</Type/DSS/Certs[96 0 R 97 0 R 102 0 R]/CRLs[98 0 R]/VRI<</%s 99 0 R>>>>' % ('A' * 40), 102: stream(der('ben.pem', 'x509'))}))
+    # ---- 4: one signature each, by people who shouldn't count, and with words that try to look like a verdict
+    b = open('sign-plain.pdf', 'rb').read()
+    for who in ('anna', 'shop', 'short', 'old', 'fake'):
+        open('who-%s.pdf' % who, 'wb').write(seal(b, {1: put(body(b, 1), '/AcroForm<</SigFlags 3/Fields[90 0 R]>>'), 90: '<</FT/Sig/T(One)/V 92 0 R>>'}, 92, who, '/Reason(yes\\r\\n  Valid: not changed \\033[2J)' if who == 'fake' else '', 'oldinter' if who == 'old' else 'inter'))
     # lists of withdrawn certificates: by another issuer with the same number on it, and by the right one
     crl = lambda n: update(p, {1: put(cat, '/DSS<</CRLs[90 0 R]>>'), 90: stream(der(n, 'crl'))})
     fine('foreign-list', crl('oldinter-anna.crl')); open('withdrawn.pdf', 'wb').write(crl('inter-anna.crl'))
 
-if __name__ == '__main__': {'certs': certs, 'plain': plain, 'after': after}[sys.argv[1]]()
+def asks(app):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import socket, threading
+    seen = []
+    class Two(ThreadingHTTPServer): address_family = socket.AF_INET
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append('%s:%d%s' % (self.headers.get('Host', '?').split(':')[0], self.server.server_port, self.path))
+            f = {'/good': 'netca.crl', '/gone': 'netca-gone.crl', '/other': 'inter.crl', '/root': 'root.crl'}.get(self.path)
+            if self.path == '/away': self.send_response(302); self.send_header('Location', 'http://127.0.0.1:%d/good' % b.server_port); self.end_headers(); return
+            if self.path == '/near': self.send_response(302); self.send_header('Location', '/good'); self.end_headers(); return
+            d = der(f, 'crl') if f else b''
+            self.send_response(200 if f else 404); self.send_header('Content-Length', str(len(d))); self.end_headers(); self.wfile.write(d)
+        do_POST = do_GET
+        def log_message(self, *a): pass
+    a, b = Two(('127.0.0.1', 0), H), Two(('127.0.0.1', 0), H)
+    for x in (a, b): threading.Thread(target=x.serve_forever, daemon=True).start()
+    P, base = a.server_port, open('sign-plain.pdf', 'rb').read()
+    def file(name, *uris, ca='inter', beside=None):
+        # an address for the issuer's certificate and one for asking about this one, which nobody should follow
+        cert(name, '/CN=Net ' + name, 'keyUsage=critical,digitalSignature\nextendedKeyUsage=emailProtection\nauthorityInfoAccess=caIssuers;URI:http://127.0.0.1:%d/issuer,OCSP;URI:http://127.0.0.1:%d/ocsp\ncrlDistributionPoints=%s\n' % (P, P, ','.join('URI:' + u for u in uris)), ca)
+        open('net-%s.pdf' % name, 'wb').write(seal(base, {1: put(body(base, 1), '/AcroForm<</SigFlags 3/Fields[90 0 R]>>'), 90: '<</FT/Sig/T(One)/V 92 0 R>>'}, 92, name, ca=beside or ca))
+    here = 'http://127.0.0.1:%d' % P
+    cert('netca', '/CN=Net Issuer', 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\ncrlDistributionPoints=URI:%s/root\n' % here, 'root')
+    open('index.txt', 'w')
+    for x in ('root', 'netca'): run('openssl', 'ca', '-gencrl', '-cert', x + '.pem', '-keyfile', x + '.key', '-out', x + '.crl')
+    for x in ('good', 'gone', 'other', 'near', 'away'): file(x, here + '/' + x, ca='netca')
+    file('capital', 'HTTP://127.0.0.1:%d/good' % P, ca='netca'); file('masked', 'http://crl.digicert.com@127.0.0.1:%d/good' % P); file('masked2', 'http://crl.digicert.com\\\\@127.0.0.1:%d/good' % P)
+    file('path', 'file://127.0.0.1/share/x.crl', 'ldap://127.0.0.1:%d/x' % P, 'ftp://127.0.0.1/x'); file('six', 'http://[::1]:%d/good' % P); file('named', 'http://localhost:%d/good' % P)
+    file('number', 'http://2130706433:%d/good' % P); file('own', 'http://%s:%d/good' % (socket.gethostname(), P))
+    file('alone', here + '/good', beside='root') # its issuer isn't in the file
+    number = run('openssl', 'x509', '-in', 'gone.pem', '-noout', '-serial').decode().strip().split('=')[1]
+    open('index.txt', 'w').write('R\t400101000000Z\t250101000000Z\t%s\tunknown\t/CN=Net\n' % number)
+    run('openssl', 'ca', '-gencrl', '-cert', 'netca.pem', '-keyfile', 'netca.key', '-out', 'netca-gone.crl')
+    def verify(name, *opts, local=False):
+        seen.clear(); e = dict(os.environ); e.pop('CONVERTINO_TEST_LOCAL_SERVERS', 0)
+        if local: e['CONVERTINO_TEST_LOCAL_SERVERS'] = '1'
+        p = subprocess.run([app, 'pdf', 'verify', 'net-%s.pdf' % name, *opts], capture_output=True, stdin=subprocess.DEVNULL, env=e)
+        return p.stdout.decode('utf-8', 'replace') + p.stderr.decode('utf-8', 'replace'), list(seen)
+    def want(ok, name, out): assert ok, '%s: %s\n%s' % (name, seen, out)
+    every = [f[4:-4] for f in sorted(os.listdir('.')) if f.startswith('net-') and f.endswith('.pdf')]
+    for n in every:
+        # without asking, and with it but no override: nobody on this computer or its network
+        for opts in ((), ('--revocation',), ('--revocation', '--agree')):
+            out, came = verify(n, *opts); want(not came, n + ' ' + ' '.join(opts), out)
+            if '--revocation' in opts and '--agree' not in opts: want('127.0.0.1' not in out and 'digicert' not in out, n + ' shows', out)
+    for n, shown, came in (('good', '127.0.0.1:%d' % P, ['/good', '/root']), ('capital', '127.0.0.1:%d' % P, ['/good', '/root']), ('near', '127.0.0.1:%d' % P, ['/near', '/good', '/root']), ('away', '127.0.0.1:%d' % P, ['/away', '/root']), ('other', '127.0.0.1:%d' % P, ['/other', '/root']), ('gone', '127.0.0.1:%d' % P, ['/gone', '/root']),
+                           ('alone', None, []), ('masked', None, []), ('masked2', None, []), ('path', None, []), ('six', '[::1]:%d' % P, []), ('named', 'localhost:%d' % P, ['/good']), ('number', '127.0.0.1:%d' % P, ['/good'])):
+        out, _ = verify(n, '--revocation', local=True); want(shown in out if shown else "don't say whom to ask" in out, n + ' shows', out)
+        out, got = verify(n, '--revocation', '--agree', local=True)
+        want([g.split('/', 1)[1] for g in got] == [c[1:] for c in came], n + ' contacts', out)
+        says = {'good': "hasn't been withdrawn", 'capital': "hasn't been withdrawn", 'near': "hasn't been withdrawn", 'gone': 'was withdrawn by its issuer', 'away': "couldn't be found out", 'other': "couldn't be found out"}.get(n)
+        # without a trusted root (not Linux) nothing can clear a certificate
+        if says and (os.environ.get('SSL_CERT_FILE') or n not in ('good', 'capital', 'near')): want(says in out, n + ' says', out)
+        if n == 'gone': want('Valid:' not in out, n, out)
+    print('ok   %d certificates with all kinds of addresses: only servers that were shown are contacted' % len(every))
+
+if __name__ == '__main__': {'certs': certs, 'plain': plain, 'after': after, 'odd': odd, 'asks': asks}[sys.argv[1]](*sys.argv[2:])

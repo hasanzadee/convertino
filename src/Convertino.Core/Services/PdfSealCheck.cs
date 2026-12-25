@@ -22,6 +22,8 @@ public static partial class Seals
         public string Name { get; internal set; } = "";
         /// <summary>By their certificate, not by what the file claims.</summary>
         public string Signer { get; internal set; } = "";
+        /// <summary>The heading. Always with a label, or a name like "Valid" would look like the verdict.</summary>
+        public string Who => Signer.Length > 0 ? L.T("Signer: {0}", Quoted(Signer)) : L.T("Signature field: {0}", Quoted(Name));
         public Verdict Verdict { get; internal set; } = Verdict.Unknown;
         public string Headline => Verdict switch
         {
@@ -47,27 +49,28 @@ public static partial class Seals
     {
         var src = job.Inputs[0];
         var dst = Paths.Beside(src, "txt", "(signatures)");
-        File.WriteAllText(dst, $"{Path.GetFileName(src)}\n{DateTime.Now.ToString("g", L.Culture)}\n\n" + string.Join("\n\n", seals.Select(Report)) + "\n");
+        File.WriteAllText(dst, $"{Clean(Path.GetFileName(src))}\n{DateTime.Now.ToString("g", L.Culture)}\n\n" + string.Join("\n\n", seals.Select(Report)) + "\n");
         job.Outputs.Add(dst);
         job.Saved = 0;
     }
 
     /// <summary>One signature as plain text.</summary>
-    public static string Report(Seal s) => $"{(s.Signer.Length > 0 ? s.Signer : "?")} [{s.Name}]\n  {s.Headline}\n" + string.Join("\n", s.Lines.Select(l => $"  {l.Tone switch { Tone.Good => "+", Tone.Bad => "!", Tone.Warning => "!", _ => "-" }} {l.Text}"));
+    public static string Report(Seal s) => $"{s.Who} [{s.Name}]\n  {s.Headline}\n" + string.Join("\n", s.Lines.Select(l => $"  {l.Tone switch { Tone.Good => "+", Tone.Bad => "!", Tone.Warning => "!", _ => "-" }} {l.Text}"));
 
-    public static List<Seal> CheckFile(string path, string? password = null, bool online = false, CancellationToken ct = default)
+    /// <param name="ask">The servers that may be asked for lists of withdrawn certificates, as <see cref="Hosts"/> named them; null: nobody.</param>
+    public static List<Seal> CheckFile(string path, string? password = null, IReadOnlyList<string>? ask = null, CancellationToken ct = default)
     {
         if (new FileInfo(path).Length > 0x7fff_0000) throw new IOException(L.En("PDFs over 2 GB aren't supported here"));
-        return Check(File.ReadAllBytes(path), password, online, ct);
+        return Check(File.ReadAllBytes(path), password, ask == null ? null : new(ask), ct);
     }
 
     /// <summary>
-    /// Whom a check of revocation would ask: the addresses written into the certificates. Nobody else is asked, as missing
-    /// certificates aren't downloaded.
+    /// Whom a check of revocation would ask, as "host:port": the addresses of lists written into the certificates, as far as they
+    /// are proper ones. Nobody else is asked, as missing certificates aren't downloaded.
     /// </summary>
     public static List<string> Hosts(string path, string? password = null)
     {
-        var hosts = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        var hosts = new SortedSet<string>(StringComparer.Ordinal);
         var d = Open(path, password);
         foreach (var f in Fields(d))
             if (f.V != null && d.Get(f.V.At("Contents")) is Str s)
@@ -75,23 +78,26 @@ public static partial class Seals
                 {
                     var cms = new SignedCms();
                     cms.Decode(Exact(s.Bytes, out _));
-                    var all = cms.Certificates;
-                    if (cms.SignerInfos.Count > 0 && cms.SignerInfos[0].Certificate is { } signer)
-                    {
-                        // some of the chain may come from this computer
-                        using var chain = new X509Chain();
-                        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
-                        chain.ChainPolicy.DisableCertificateDownloads = true;
-                        chain.ChainPolicy.ExtraStore.AddRange(cms.Certificates);
-                        chain.Build(signer);
-                        foreach (var e in chain.ChainElements) all.Add(e.Certificate);
-                    }
-                    foreach (var c in all)
-                        foreach (var x in c.Extensions.Where(x => x.Oid?.Value is "2.5.29.31" or "1.3.6.1.5.5.7.1.1"))
-                            foreach (Match m in Regex.Matches(System.Text.Encoding.Latin1.GetString(x.RawData), @"(?:https?|ldap)://([A-Za-z0-9.\-]+)")) hosts.Add(m.Groups[1].Value);
+                    if (cms.SignerInfos.Count != 1 || cms.SignerInfos[0].Certificate is not { } signer) continue;
+                    using var chain = Chained(signer, cms.Certificates, null);
+                    foreach (var e in chain.ChainElements.SkipLast(1)) foreach (var u in Withdrawn.Addresses(e.Certificate)) hosts.Add(Withdrawn.Server(u));
                 }
                 catch (Exception ex) when (ex is CryptographicException or AsnContentException) { }
         return [.. hosts];
+    }
+
+    /// <summary>The certificates from this one up to a root. The system may only look at what is here: it fetches nothing, and asks nobody about anything.</summary>
+    static X509Chain Chained(X509Certificate2 cert, X509Certificate2Collection others, DateTimeOffset? at, bool clock = false)
+    {
+        var chain = new X509Chain();
+        var p = chain.ChainPolicy;
+        p.ExtraStore.AddRange(others);
+        p.RevocationMode = X509RevocationMode.NoCheck;
+        p.DisableCertificateDownloads = true;
+        if (at is { } t) p.VerificationTime = t.LocalDateTime;
+        if (clock) p.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.8"));
+        chain.Build(cert);
+        return chain;
     }
 
     /// <summary>The certificate message without the zeros it is padded with.</summary>
@@ -102,7 +108,7 @@ public static partial class Seals
         return b.AsSpan(0, n);
     }
 
-    internal static List<Seal> Check(byte[] file, string? password, bool online, CancellationToken ct)
+    internal static List<Seal> Check(byte[] file, string? password, Withdrawn.Round? ask, CancellationToken ct)
     {
         Doc doc;
         try { doc = new Doc(file, password); }
@@ -112,13 +118,13 @@ public static partial class Seals
         foreach (var f in Fields(doc, pages).Where(f => f.V != null))
         {
             ct.ThrowIfCancellationRequested();
-            var s = new Seal { Name = f.Name, Page = f.Page, Field = f.Id };
-            try { One(doc, f, s, password, online); }
+            var s = new Seal { Name = Clean(f.Name), Page = f.Page, Field = f.Id };
+            try { One(doc, f, s, password, ask, ct); }
             catch (Exception ex) when (ex is IOException or FormatException or CryptographicException or AsnContentException or ArgumentException or OverflowException)
             {
                 Log.Error("signature " + f.Name, ex);
                 (s.Verdict, s.Intact) = (Verdict.Unknown, false);
-                s.Say(Tone.Bad, L.T("Something in it is damaged or not understood: {0}", L.Saved(ex.Message)));
+                s.Say(Tone.Bad, L.T("Something in it is damaged or not understood: {0}", Clean(L.Saved(ex.Message))));
             }
             all.Add(s);
         }
@@ -140,7 +146,7 @@ public static partial class Seals
     }
 
     /// <summary>One signature by itself: does it belong to these bytes, is it genuine, who made it.</summary>
-    static void One(Doc doc, Field f, Seal s, string? password, bool online)
+    static void One(Doc doc, Field f, Seal s, string? password, Withdrawn.Round? ask, CancellationToken ct)
     {
         var v = f.V!;
         var file = doc.Bytes;
@@ -157,7 +163,7 @@ public static partial class Seals
         s.End = (int)(n[2] + n[3]);
 
         var kind = doc.Get(v.At("SubFilter")) is Name k ? k.V : "";
-        if (kind is not ("adbe.pkcs7.detached" or "ETSI.CAdES.detached" or "ETSI.RFC3161")) { s.Say(Tone.Warning, L.T("This kind of signature ({0}) isn't supported here, so it wasn't checked", kind.Length > 0 ? kind : "?")); return; }
+        if (kind is not ("adbe.pkcs7.detached" or "ETSI.CAdES.detached" or "ETSI.RFC3161")) { s.Say(Tone.Warning, L.T("This kind of signature ({0}) isn't supported here, so it wasn't checked", kind.Length > 0 ? Quoted(kind) : "?")); return; }
 
         // ---- the bytes against the signature
         var content = new byte[n[1] + n[3]];
@@ -176,7 +182,7 @@ public static partial class Seals
             if (!token.VerifySignatureForData(content, out cert)) { Broken(L.T("The bytes of the file don't match the signature")); return; }
             others = token.AsSignedCms().Certificates;
             (when, sure) = (token.TokenInfo.Timestamp, true);
-            weak = Weak(token.TokenInfo.HashAlgorithmId.Value);
+            weak = Weak(token);
         }
         else
         {
@@ -189,7 +195,7 @@ public static partial class Seals
             if (cert == null) { s.Say(Tone.Warning, L.T("The signer's certificate isn't in the file, so it can't be checked")); return; }
             try { signer.CheckSignature(others, true); }
             catch (CryptographicException ex) { Log.Info("signature: " + ex.Message); { Broken(L.T("The bytes of the file don't match the signature")); return; } }
-            weak = Weak(signer.DigestAlgorithm.Value);
+            weak = Weak(signer);
             // a newer signature names its certificate by fingerprint: another one with the same key must not take its place
             foreach (var a in signer.SignedAttributes)
                 if (a.Oid?.Value == SigningCertificate && a.Values.Count > 0 && !Names(a.Values[0].RawData, cert)) { Broken(L.T("The certificate in the file isn't the one it was signed with")); return; }
@@ -198,9 +204,9 @@ public static partial class Seals
             foreach (var a in signer.UnsignedAttributes)
                 if (a.Oid?.Value == TimeStampToken && a.Values.Count > 0 && Rfc3161TimestampToken.TryDecode(a.Values[0].RawData, out var token, out _) && token.VerifySignatureForSignerInfo(signer, out var tsa) && tsa != null)
                 {
-                    var (ok, _) = Known(tsa, token.AsSignedCms().Certificates, token.TokenInfo.Timestamp, false, null);
-                    if (ok && !Weak(token.TokenInfo.HashAlgorithmId.Value)) { (when, sure) = (token.TokenInfo.Timestamp, true); s.Say(Tone.Good, L.T("Time confirmed by {0}: {1}", Certs.Name(tsa), Local(when.Value))); }
-                    else s.Say(Tone.Warning, L.T("It has a time from {0}, but this computer doesn't trust that server", Certs.Name(tsa)));
+                    bool ok = Known(doc, tsa, token.AsSignedCms().Certificates, token.TokenInfo.Timestamp, null, null, ct);
+                    if (ok && !Weak(token)) { (when, sure) = (token.TokenInfo.Timestamp, true); s.Say(Tone.Good, L.T("Time confirmed by {0}: {1}", Quoted(Certs.Name(tsa)), Local(when.Value))); }
+                    else s.Say(Tone.Warning, L.T("It has a time from {0}, but this computer doesn't trust that server", Quoted(Certs.Name(tsa))));
                 }
         }
         if (cert == null) { s.Say(Tone.Warning, L.T("The signer's certificate isn't in the file, so it can't be checked")); return; }
@@ -223,10 +229,8 @@ public static partial class Seals
         if (!s.Clock) s.Say(Tone.Note, when == null ? L.T("It doesn't say when it was signed") : sure ? L.T("Signed on {0}", Local(when.Value)) : L.T("Signed on {0} by the clock of the signer's computer: nobody confirmed the time", Local(when.Value)));
         else s.Say(Tone.Note, L.T("A time stamp for the whole document: {0}", Local(when!.Value)));
         foreach (var (key, label) in new[] { ("Reason", "Reason: {0}"), ("Location", "Place: {0}") })
-            if (doc.Get(v.At(key)) is Str { Bytes.Length: > 0 } t) s.Say(Tone.Note, key == "Reason" ? L.T("Reason: {0}", Short(t.Text)) : L.T("Place: {0}", Short(t.Text)));
-        var gone = Listed(doc, cert);
-        var (trusted, told) = Known(cert, others, sure ? when : null, online, s, s.Clock);
-        if (gone) { trusted = false; s.Say(Tone.Bad, L.T("The certificate was withdrawn, says a list inside the file")); }
+            if (doc.Get(v.At(key)) is Str { Bytes.Length: > 0 } t) s.Say(Tone.Note, key == "Reason" ? L.T("Reason: {0}", Quoted(t.Text)) : L.T("Place: {0}", Quoted(t.Text)));
+        var trusted = Known(doc, cert, others, sure ? when : null, ask, s, ct, s.Clock);
         if (weak) { trusted = false; s.Say(Tone.Bad, L.T("It uses an outdated method (SHA-1 or MD5) that can be forged")); }
         s.Trusted = trusted;
         s.Verdict = trusted ? Verdict.Good : Verdict.Unconfirmed;
@@ -241,8 +245,13 @@ public static partial class Seals
         return Short(Regex.Replace(o.ToString(), @"\s+", " ").Trim());
     }
 
+    /// <summary>Somebody else's words, marked as such.</summary>
+    internal static string Quoted(string s) => "“" + Clean(s).Replace('“', '"').Replace('”', '"') + "”";
+
     static string Short(string s) => s.Length > 200 ? s[..200] + "…" : s;
     static string Local(DateTimeOffset t) => t.ToLocalTime().ToString("g", L.Culture);
+    static bool Weak(SignerInfo s) => Weak(s.DigestAlgorithm.Value) || !Certs.Strong(s.SignatureAlgorithm.Value);
+    static bool Weak(Rfc3161TimestampToken t) => Weak(t.TokenInfo.HashAlgorithmId.Value) || t.AsSignedCms().SignerInfos is not [var s] || Weak(s);
     static bool Weak(string? hash) => hash is not ("2.16.840.1.101.3.4.2.1" or "2.16.840.1.101.3.4.2.2" or "2.16.840.1.101.3.4.2.3" or "2.16.840.1.101.3.4.2.8" or "2.16.840.1.101.3.4.2.9" or "2.16.840.1.101.3.4.2.10");
 
     static bool Names(byte[] attribute, X509Certificate2 cert)
@@ -264,54 +273,54 @@ public static partial class Seals
     }
 
     /// <summary>Does this computer trust the certificate, at the confirmed time if there is one?</summary>
+    /// <param name="ask">Whom to ask if it was withdrawn; null: nobody.</param>
     /// <param name="s">Where to say what was found; null for a quiet look at a time server.</param>
-    static (bool, bool) Known(X509Certificate2 cert, X509Certificate2Collection others, DateTimeOffset? at, bool online, Seal? s, bool clock = true)
+    static bool Known(Doc d, X509Certificate2 cert, X509Certificate2Collection others, DateTimeOffset? at, Withdrawn.Round? ask, Seal? s, CancellationToken ct, bool clock = true)
     {
-        using var chain = new X509Chain();
-        var p = chain.ChainPolicy;
-        p.ExtraStore.AddRange(others);
-        p.RevocationMode = online ? X509RevocationMode.Online : X509RevocationMode.NoCheck;
-        p.RevocationFlag = X509RevocationFlag.ExcludeRoot;
-        p.UrlRetrievalTimeout = TimeSpan.FromSeconds(15);
-        p.DisableCertificateDownloads = true;
-        if (at is { } t) p.VerificationTime = t.LocalDateTime;
-        if (clock) p.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.8"));
-        chain.Build(cert);
+        using var chain = Chained(cert, others, at, clock);
         var all = chain.ChainStatus.Aggregate(X509ChainStatusFlags.NoError, (a, c) => a | c.Status);
-        const X509ChainStatusFlags asked = X509ChainStatusFlags.RevocationStatusUnknown | X509ChainStatusFlags.OfflineRevocation;
-        bool ok = (all & ~asked) == 0 && chain.ChainElements.Count > 0;
+        var links = chain.ChainElements.Select(e => e.Certificate).ToList();
+        bool ok = all == 0 && links.Count > 0, whole = (all & (X509ChainStatusFlags.UntrustedRoot | X509ChainStatusFlags.PartialChain)) == 0;
         // the certificates in the file aren't covered by the signature: a copy that differs from the real one was tampered with
-        if (others.Any(o => chain.ChainElements.Any(e => e.Certificate.SerialNumber == o.SerialNumber && e.Certificate.IssuerName.RawData.AsSpan().SequenceEqual(o.IssuerName.RawData) && !e.Certificate.RawData.AsSpan().SequenceEqual(o.RawData))))
+        if (others.Any(o => links.Any(e => e.SerialNumber == o.SerialNumber && e.IssuerName.RawData.AsSpan().SequenceEqual(o.IssuerName.RawData) && !e.RawData.AsSpan().SequenceEqual(o.RawData))))
         {
             ok = false;
             s?.Say(Tone.Bad, L.T("A certificate in the file is damaged or was tampered with"));
         }
-        if (s == null) return (ok, false);
+        // one weak link, and anybody could have made the certificates below it
+        bool weak = links.Where((c, i) => !Certs.Strong(c, whole && i == links.Count - 1)).Any();
+        ok &= !weak;
+        // lists that came along in the file; they can only speak against it, as whoever made the file chose them
+        var lists = Lists(d);
+        bool gone = false;
+        for (int i = 0; i + 1 < links.Count && !gone; i++) gone = lists.Any(l => Withdrawn.Look(l, links[i], links[i + 1]) == Withdrawn.Answer.Gone);
+        if (gone) { ok = false; s?.Say(Tone.Bad, L.T("The certificate was withdrawn, says a list inside the file")); }
+        if (s == null) return ok;
 
-        if (!clock && !Certs.ForSigning(cert)) { ok = false; s.Say(Tone.Bad, L.T("This certificate isn't meant for signing documents")); }
+        bool fit = clock || Certs.ForSigning(cert);
+        if (!fit) { ok = false; s.Say(Tone.Bad, L.T("This certificate isn't meant for signing documents")); }
+        if (weak) s.Say(Tone.Bad, L.T("A certificate it depends on uses an outdated method (SHA-1 or MD5) or a key that is too short, so it can be forged"));
         if ((all & X509ChainStatusFlags.NotTimeValid) != 0)
             s.Say(Tone.Bad, at == null && DateTime.Now > cert.NotAfter ? L.T("The certificate ended on {0}. Whether it was signed before that can't be shown", cert.NotAfter.ToString("d", L.Culture)) : L.T("A certificate it depends on had ended or not begun at that time"));
-        if ((all & X509ChainStatusFlags.Revoked) != 0) s.Say(Tone.Bad, L.T("The certificate was withdrawn by its issuer"));
-        if ((all & (X509ChainStatusFlags.UntrustedRoot | X509ChainStatusFlags.PartialChain)) != 0)
-            s.Say(Tone.Warning, Certs.SelfSigned(cert) ? L.T("The certificate is self-made: anyone can make one with any name") : L.T("This computer doesn't know who issued the certificate ({0})", cert.GetNameInfo(X509NameType.SimpleName, true)));
-        else if (!ok && (all & (X509ChainStatusFlags.NotTimeValid | X509ChainStatusFlags.Revoked)) == 0 && Certs.ForSigning(cert)) s.Say(Tone.Bad, L.T("The chain of certificates isn't in order"));
-        else if (ok) s.Say(Tone.Good, L.T("The certificate was issued by {0}, which this computer trusts", cert.GetNameInfo(X509NameType.SimpleName, true)));
-        if (!online) s.Say(Tone.Note, L.T("Not checked: whether the certificate was withdrawn. That needs the internet"));
-        else if ((all & X509ChainStatusFlags.Revoked) != 0) { }
-        else if ((all & asked) != 0) s.Say(Tone.Warning, L.T("Whether the certificate was withdrawn couldn't be found out"));
+        if (!whole)
+            s.Say(Tone.Warning, Certs.SelfSigned(cert) ? L.T("The certificate is self-made: anyone can make one with any name") : L.T("This computer doesn't know who issued the certificate ({0})", Quoted(Certs.Issuer(cert))));
+        else if (all != 0 && (all & X509ChainStatusFlags.NotTimeValid) == 0 && fit) s.Say(Tone.Bad, L.T("The chain of certificates isn't in order"));
+        else if (ok) s.Say(Tone.Good, L.T("The certificate was issued by {0}, which this computer trusts", Quoted(Certs.Issuer(cert))));
+
+        if (ask == null) { if (!gone) s.Say(Tone.Note, L.T("Not checked: whether the certificate was withdrawn. That needs the internet")); return ok; }
+        var answers = links.SkipLast(1).Select((c, i) => ask.Ask(c, links[i + 1], ct)).ToList();
+        if (answers.Contains(Withdrawn.Answer.Gone)) { ok = false; s.Say(Tone.Bad, L.T("The certificate was withdrawn by its issuer")); }
+        else if (answers.Count == 0 || !whole || answers.Contains(Withdrawn.Answer.Unknown)) s.Say(Tone.Warning, L.T("Whether the certificate was withdrawn couldn't be found out"));
         else if (ok) s.Say(Tone.Good, L.T("The certificate hasn't been withdrawn"));
-        return (ok, true);
+        return ok;
     }
 
     /// <summary>Lists of withdrawn certificates that came along in the file, for checking without the internet.</summary>
-    static bool Listed(Doc d, X509Certificate2 cert)
+    static List<byte[]> Lists(Doc d)
     {
         var lists = new List<byte[]>();
         if (d.Get(d.DictAt(d.Root.At("DSS"))?.At("CRLs")) is Arr a) foreach (var c in a.Take(200)) if (d.Get(c) is Strm s) try { lists.Add(d.Decode(s)); } catch (FormatException) { }
-        foreach (var l in lists)
-            try { if (CertificateRevocationListBuilder.Load(l, out _).RemoveEntry(cert.SerialNumberBytes.Span)) return true; }
-            catch (Exception ex) when (ex is CryptographicException or ArgumentException) { }
-        return false;
+        return lists;
     }
 
     // ---------- what happened after signing ----------

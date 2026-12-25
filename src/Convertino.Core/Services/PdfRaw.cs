@@ -687,13 +687,26 @@ sealed class Doc
 
     static readonly string[] Handed = ["Resources", "MediaBox", "CropBox", "Rotate"];
 
+    /// <summary>Entries of the page tree that <see cref="Pages"/> could make nothing of.</summary>
+    public int Unread { get; private set; }
+
+    /// <summary>All pages in their order. One that is listed twice is there twice.</summary>
     public List<Page> Pages()
     {
         var list = new List<Page>();
+        // only what is above: a loop has to end, but the same page may come again
         var seen = new HashSet<int>();
+        int steps = 0;
+        Unread = 0;
         void Walk(object? at, Dict above, int depth)
         {
-            if (depth > 200 || list.Count >= 200_000 || at is Ref r && !seen.Add(r.Num) || Get(at) is not Dict d) return;
+            if (depth > 200 || list.Count >= 200_000 || ++steps > 1_000_000) { Unread++; return; }
+            if (at is Ref r && !seen.Add(r.Num)) { Unread++; return; }
+            try { if (Get(at) is Dict d) Take(at, d, above, depth); else Unread++; }
+            finally { if (at is Ref q) seen.Remove(q.Num); }
+        }
+        void Take(object? at, Dict d, Dict above, int depth)
+        {
             var all = new Dict(d);
             foreach (var k in Handed) if (Get(d.At(k)) == null && above.At(k) is { } v) all[k] = v;
             if (Get(d.At("Kids")) is Arr kids && d.At("Type") is not Name { V: "Page" })

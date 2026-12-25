@@ -463,9 +463,15 @@ sealed class PagesEditor : PdfEditor
     {
         if (_large.IsVisible) { Small(); return true; }
         if (_board.Cancel()) { _table.InvalidateVisual(); return true; }
-        if (!_deck.Edited || _sure) return false;
-        Say(L.T("Press Esc again to close without saving"));
-        return _sure = true;
+        return false;
+    }
+
+    public override bool Leave()
+    {
+        if (!_deck.Edited || _sure) return true;
+        Say(L.T("The changes aren't saved. Close once more to leave without saving"), true);
+        _sure = true;
+        return false;
     }
 
     public override void OnKey(KeyEventArgs e)

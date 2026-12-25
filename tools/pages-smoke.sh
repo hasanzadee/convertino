@@ -6,6 +6,7 @@ set -euo pipefail
 export CONVERTINO_LANG=en CONVERTINO_CERT_PASSWORD=only-for-this-test
 BIN="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 HERE="$(cd "$(dirname "$0")" && pwd)"; command -v cygpath > /dev/null && HERE="$(cygpath -m "$HERE")"
+BINW="$BIN"; command -v cygpath > /dev/null && BINW="$(cygpath -m "$BIN")"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 export CONVERTINO_APPDATA="$W/appdata"; mkdir -p "$CONVERTINO_APPDATA" "$W/w"
 command -v cygpath > /dev/null && CONVERTINO_APPDATA="$(cygpath -w "$CONVERTINO_APPDATA")"
@@ -110,6 +111,21 @@ refused pdf pages junk.pdf --order 1; refused pdf pages a.pdf --order 12; refuse
 cmp a.pdf before.pdf || fail "the original was changed"
 echo "ok   refused: junk, pages that aren't there, no pages left"
 
+echo "== odd pages"
+"$PY" "$HERE/pages-forge.py" odd
+run pdf pages twice-page.pdf --rotate 1:90; order 'twice-page (pages).pdf' 'T1 T2 T1'
+[ "$("$BIN" pdf pages 'twice-page (pages).pdf' | tr -d '\r' | awk '{print $2 $3 $4}' | tr '\n' ' ')" = '297x210 210x297 210x297 ' ] || { "$BIN" pdf pages 'twice-page (pages).pdf'; fail "turning one use of a page turned the other"; }
+run pdf pages twice-page.pdf --delete 1 --rotate 2:180; order 'twice-page (pages) (2).pdf' 'T2 T1'
+for f in no-page:T3,T1 stream-page:T2,T1; do
+  run pdf pages ${f%%:*}.pdf --order last-1; order "${f%%:*} (pages).pdf" "$(echo ${f#*:} | tr , ' ')"
+  grep -q 'should have 3 pages, but 2 could be read' run.log || { cat run.log; fail "${f%%:*}.pdf: nothing said about the page that is missing"; }
+done
+run pdf pages loop.pdf --order last-1; order 'loop (pages).pdf' 'T2 T1'
+run pdf pages broken.pdf --delete 1; grep -q 'is damaged' run.log || { cat run.log; fail "nothing said about the damage"; }
+run pdf pages a.pdf extras.pdf --delete 2-9; for w in 'tags for screen readers' 'scripts of added' 'article threads'; do grep -q "$w" run.log || { cat run.log; fail "nothing said about: $w"; }; done
+run pdf pages extras.pdf --order 2,1; grep -q 'article threads' run.log && ! grep -q 'tags for screen' run.log || { cat run.log; fail "what one file loses"; }
+rm -f *'(pages)'*.pdf; echo "ok   what is missing, damaged or left out is said"
+
 echo "== petals"
 offers a.pdf 'pages certsign'; offers 'a.pdf b.pdf' 'pages'
 
@@ -179,6 +195,8 @@ if command -v openssl > /dev/null; then
   verdicts() { "$BIN" pdf verify "$1" > out.log 2>&1 && code=0 || code=$?; grep -A1 '^[^ ].*\]\r\?$' out.log | grep '^  ' || true; }
   for f in bad-*.pdf; do
     verdicts "$f" > v.log
+    # over a signature that isn't confirmed itself, a stranger's visible one is pointed out, no more
+    if [ "$f" = bad-second-by-a-stranger.pdf ] && [ "$GOOD" != 'Valid: ' ]; then says 'it can cover what was there'; continue; fi
     if [ "$code" = 0 ] || head -1 v.log | grep -qE 'Valid|Not changed since'; then cat out.log; fail "$f passed"; fi
   done
   echo "ok   $(ls bad-*.pdf | wc -l | tr -d ' ') files changed after signing are caught"
@@ -192,6 +210,12 @@ if command -v openssl > /dev/null; then
   verdicts 'sign-plain (signed) (signed) (signed).pdf' > v.log; [ "$(grep -c "^  $GOOD" v.log)" = 3 ] || { cat out.log; fail "three signatures in turn"; }
   echo "ok   $(ls fine-*.pdf | wc -l | tr -d ' ') files with only allowed additions hold, and three signatures in turn"
   verdicts withdrawn.pdf > /dev/null; says 'was withdrawn, says a list'
+  verdicts who-anna.pdf | grep -q "^  $GOOD" || fail "who-anna.pdf should hold"
+  for w in 'shop:meant for signing' 'short:too short' 'old:SHA-1'; do verdicts "who-${w%%:*}.pdf" | grep -q 'Valid' && fail "who-${w%%:*}.pdf counts"; says "${w#*:}"; done
+  verdicts who-fake.pdf > /dev/null; says '“Real Name .* + Second Name”'
+  if LC_ALL=C tr -d '\r' < out.log | LC_ALL=C grep -qE $'\x1b|\xe2\x80\xae|^ *Valid: not changed since it was signed$'; then cat -v out.log; fail "a name or a reason passes for a line of the report"; fi
+  echo "ok   a website's certificate, short keys, SHA-1 in the chain and names like a verdict don't count"
+  "$PY" "$FORGE" asks "$BINW" || fail "whom a check of revocation asks"
   unset SSL_CERT_FILE SSL_CERT_DIR; cd ..
 else echo "no openssl here: forged files skipped"; fi
 run pdf pages 'a (signed).pdf' --order 2-3; grep -q '/ByteRange' 'a (signed) (pages).pdf' && fail "a dead signature was kept"
