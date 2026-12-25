@@ -23,8 +23,6 @@ sealed class Str(byte[] bytes, bool hex = false)
     public bool Hex => hex;
     /// <summary>Where it stands in the file, brackets included.</summary>
     public int From, To;
-    /// <summary>A hex string with something other than hex digits and blanks in it.</summary>
-    public bool Odd;
 
     /// <summary>A text for people: UTF-16 or UTF-8 with a mark in front, else Latin letters.</summary>
     public string Text => Bytes is [0xFE, 0xFF, ..] ? Encoding.BigEndianUnicode.GetString(Bytes, 2, Bytes.Length - 2) : Bytes is [0xFF, 0xFE, ..] ? Encoding.Unicode.GetString(Bytes, 2, Bytes.Length - 2)
@@ -79,10 +77,6 @@ sealed class Strm
 sealed class Lexer(byte[] b, int at, int end)
 {
     public int At = at;
-    /// <summary>A dictionary had a key twice, however deep.</summary>
-    public bool Twice;
-    /// <summary>Something was passed over or guessed: another reader may see something else here.</summary>
-    public bool Loose;
     int _depth;
     const int Deepest = 500;
 
@@ -141,7 +135,6 @@ sealed class Lexer(byte[] b, int at, int end)
                     if (v is Word w)
                     {
                         if (w.V is "endobj" or "endstream" or "obj") throw new FormatException("an array without an end");
-                        Loose = true;
                         continue;
                     }
                     a.Add(v);
@@ -164,7 +157,6 @@ sealed class Lexer(byte[] b, int at, int end)
         int from = At;
         while (At < end && (Digit(b[At]) || b[At] is (byte)'+' or (byte)'-' or (byte)'.')) At++;
         var span = b.AsSpan(from, At - from);
-        Loose |= span.LastIndexOfAny((byte)'+', (byte)'-') > 0 || span.Count((byte)'.') > 1 || !span.ContainsAnyInRange((byte)'0', (byte)'9');
         if (span.Contains((byte)'.') || !long.TryParse(span, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var v)) return new Real(Encoding.ASCII.GetString(span));
         // "12 0 R"
         if (v is >= 0 and <= int.MaxValue && Digit(span[0]) && At < end && Blank(b[At]))
@@ -189,7 +181,7 @@ sealed class Lexer(byte[] b, int at, int end)
         while (At < end && !Blank(b[At]) && !Stop(b[At]))
         {
             if (b[At] == '#' && At + 2 < end && Nibble(b[At + 1]) is >= 0 and var hi && Nibble(b[At + 2]) is >= 0 and var lo) { sb.Append((char)(hi * 16 + lo)); At += 3; }
-            else { Loose |= b[At] == '#'; sb.Append((char)b[At++]); }
+            else sb.Append((char)b[At++]);
         }
         return new(sb.ToString());
     }
@@ -225,18 +217,16 @@ sealed class Lexer(byte[] b, int at, int end)
     Str Hex()
     {
         int from = At++, half = -1;
-        bool odd = false;
         var o = new List<byte>();
         for (; At < end && b[At] != '>'; At++)
         {
             int n = Nibble(b[At]);
-            if (n < 0) { odd |= !Blank(b[At]); continue; }
+            if (n < 0) continue;
             if (half < 0) half = n; else { o.Add((byte)(half * 16 + n)); half = -1; }
         }
         if (At >= end) throw new FormatException("a string without an end");
         if (half >= 0) o.Add((byte)(half * 16));
-        Loose |= odd;
-        return new([.. o], true) { From = from, To = ++At, Odd = odd };
+        return new([.. o], true) { From = from, To = ++At };
     }
 
     Dict Dictionary()
@@ -252,15 +242,14 @@ sealed class Lexer(byte[] b, int at, int end)
             {
                 // a stray value: past it, unless the object is over
                 if (Value() is Word { V: "endobj" or "stream" or "endstream" or "obj" }) throw new FormatException("a dictionary without an end");
-                Loose = true;
                 continue;
             }
             var key = Named().V;
             Skip();
-            if (At + 1 < end && b[At] == '>' && b[At + 1] == '>') { d[key] = null; Loose = true; continue; }
+            if (At + 1 < end && b[At] == '>' && b[At + 1] == '>') { d[key] = null; continue; }
             var v = Value();
-            if (v is Word w) { if (w.V is "endobj" or "stream") throw new FormatException("a dictionary without an end"); v = null; Loose = true; }
-            if (!d.TryAdd(key, v)) { d.Twice = Twice = Loose = true; d[key] = v; }
+            if (v is Word w) { if (w.V is "endobj" or "stream") throw new FormatException("a dictionary without an end"); v = null; }
+            if (!d.TryAdd(key, v)) { d.Twice = true; d[key] = v; }
         }
         _depth--;
         return d;
@@ -269,31 +258,23 @@ sealed class Lexer(byte[] b, int at, int end)
 
 /// <summary>
 /// A PDF opened for reading its objects one by one, exactly as they are in the file. For what PDFsharp has no way to do: pages
-/// taken over without decoding anything, changes appended behind a signature, and judging a signature by the bytes. Damaged
-/// cross-reference tables are rebuilt by looking for the objects; <see cref="Repaired"/> says so.
+/// taken over without decoding anything, and changes appended behind a signature. Damaged cross-reference tables are rebuilt by
+/// looking for the objects; <see cref="Repaired"/> says so.
 /// </summary>
 sealed class Doc
 {
     /// <param name="Kind">1: at a place in the file. 2: number <paramref name="Index"/> in object stream <paramref name="Where"/>. 0: free.</param>
     public readonly record struct Entry(int Kind, int Where, int Index);
     /// <summary>One cross-reference section: where it is, whether it is a stream, and what it lists.</summary>
-    /// <param name="Loose">It lists something twice, or in a way readers take differently.</param>
-    public sealed record Section(int At, bool Stream, Dict Trailer, Dictionary<int, Entry> Entries, bool Loose);
+    public sealed record Section(int At, bool Stream, Dict Trailer, Dictionary<int, Entry> Entries);
 
     public byte[] Bytes { get; }
-    /// <summary>Only this much of the bytes is looked at: an earlier state of the file, for signatures.</summary>
-    public int End { get; }
+    int End => Bytes.Length;
     public Dictionary<int, Entry> Xref { get; private set; } = [];
     public Dict Trailer { get; private set; } = [];
     /// <summary>Newest first.</summary>
     public List<Section> Sections { get; } = [];
     public bool Repaired { get; private set; }
-    /// <summary>Read, but something wasn't where the file said.</summary>
-    public bool Odd { get; private set; }
-    /// <summary>In what was read so far a dictionary had a key twice: readers disagree about which one counts.</summary>
-    public bool Twice { get; private set; }
-    /// <summary>Objects read so far that another program may read differently.</summary>
-    public HashSet<int> Loose { get; } = [];
     public Crypt? Crypt { get; private set; }
     public int StartXref { get; private set; } = -1;
 
@@ -311,10 +292,9 @@ sealed class Doc
     }
 
     /// <exception cref="PasswordNeeded">It is encrypted and this isn't the password.</exception>
-    public Doc(byte[] bytes, string? password = null, int end = -1, bool repair = true)
+    public Doc(byte[] bytes, string? password = null)
     {
         Bytes = bytes;
-        End = end < 0 ? bytes.Length : end;
         try
         {
             ReadChain();
@@ -324,7 +304,6 @@ sealed class Doc
         }
         catch (Exception ex) when (ex is FormatException or IndexOutOfRangeException or ArgumentException or OverflowException or InvalidDataException)
         {
-            if (!repair) throw new IOException(Damaged, ex);
             Log.Info("pdf: rebuilding the cross-reference table (" + ex.Message + ")");
             Rebuild(password);
         }
@@ -382,7 +361,6 @@ sealed class Doc
         if (at < 0 || at >= End) throw new FormatException("xref outside the file");
         var x = new Lexer(Bytes, at, End);
         var list = new Dictionary<int, Entry>();
-        bool loose = false;
         if (x.Eat("xref"u8))
         {
             while (x.Int() is { } first)
@@ -394,12 +372,11 @@ sealed class Doc
                     bool used = x.Eat("n"u8);
                     if (!used && !x.Eat("f"u8)) throw new FormatException("xref");
                     // some programs write objects they don't have as "in use at 0"
-                    loose |= !list.TryAdd(first + i, used && where > 0 ? new(1, where, gen) : default) || used && where == 0;
+                    list.TryAdd(first + i, used && where > 0 ? new(1, where, gen) : default);
                 }
             }
             if (!x.Eat("trailer"u8) || x.Value() is not Dict t) throw new FormatException("no trailer");
-            Twice |= x.Twice;
-            return new(at, false, t, list, loose || x.Loose);
+            return new(at, false, t, list);
         }
         if (Read(at, out _) is not Strm s || s.D.At("W") is not Arr { Count: >= 3 } w) throw new FormatException("no xref here");
         var data = Decode(s);
@@ -407,20 +384,18 @@ sealed class Doc
         int row = width.Sum(), p = 0;
         if (row == 0) throw new FormatException("xref");
         var index = s.D.At("Index") as Arr ?? [0L, s.D.At("Size")];
-        long rows = 0;
         for (int k = 0; k + 1 < index.Count; k += 2)
         {
             if (index[k] is not long first || index[k + 1] is not long count) throw new FormatException("xref");
-            rows += count;
             for (long i = 0; i < count && p + row <= data.Length; i++)
             {
                 long Field(int f) { long v = 0; for (int j = 0; j < width[f]; j++) v = v << 8 | data[p++]; return v; }
                 long kind = width[0] == 0 ? 1 : Field(0), a = Field(1), c = Field(2);
                 if (first + i is < 0 or > 20_000_000) throw new FormatException("xref");
-                loose |= !list.TryAdd((int)(first + i), kind is 1 or 2 ? new((int)kind, checked((int)a), (int)Math.Min(c, int.MaxValue)) : default) || kind > 2;
+                list.TryAdd((int)(first + i), kind is 1 or 2 ? new((int)kind, checked((int)a), (int)Math.Min(c, int.MaxValue)) : default);
             }
         }
-        return new(at, true, s.D, list, loose || w.Count != 3 || index.Count % 2 != 0 || rows * row != data.Length);
+        return new(at, true, s.D, list);
     }
 
     /// <summary>The object that starts here.</summary>
@@ -430,10 +405,8 @@ sealed class Doc
         if (x.Int() is not { } num || x.Int() is not { } gen || !x.Eat("obj"u8)) throw new FormatException("no object here");
         id = new(num, gen);
         var v = x.Value();
-        Twice |= x.Twice;
-        if (x.Loose) Loose.Add(num);
-        if (v is Word w) { if (w.V != "endobj") Loose.Add(num); return null; } // "endobj": empty
-        if (v is not Dict d || !x.Eat("stream"u8)) { if (!x.Eat("endobj"u8)) Loose.Add(num); return v; }
+        if (v is Word) return null; // "endobj": empty
+        if (v is not Dict d || !x.Eat("stream"u8)) return v;
         int from = x.At;
         if (from < End && Bytes[from] == '\r') from++;
         if (from < End && Bytes[from] == '\n') from++;
@@ -447,7 +420,6 @@ sealed class Doc
         }
         if (len < 0 || !Ends(from + len))
         {
-            Odd = true;
             int i = Bytes.AsSpan(from, End - from).IndexOf("endstream"u8);
             if (i < 0) i = Bytes.AsSpan(from, End - from).IndexOf("endobj"u8);
             if (i < 0) i = End - from;
@@ -482,7 +454,7 @@ sealed class Doc
             }
             else v = Packed(e.Where, num);
         }
-        catch (FormatException ex) { Log.Info($"pdf: object {num}: {ex.Message}"); Odd = true; v = null; }
+        catch (FormatException ex) { Log.Info($"pdf: object {num}: {ex.Message}"); v = null; }
         finally { _busy.Remove(num); }
         return _known[num] = v;
     }
@@ -500,12 +472,9 @@ sealed class Doc
             _packed[pack] = data;
         }
         foreach (var (id, at) in _packs[pack])
-            if (id == num && at < data.Length) { var x = new Lexer(data, at, data.Length); var v = x.Value(); Twice |= x.Twice; if (x.Loose || v is Word) Loose.Add(num); return v is Word ? null : v; }
+            if (id == num && at < data.Length) { var v = new Lexer(data, at, data.Length).Value(); return v is Word ? null : v; }
         return null;
     }
-
-    /// <summary>What an object stream says it holds, in its order.</summary>
-    public List<int> Inside(int pack) { try { Packed(pack, -1); return [.. _packs[pack].Select(p => p.Num)]; } catch (Exception ex) when (ex is FormatException or OverflowException) { return []; } }
 
     /// <summary>Everything the object streams hold unpacked can go once the reading is over.</summary>
     public void Forget() { _packed.Clear(); _packs.Clear(); }

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Arranging the pages of PDFs, signing them with a certificate and checking signatures, end to end.
+# Arranging the pages of PDFs, signing them with a certificate, end to end.
 #   tools/pages-smoke.sh <path to the convertino executable>
-# Needs python3 (to build the samples and look into the results). qpdf and openssl judge the results too where they are there.
+# Needs python3 (to build the samples and look into the results). Other programs judge the signatures: openssl, and pdfsig and
+# pyHanko (for that python3) where they are there. qpdf looks at every file. The app itself never says that a signature is valid.
 set -euo pipefail
 export CONVERTINO_LANG=en CONVERTINO_CERT_PASSWORD=only-for-this-test
 BIN="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
@@ -120,11 +121,36 @@ for f in no-page:T3,T1 stream-page:T2,T1; do
   run pdf pages ${f%%:*}.pdf --order last-1; order "${f%%:*} (pages).pdf" "$(echo ${f#*:} | tr , ' ')"
   grep -q 'should have 3 pages, but 2 could be read' run.log || { cat run.log; fail "${f%%:*}.pdf: nothing said about the page that is missing"; }
 done
+run pdf pages more-pages.pdf --order last-1; order 'more-pages (pages).pdf' 'T3 T2 T1'
+grep -q 'says it has 1 pages, but there are 3' run.log || { cat run.log; fail "more-pages.pdf: nothing said about the wrong number"; }
 run pdf pages loop.pdf --order last-1; order 'loop (pages).pdf' 'T2 T1'
 run pdf pages broken.pdf --delete 1; grep -q 'is damaged' run.log || { cat run.log; fail "nothing said about the damage"; }
 run pdf pages a.pdf extras.pdf --delete 2-9; for w in 'tags for screen readers' 'scripts of added' 'article threads'; do grep -q "$w" run.log || { cat run.log; fail "nothing said about: $w"; }; done
 run pdf pages extras.pdf --order 2,1; grep -q 'article threads' run.log && ! grep -q 'tags for screen' run.log || { cat run.log; fail "what one file loses"; }
 rm -f *'(pages)'*.pdf; echo "ok   what is missing, damaged or left out is said"
+
+# the older windows need a proper list of pages, and say so
+for a in "sign no-page.pdf --image pic.png" "watermark no-page.pdf --text X" "lock no-page.pdf"; do
+  if CONVERTINO_PDF_PASSWORD=x "$BIN" pdf $a > out.log 2>&1; then fail "pdf $a went through"; fi; says 'The list of pages in this PDF is damaged'
+done
+run pdf pages no-page.pdf --rotate 1:90; run pdf watermark 'no-page (pages).pdf' --text X; rm -f no-page*'(pages)'*.pdf
+echo "ok   a damaged list of pages is named, and a copy from Pages works"
+
+echo "== nothing of yours is overwritten"
+run pdf certificate mine.p12 --name Me
+for n in 'a (pages)' 'a (signed)'; do
+  if [ "$n" = 'a (pages)' ]; then set -- pages a.pdf --delete 1; else set -- sign a.pdf --cert mine.p12; fi
+  echo mine > "$n.pdf.part"; echo mine > "$n.pdf"; run pdf "$@"
+  [ "$(cat "$n.pdf.part")$(cat "$n.pdf")" = minemine ] || fail "$n.pdf or its .part was overwritten"
+  sound "$n (2).pdf"; rm "$n.pdf" "$n (2).pdf" "$n.pdf.part"
+  if [ "$(uname)" = Linux ]; then
+    echo precious > target; ln -s target "$n.pdf.part"; run pdf "$@"; [ "$(cat target)" = precious ] && [ -L "$n.pdf.part" ] || fail "a link called $n.pdf.part was followed"; rm "$n.pdf.part" "$n.pdf"
+    # a link that leads nowhere is somebody's, too
+    ln -s nowhere "$n.pdf"; "$BIN" pdf "$@" > out.log 2>&1 || true; [ -L "$n.pdf" ] && [ ! -e nowhere ] || fail "a link called $n.pdf was followed or replaced"; rm -f "$n"*.pdf
+  fi
+done
+[ -z "$(find . -name '*.part')" ] || { find . -name '*.part'; fail "half a file was left"; }
+echo "ok   files and links with the names of the results stay as they are"
 
 echo "== petals"
 offers a.pdf 'pages certsign'; offers 'a.pdf b.pdf' 'pages'
@@ -154,70 +180,54 @@ E
   if command -v openssl > /dev/null && openssl cms -help > /dev/null 2>&1; then
     openssl cms -verify -binary -inform DER -in sig.der -content content.bin -noverify -out /dev/null > ssl.log 2>&1 || { cat ssl.log; fail "openssl on $f"; }
   fi
-  # a self-made certificate is never "valid": that ends with 1, and says why
-  refused pdf verify "$f (signed).pdf"; says 'Not changed since it was signed, but who signed it'; says 'self-made'; says 'covers the whole file'; says 'I agree'
+  grep -q 'Signed by Test Signer' run.log || { cat run.log; fail "should say by whom"; }
+  if grep -qiE 'valid|trusted|confirmed' run.log; then cat run.log; fail "that sounds like a verdict"; fi
   echo "ok   $f (signed).pdf"
 done
-run pdf sign 'a (signed).pdf' --cert me.p12 --visible --image pic.png --page last; sound 'a (signed) (signed).pdf'
-refused pdf verify 'a (signed) (signed).pdf'; [ "$(grep -c 'exactly as it was signed' out.log)" = 2 ] || { cat out.log; fail "two signatures, both whole"; }
-echo "ok   a second, visible one leaves the first whole"
-cp 'a (signed).pdf' signed.pdf; offers signed.pdf 'pages certsign checksigs'
-
-"$PY" - <<'E'
-b = bytearray(open('a (signed).pdf', 'rb').read())
-c = bytearray(b); c[c.index(b'Mark A1') + 5] = ord('X'); open('bad-byte.pdf', 'wb').write(c)
-open('bad-tail.pdf', 'wb').write(b + b'\nsomething more\n')
-import re
-m = re.search(rb'/ByteRange ?\[ ?0 (\d+)', b); c = bytearray(b); c[m.end(1) - 1] = ord('1') if c[m.end(1) - 1] != ord('1') else ord('2'); open('bad-range.pdf', 'wb').write(c)
-# a new version of page 1 in an update that looks proper
-prev = int(re.findall(rb'startxref\s+(\d+)', b)[-1]); at = len(b) + 1; s = b'BT /F 24 Tf 60 400 Td (Forged) Tj ET'
-o = b'\n21 0 obj\n<</Length %d>>stream\n' % len(s) + s + b'\nendstream\nendobj\n'; x = len(b) + len(o)
-root = re.findall(rb'/Root (\d+ 0 R)', b)[-1]; size = max(int(v) for v in re.findall(rb'/Size (\d+)', b))
-open('bad-update.pdf', 'wb').write(b + o + b'xref\n21 1\n%010d 00000 n \ntrailer<</Size %d/Root %s/Prev %d>>\nstartxref\n%d\n%%%%EOF\n' % (at, size, root, prev, x))
-E
-for f in bad-byte bad-tail bad-range bad-update; do
-  refused pdf verify $f.pdf
-  if grep -qE 'Valid|Not changed since' out.log; then cat out.log; fail "$f.pdf passed"; fi
-  echo "ok   $f.pdf is caught"
+cp 'a (signed).pdf' signed.pdf; offers signed.pdf 'pages certsign'
+"$BIN" pdf nonsense signed.pdf > other.log 2>&1 && fail "an unknown command went through"
+for v in verify checksigs; do
+  "$BIN" pdf $v signed.pdf > out.log 2>&1 && code=0 || code=$?
+  [ "$code" = 2 ] && cmp -s out.log other.log || { cat out.log; fail "pdf $v isn't refused like any unknown command"; }
 done
-refused pdf verify a.pdf; says 'no digital signature'
+"$BIN" --help > help.log 2>&1; "$BIN" actions signed.pdf > actions.log 2>&1
+if grep -qiE 'verify|revocation' out.log || grep -qi 'pdf.*verify' help.log || grep -qi checksigs actions.log; then fail "checking signatures is offered somewhere"; fi
+echo "ok   checking signatures isn't offered"
 
-echo "== changed after signing"
-# made with a test root and openssl; only on Linux can a program be told to trust that root without touching the system
 if command -v openssl > /dev/null; then
-  FORGE="$HERE/pages-forge.py"; mkdir forged; cd forged
-  "$PY" "$FORGE" certs || fail "the test certificates"
-  "$PY" "$FORGE" plain
-  for f in sign-*.pdf; do run pdf sign "$f" --cert anna.p12; done
-  "$PY" "$FORGE" after || fail "the forged files"
-  GOOD='Not changed since'; [ "$(uname)" = Linux ] && { export SSL_CERT_FILE="$PWD/root.pem" SSL_CERT_DIR=/nonexistent; GOOD='Valid: '; }
-  # what each signature is worth, the oldest first
-  verdicts() { "$BIN" pdf verify "$1" > out.log 2>&1 && code=0 || code=$?; grep -A1 '^[^ ].*\]\r\?$' out.log | grep '^  ' || true; }
-  for f in bad-*.pdf; do
-    verdicts "$f" > v.log
-    # over a signature that isn't confirmed itself, a stranger's visible one is pointed out, no more
-    if [ "$f" = bad-second-by-a-stranger.pdf ] && [ "$GOOD" != 'Valid: ' ]; then says 'it can cover what was there'; continue; fi
-    if [ "$code" = 0 ] || head -1 v.log | grep -qE 'Valid|Not changed since'; then cat out.log; fail "$f passed"; fi
+  FORGE="$HERE/pages-forge.py"; mkdir signing; cd signing; cp ../a.pdf ../b.pdf ../pic.png .
+  "$PY" "$FORGE" certs || fail "the test certificates"; "$PY" "$FORGE" form
+  hanko=; if "$PY" -c 'import pyhanko.sign.validation' 2> /dev/null; then hanko=1; else echo "no pyHanko here"; fi
+  sigs=; if command -v pdfsig > /dev/null; then sigs=1; else echo "no pdfsig here"; fi
+  judged() {
+    sound "$1"; "$PY" "$FORGE" holds "$1" $2 || fail "$1: openssl"
+    [ -z "$hanko" ] || "$PY" "$FORGE" hanko "$1" root.pem > hanko.log 2>&1 || { tail -5 hanko.log; fail "$1: pyHanko"; }
+    [ -z "$sigs" ] || { pdfsig -nocert "$1" > sig.log 2>&1 || true; [ "$(grep -c 'Signature is Valid' sig.log)" = "$2" ] || { cat sig.log; fail "$1: pdfsig"; }; }
+  }
+  # one after the other: unseen, with a picture, and once more; every earlier one must stay whole
+  for f in a b form; do
+    run pdf sign $f.pdf --cert anna.p12 --reason "I agree"; judged "$f (signed).pdf" 1
+    run pdf sign "$f (signed).pdf" --cert ben.p12 --visible --image pic.png --page last; judged "$f (signed) (signed).pdf" 2
+    run pdf sign "$f (signed) (signed).pdf" --cert anna.p12 --visible --page 1; judged "$f (signed) (signed) (signed).pdf" 3
+    "$PY" -c 'import sys; a, b, c = (open(sys.argv[1] + " (signed)" * n + ".pdf", "rb").read() for n in (1, 2, 3)); assert b.startswith(a) and c.startswith(b)' $f || fail "$f: something was changed instead of added"
   done
-  echo "ok   $(ls bad-*.pdf | wc -l | tr -d ' ') files changed after signing are caught"
-  for f in fine-*.pdf; do
-    verdicts "$f" > v.log
-    [ -s v.log ] && ! grep -vq "^  $GOOD" v.log || { cat out.log; fail "$f should hold"; }
-    case "$f" in fine-second*|fine-clock*|fine-dss-more*|fine-field*) [ "$(wc -l < v.log)" -ge 2 ] || fail "$f has two signatures";; esac
+  run pdf sign form.pdf --cert ben.p12 --field Later; judged 'form (signed) (2).pdf' 1
+  echo "ok   up to three signatures in turn, each still whole by ${hanko:+pyHanko, }${sigs:+pdfsig, }openssl"
+  # the judges are awake: a changed letter is noticed, and so is something at the end
+  "$PY" - <<'E'
+b = open('a (signed) (signed).pdf', 'rb').read(); c = bytearray(b); c[c.index(b'Mark A1') + 5] = ord('X')
+open('bad-byte.pdf', 'wb').write(c); open('bad-tail.pdf', 'wb').write(b + b'\nsomething more\n')
+E
+  for f in bad-byte bad-tail; do
+    if "$PY" "$FORGE" holds $f.pdf 2 > /dev/null 2>&1; then fail "$f.pdf passed openssl and the range"; fi
+    if [ -n "$hanko" ] && [ $f = bad-byte ] && "$PY" "$FORGE" hanko $f.pdf root.pem > /dev/null 2>&1; then fail "$f.pdf passed pyHanko"; fi
+    echo "ok   $f.pdf is noticed"
   done
-  # three in turn by the app itself
-  run pdf sign 'sign-plain (signed).pdf' --cert ben.p12 --visible; run pdf sign 'sign-plain (signed) (signed).pdf' --cert anna.p12
-  verdicts 'sign-plain (signed) (signed) (signed).pdf' > v.log; [ "$(grep -c "^  $GOOD" v.log)" = 3 ] || { cat out.log; fail "three signatures in turn"; }
-  echo "ok   $(ls fine-*.pdf | wc -l | tr -d ' ') files with only allowed additions hold, and three signatures in turn"
-  verdicts withdrawn.pdf > /dev/null; says 'was withdrawn, says a list'
-  verdicts who-anna.pdf | grep -q "^  $GOOD" || fail "who-anna.pdf should hold"
-  for w in 'shop:meant for signing' 'short:too short' 'old:SHA-1'; do verdicts "who-${w%%:*}.pdf" | grep -q 'Valid' && fail "who-${w%%:*}.pdf counts"; says "${w#*:}"; done
-  verdicts who-fake.pdf > /dev/null; says '“Real Name .* + Second Name”'
-  if LC_ALL=C tr -d '\r' < out.log | LC_ALL=C grep -qE $'\x1b|\xe2\x80\xae|^ *Valid: not changed since it was signed$'; then cat -v out.log; fail "a name or a reason passes for a line of the report"; fi
-  echo "ok   a website's certificate, short keys, SHA-1 in the chain and names like a verdict don't count"
-  "$PY" "$FORGE" asks "$BINW" || fail "whom a check of revocation asks"
-  unset SSL_CERT_FILE SSL_CERT_DIR; cd ..
-else echo "no openssl here: forged files skipped"; fi
+  refused pdf sign a.pdf --cert shop.p12; says 'meant for signing'
+  "$PY" "$FORGE" servers "$BINW" || fail "whom signing asks"
+  echo "ok   signing asks nobody but the time server that was named, and odd addresses are refused"
+  cd ..
+else echo "no openssl here: signatures not judged"; fi
 run pdf pages 'a (signed).pdf' --order 2-3; grep -q '/ByteRange' 'a (signed) (pages).pdf' && fail "a dead signature was kept"
 grep -qi 'signature' run.log || { cat run.log; fail "should say the signature is gone"; }
 echo "ok   arranging a signed PDF says that the signature goes"

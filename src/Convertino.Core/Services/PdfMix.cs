@@ -89,7 +89,7 @@ sealed class Mix
         double best = atLeast15 ? 1.7 : 1.4;
         foreach (var d in docs)
         {
-            var head = Encoding.ASCII.GetString(d.Bytes, 0, Math.Min(1024, d.End));
+            var head = Encoding.ASCII.GetString(d.Bytes, 0, Math.Min(1024, d.Bytes.Length));
             foreach (var v in new[] { Regex.Match(head, @"%PDF-(\d\.\d)").Groups[1].Value, (d.Get(d.Root.At("Version")) as Name?)?.V })
                 if (double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) && x is > 1 and < 3) best = Math.Max(best, x);
         }

@@ -182,3 +182,27 @@ sealed class NewPdf
         _o.Write(Encoding.ASCII.GetBytes($"startxref\n{at}\n%%EOF\n"));
     }
 }
+
+/// <summary>A result that nobody sees before it is whole, and that takes the place of nothing.</summary>
+static class NewFile
+{
+    /// <summary>Writes "dir/stem suffix.pdf", or the next free name, and returns it.</summary>
+    /// <param name="write">Fills the file; when that fails nothing is left behind.</param>
+    public static string Beside(string src, string suffix, Action<FileStream> write)
+    {
+        // a name nobody else has, and never opened if it is there: what lies in the folder may be somebody's file, or a link to one
+        var half = Path.Combine(Path.GetDirectoryName(Paths.Beside(src, "pdf", suffix))!, $".convertino-{Guid.NewGuid():N}.part");
+        var f = new FileStream(half, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16);
+        try
+        {
+            using (f) write(f);
+            for (int tries = 0; ; tries++)
+            {
+                var dst = Paths.Beside(src, "pdf", suffix);
+                try { File.Move(half, dst, false); return dst; }
+                catch (IOException) when (tries < 20 && File.Exists(dst)) { } // somebody took the name just now: the next one
+            }
+        }
+        catch { try { File.Delete(half); } catch (Exception ex) { Log.Error("half a PDF", ex); } throw; }
+    }
+}

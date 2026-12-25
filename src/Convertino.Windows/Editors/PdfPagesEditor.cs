@@ -36,12 +36,7 @@ static class PdfMore
                 var store = await Task.Run(Certs.FromStore);
                 return new CertSignEditor(job, file, store);
             }
-            default:
-            {
-                var f = job.Inputs[0];
-                if (await Unlock(f, job, pw => new Checked(Seals.CheckFile(f, pw), Seals.Hosts(f, pw), pw)) is not { } found) return null;
-                return new CheckEditor(job, found);
-            }
+            default: throw new ArgumentException(id);
         }
     }
 
@@ -89,20 +84,10 @@ static class PdfMore
         var p12 = Path.Combine(outDir, "dev.p12");
         File.Delete(p12);
         Certs.Create("Dev Tester", "selftest", p12);
-        using var id = Certs.FromFile(p12, "selftest");
-        string? signed = null;
         // made-up certificates: the real ones of whoever runs this are nobody's business
         await Try("certsign", async () => new CertSignEditor(New("certsign", files[0]), await Task.Run(() => new CertFile(PageSource.Open(files[0], null, true), Seals.Look(files[0]), null)), [Certs.FromFile(p12, "selftest").Cert]),
             async ed => { await ((CertSignEditor)ed).DevUse(p12, "selftest", files[3]); }, false);
-        try
-        {
-            var job = New("certsign", files[0]);
-            await Seals.Run(job, id, new SealLook { Reason = "I agree with the document", Place = "Baku" });
-            signed = job.Outputs[0];
-            await Try("checksigs", () => Make("checksigs", New("checksigs", signed)));
-        }
-        catch (Exception ex) { log.Add($"checksigs FAILED: {ex}"); }
-        finally { File.Delete(p12); if (signed != null) File.Delete(signed); }
+        File.Delete(p12);
     }
 }
 

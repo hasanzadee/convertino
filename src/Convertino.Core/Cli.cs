@@ -507,7 +507,7 @@ public static class Cli
             Command line:
               convertino convert <files…> --to <format>    e.g. convertino convert IMG_1234.HEIC --to jpg
               convertino run <action> <files…>             e.g. convertino run compress *.png
-              convertino pdf lock|unlock|sign|verify|pages|watermark|form …  passwords, signatures, watermarks and forms (see: convertino pdf --help)
+              convertino pdf lock|unlock|sign|pages|watermark|form …  passwords, signatures, watermarks and forms (see: convertino pdf --help)
               convertino actions <files…>                  list what's possible for these files
               convertino watch <folder> --to <format>      convert every new file in a folder (also: watch add|list|remove)
               convertino preview <images…> [--full]        what each petal would give: estimated, then exact sizes

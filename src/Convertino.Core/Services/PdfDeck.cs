@@ -43,7 +43,8 @@ public sealed class PageSource
         long said = doc.Get(doc.DictAt(doc.Root.At("Pages"))?.At("Count")) is long n ? n : pages.Count;
         var name = System.IO.Path.GetFileName(path);
         var trouble = doc.Repaired ? L.T("{0} is damaged, and its pages were gathered again. Check that none is missing or in the wrong place", name)
-            : doc.Unread > 0 || said != pages.Count ? L.T("{0} should have {1} pages, but {2} could be read. Check that none is missing", name, Math.Max(said, pages.Count + doc.Unread), pages.Count) : null;
+            : doc.Unread == 0 && said < pages.Count ? L.T("{0} says it has {1} pages, but there are {2}. Check that all of them belong there", name, said, pages.Count)
+            : doc.Unread > 0 || said > pages.Count ? L.T("{0} should have {1} pages, but {2} could be read. Check that none is missing", name, Math.Max(said, pages.Count + doc.Unread), pages.Count) : null;
         bool Script(object? v) => doc.DictAt(v)?.At("S") is Name { V: "JavaScript" };
         return new()
         {
@@ -363,8 +364,7 @@ public sealed class PageDeck
         if (items.Count == 0) throw new IOException(L.En("There are no pages left to save"));
         if (whole && !Edited && Sources.Count == 1) throw new IOException(L.En("Nothing is changed yet"));
         var from = Sources[0].Path;
-        var dst = Paths.Beside(from, "pdf", suffix);
-        var report = await Task.Run(() => Save(items, dst, whole, progress, job.Token));
+        var (dst, report) = await Task.Run(() => Save(items, from, suffix, whole, progress, job.Token));
         job.Outputs.Insert(0, dst);
         var say = new List<string> { L.N(items.Count, "{0} page", "{0} pages") + " · " + Paths.HumanSize(Paths.SizeOf(dst)) };
         if (report.Signatures > 0) say.Add(L.T("the digital signature was taken out"));
@@ -376,7 +376,7 @@ public sealed class PageDeck
         job.Saved = 0;
     }
 
-    Mix.Report Save(IReadOnlyList<PageItem> items, string dst, bool whole, Action<double>? progress, CancellationToken ct)
+    (string, Mix.Report) Save(IReadOnlyList<PageItem> items, string beside, string suffix, bool whole, Action<double>? progress, CancellationToken ct)
     {
         var docs = new Dictionary<int, Doc>();
         var temp = new List<string>();
@@ -403,15 +403,9 @@ public sealed class PageDeck
             }
             var guard = docs.OrderBy(d => d.Key).Select(d => Sources[d.Key].Lock(d.Value)).FirstOrDefault(l => l != null);
             var first = docs.Count > 0 ? docs[docs.Keys.Min()] : null;
-            var half = dst + ".part";
-            try
-            {
-                Mix.Report report;
-                using (var f = new FileStream(half, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16)) report = Mix.Write(picks, f, whole, guard, progress, ct, first);
-                File.Move(half, dst);
-                return report;
-            }
-            catch { try { File.Delete(half); } catch (Exception ex) { Log.Error("half a PDF", ex); } throw; }
+            Mix.Report? report = null;
+            var dst = NewFile.Beside(beside, suffix, f => report = Mix.Write(picks, f, whole, guard, progress, ct, first));
+            return (dst, report!);
         }
         finally { foreach (var t in temp) try { File.Delete(t); } catch (Exception ex) { Log.Error("pages", ex); } }
     }

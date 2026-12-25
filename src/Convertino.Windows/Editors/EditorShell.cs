@@ -21,7 +21,6 @@ public abstract class Editor
     public virtual void Reset() { }
     /// <summary>Null: there is nothing to reset, no button.</summary>
     public virtual string? ResetLabel => L.T("Reset");
-    public virtual string CancelLabel => L.T("Cancel");
     /// <summary>Esc, before it closes the window; true: it was used for something else.</summary>
     public virtual bool Escape() => false;
     /// <summary>The window is about to close without saving, whichever way. False: not yet, something was said about it.</summary>
@@ -104,7 +103,7 @@ public sealed class EditorShell : Window
         // footer
         var reset = new Button { Content = editor.ResetLabel, Style = (Style)Application.Current.Resources["Convertino.Button"] };
         reset.Click += (_, _) => editor.Reset();
-        var cancel = new Button { Content = editor.CancelLabel, Style = (Style)Application.Current.Resources["Convertino.Button"], Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = L.T("Cancel"), Style = (Style)Application.Current.Resources["Convertino.Button"], Margin = new Thickness(0, 0, 8, 0) };
         cancel.Click += (_, _) => Close();
         _save = new Button { Content = editor.SaveLabel, Style = (Style)Application.Current.Resources["Convertino.AccentButton"], MinWidth = 110 };
         _save.Click += async (_, _) => await DoSave();

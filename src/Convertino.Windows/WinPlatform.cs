@@ -76,7 +76,7 @@ public sealed class WinPlatform : IPlatform
         "pickfaces" => EditorHost.PickFaces,
         "idphoto" => EditorHost.IdPhoto,
         "scan" => EditorHost.Scan,
-        "sign" or "watermark" or "lock" or "unlock" or "fillform" or "pages" or "certsign" or "checksigs" => PdfEditors.ById(id),
+        "sign" or "watermark" or "lock" or "unlock" or "fillform" or "pages" or "certsign" => PdfEditors.ById(id),
         _ => MediaWindows.ById(id) ?? HandyHost.ById(id),
     };
 

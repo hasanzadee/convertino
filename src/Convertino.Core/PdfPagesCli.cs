@@ -4,7 +4,7 @@ using Convertino.Services;
 
 namespace Convertino;
 
-/// <summary>Arranging pages and real signatures on the command line: convertino pdf pages | sign --cert | certificate | verify.</summary>
+/// <summary>Arranging pages and real signatures on the command line: convertino pdf pages | sign --cert | certificate.</summary>
 static class PdfPagesCli
 {
     public const string CertVariable = "CONVERTINO_CERT_PASSWORD";
@@ -22,25 +22,20 @@ static class PdfPagesCli
                    a self-made certificate: it shows that a file wasn't changed, not who you are
                convertino pdf sign <file> --cert <file.p12> [--reason <text>] [--place <text>] [--timestamp <server>]
                    [--image <png|jpg>] [--visible] [--page <n|last>] [--at <x,y,width[,height]>] [--field <name>]
-                   a digital signature (PAdES), appended so earlier ones stay valid. Unseen on the page without --image or
+                   a digital signature (PAdES), appended so earlier ones stay as they are. Unseen on the page without --image or
                    --visible. --store <name or thumbprint> takes the certificate from Windows or the macOS keychain (Windows
                    asks for a smart card's PIN itself), --store list shows them. --timestamp sends the signature's
                    fingerprint, not the document, to that server
                    the certificate's password comes from {CertVariable} or the first line of standard input,
                    a protected PDF's from {PdfCli.PasswordVariable}
-               convertino pdf verify <PDFs…> [--revocation [--agree]]
-                   who signed, whether anything changed since, and whether this computer trusts the certificate; ends with 1
-                   unless every signature is valid. --revocation asks the issuers over the internet if a certificate was withdrawn: it says
-                   whom, and does it with --agree
         """;
 
-    static readonly string[] Verbs = ["pages", "certificate", "verify"];
+    static readonly string[] Verbs = ["pages", "certificate"];
 
     /// <summary>Null when it isn't ours: a picture as a signature, passwords, forms.</summary>
     public static async Task<int?> Run(string[] a, TextWriter o, Func<IEnumerable<string>, List<string>?> find, Func<PetalAction, List<string>, Task<int>> run)
     {
         string verb = a.FirstOrDefault() ?? "";
-        if (verb == "checksigs") verb = "verify";
         if (!Verbs.Contains(verb) && !(verb == "sign" && a.Any(x => x is "--cert" or "--store"))) return null;
         var opts = new Dictionary<string, string>();
         var inserts = new List<string>();
@@ -50,7 +45,7 @@ static class PdfPagesCli
             if (!a[i].StartsWith("--")) { paths.Add(a[i]); continue; }
             var name = a[i][2..];
             if (name is "password" or "pass" or "pw" or "pin") { o.WriteLine($"a password in an argument can be seen by every program on the computer: put it in {(verb == "sign" || verb == "certificate" ? CertVariable : PdfCli.PasswordVariable)} or send it to standard input"); return 2; }
-            if (name is "visible" && verb == "sign" || name is ("revocation" or "agree") && verb == "verify") { opts[name] = "1"; continue; }
+            if (name is "visible" && verb == "sign") { opts[name] = "1"; continue; }
             bool known = verb switch
             {
                 "pages" => name is "order" or "delete" or "rotate" or "blank" or "insert" or "extract",
@@ -89,7 +84,7 @@ static class PdfPagesCli
         if (files.Count == 0) { o.WriteLine(PdfCli.Usage + Usage); return 2; }
         try
         {
-            return verb switch { "pages" => await Pages(files, opts, inserts, o, find, run), "verify" => Verify(files, opts.ContainsKey("revocation"), opts.ContainsKey("agree"), o), _ => await Sign(files, opts, o, find, run) };
+            return verb switch { "pages" => await Pages(files, opts, inserts, o, find, run), _ => await Sign(files, opts, o, find, run) };
         }
         catch (PdfPasswordException ex) { o.WriteLine($"{Path.GetFileName(ex.Path)}: {ex.Message}{(ex.Wrong ? "" : $". Put it in {PdfCli.PasswordVariable} or send it to standard input")}"); return 1; }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException) { Log.Error("pdf " + verb, ex); o.WriteLine(ex.Message); return ex is ArgumentException ? 2 : 1; }
@@ -240,32 +235,5 @@ static class PdfPagesCli
             if (Certs.Problem(id.Cert) is { } bad) { o.WriteLine(bad); return 1; }
             return await run(new PetalAction { Id = "certsign", Label = "sign", Verb = "sign", Short = "sign", Run = j => Seals.Run(j, id, look, facts.Password) }, files);
         }
-    }
-
-    static int Verify(List<string> files, bool online, bool agreed, TextWriter o)
-    {
-        List<string>? hosts = null;
-        if (online)
-        {
-            hosts = files.SelectMany(f => With(pw => Seals.Hosts(f, pw))).Distinct().ToList();
-            if (hosts.Count == 0) { o.WriteLine(L.T("The certificates don't say whom to ask if they were withdrawn")); hosts = null; }
-            else if (!agreed) { o.WriteLine(L.T("These servers would learn which certificates you are checking: {0}", string.Join(", ", hosts)) + ". --agree"); return 2; }
-        }
-        bool good = true;
-        foreach (var f in files)
-        {
-            if (files.Count > 1) o.WriteLine($"{Path.GetFileName(f)}:");
-            List<Seals.Seal> seals;
-            // one that can't be opened doesn't keep the others from being checked
-            try { seals = With(pw => Seals.CheckFile(f, pw, hosts)); }
-            catch (Exception ex) when (files.Count > 1 && ex is IOException or UnauthorizedAccessException && ex is not PdfPasswordException) { Log.Error("pdf verify", ex); o.WriteLine("  ! " + ex.Message); good = false; continue; }
-            if (seals.Count == 0) { o.WriteLine(L.T("There is no digital signature in this PDF")); good = false; }
-            foreach (var s in seals)
-            {
-                good &= s.Verdict == Seals.Verdict.Good;
-                o.WriteLine(Seals.Report(s));
-            }
-        }
-        return good ? 0 : 1;
     }
 }

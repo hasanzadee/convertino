@@ -1,10 +1,12 @@
 using System.Formats.Asn1;
+using System.Globalization;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.RegularExpressions;
 using Convertino.Services.RawPdf;
 using ImageMagick;
 using PdfSharp.Drawing;
@@ -32,9 +34,9 @@ public sealed class SealLook
 
 /// <summary>
 /// Real digital signatures (PAdES): the file stays as it is and everything new is appended behind it, so signatures that are
-/// already there keep holding. What <see cref="Signatures"/> does is a picture; this is the one that proves something.
+/// already there keep holding. What <see cref="Signatures"/> does is a picture. Whether a signature holds is for other programs to say: nothing here judges one.
 /// </summary>
-public static partial class Seals
+public static class Seals
 {
     internal sealed class Field
     {
@@ -123,9 +125,11 @@ public static partial class Seals
         return new([.. pages.Select(p => d.Frame(p.All)).Select(f => (f.ViewW, f.ViewH))], [.. fields.Where(f => f.V == null && f.Id != null).Select(f => f.Name)], fields.Count(f => f.V != null));
     }
 
+    static string Unsound => L.En("The inside of this PDF is damaged, so a signature on it wouldn't hold. Save it once from the Pages window, then sign that copy");
+
     static void Signable(Doc d)
     {
-        if (d.Repaired) throw new IOException(L.En("The inside of this PDF is damaged, so a signature on it wouldn't hold. Save it once from the Pages window, then sign that copy"));
+        if (d.Repaired) throw new IOException(Unsound);
         if (Allowed(d) == 1) throw new IOException(L.En("The author signed this PDF so that nothing may be added to it: another signature would break theirs"));
         if (d.Crypt is { } c && !c.Allows(6, 9)) throw new IOException(L.En("The author of this PDF doesn't allow signing it without the password for changes"));
         if (d.Pages().Count == 0) throw new IOException(L.En("This PDF has no pages"));
@@ -135,7 +139,7 @@ public static partial class Seals
     {
         var src = job.Inputs[0];
         job.Outputs.Add(await Sign(src, who, look, password, job.Token));
-        job.Summary = L.T("Signed by {0}", Certs.Name(who.Cert)) + (look.Clock == null ? "" : " · " + L.T("with a trusted time")) + (Certs.SelfSigned(who.Cert) ? " · " + L.T("self-made certificate: shows changes, not who you are") : "");
+        job.Summary = L.T("Signed by {0}", Certs.Name(who.Cert)) + (look.Clock == null ? "" : " · " + L.T("with a time from {0}", ClockAt(look.Clock).Host)) + (Certs.SelfSigned(who.Cert) ? " · " + L.T("self-made certificate: shows changes, not who you are") : "");
         job.Saved = 0;
     }
 
@@ -178,15 +182,26 @@ public static partial class Seals
         Encoding.ASCII.GetBytes(made).CopyTo(file, from + 1);
 
         Free(file.Length);
-        // never hand out a signature that our own check wouldn't accept
-        var seal = await Task.Run(() => Check(file, password, null, ct).LastOrDefault(s => s.From == from), ct);
-        if (seal == null || seal.Verdict is not (Verdict.Good or Verdict.Unconfirmed)) throw new IOException(L.En("The signature didn't pass its own check, so nothing was saved: {0}", seal?.Headline ?? "?"));
-        var dst = Paths.Beside(src, "pdf", "(signed)");
+        await Task.Run(() => Fits(file, from, to, password, Content), ct);
+        ct.ThrowIfCancellationRequested();
         // whatever happens meanwhile, half a file never has the name of a whole one
-        var half = dst + ".part";
-        try { await File.WriteAllBytesAsync(half, file, ct); File.Move(half, dst); }
-        catch { try { File.Delete(half); } catch (Exception ex) { Log.Error("half a PDF", ex); } throw; }
-        return dst;
+        return await Task.Run(() => NewFile.Beside(src, "(signed)", f => f.Write(file)), ct);
+    }
+
+    /// <summary>What was just made is read back: a file that opens, with this signature in it, over these very bytes. No word on anybody else's.</summary>
+    static void Fits(byte[] file, int from, int to, string? password, Func<byte[]> content)
+    {
+        try
+        {
+            var d = new Doc(file, password);
+            var sig = d.Repaired ? null : Fields(d).Where(f => f.V?.At("Contents") is Str c && c.From == from && c.To == to && d.Get(f.V.At("ByteRange")) is Arr r && r.SequenceEqual([0L, (long)from, (long)to, (long)(file.Length - to)])).Select(f => (Str)f.V!["Contents"]!).FirstOrDefault();
+            if (sig == null) throw new CryptographicException("it isn't where it should be");
+            AsnDecoder.ReadEncodedValue(sig.Bytes, AsnEncodingRules.BER, out _, out _, out int n);
+            var cms = new SignedCms(new ContentInfo(content()), true);
+            cms.Decode(sig.Bytes.AsSpan(0, n));
+            cms.CheckSignature(true);
+        }
+        catch (Exception ex) when (ex is CryptographicException or AsnContentException or IOException) { throw new IOException(L.En("Something went wrong while signing, so nothing was saved: {0}", ex.Message), ex); }
     }
 
     /// <summary>Signing holds the file in memory about three times. Better a clear no than a computer that grinds to a halt.</summary>
@@ -197,6 +212,16 @@ public static partial class Seals
         var m = GC.GetGCMemoryInfo(GCKind.Any);
         long free = m.TotalAvailableMemoryBytes - Math.Max(m.MemoryLoadBytes, 0), need = size * 7 / 2;
         if (size > 50 << 20 && free < need) throw new IOException(L.En("There isn't enough free memory to sign this PDF: it takes {0}, and {1} are free. Close other programs and try again", Paths.HumanSize(need), Paths.HumanSize(Math.Max(0, free))));
+    }
+
+    /// <summary>Text from a file or a certificate, for one line on the screen: nothing in it can start a line, move the cursor or turn the writing round.</summary>
+    public static string Clean(string s)
+    {
+        var o = new StringBuilder();
+        foreach (var r in s.EnumerateRunes())
+            o.Append(Rune.GetUnicodeCategory(r) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned || r.Value == 0xFFFD ? r.Value < 0x20 || r.Value is >= 0x7f and < 0xa0 or 0x2028 or 0x2029 ? " " : "" : r.ToString());
+        var t = Regex.Replace(o.ToString(), @"\s+", " ").Trim();
+        return t.Length > 200 ? t[..200] + "…" : t;
     }
 
     /// <summary>The copies of a large file from the step before go before the next one makes its own.</summary>
@@ -234,7 +259,8 @@ public static partial class Seals
     {
         address = address.Trim();
         if (!address.Contains("://")) address = "https://" + address;
-        if (!Uri.TryCreate(address, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https") || u.Host.Length == 0 || u.UserInfo.Length > 0) throw new ArgumentException(L.En("That doesn't look like a server address"));
+        if (Uri.TryCreate(address, UriKind.Absolute, out var odd) && odd.UserInfo.Length > 0) throw new ArgumentException(L.En("For safety an address with a name or password before the @ isn't used: it can look like another server"));
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https") || u.Host.Length == 0) throw new ArgumentException(L.En("That doesn't look like a server address"));
         return u;
     }
 
@@ -252,6 +278,7 @@ public static partial class Seals
         {
             using var body = new ByteArrayContent(ask.Encode()) { Headers = { ContentType = new MediaTypeHeaderValue("application/timestamp-query") } };
             using var r = await Web.Value.PostAsync(server, body, ct);
+            if ((int)r.StatusCode is >= 300 and < 400) throw new IOException(L.En("The time server {0} sends on to another address. For safety that isn't followed: enter the right address yourself", server.Host));
             if (!r.IsSuccessStatusCode) throw new IOException(L.En("The time server {0} answered {1}", server.Host, (int)r.StatusCode));
             var token = ask.ProcessResponse(await r.Content.ReadAsByteArrayAsync(ct), out _);
             if (!token.VerifySignatureForSignerInfo(signature, out _)) throw new CryptographicException("the token doesn't fit");
@@ -277,7 +304,12 @@ public static partial class Seals
         var edits = new SortedDictionary<int, (int Gen, object? V)>();
         Ref New(object? v) { edits[next] = (0, v); return new(next++, 0); }
         int Gen(int num) => d.Xref[num] is { Kind: 1 } e ? e.Index : 0;
-        void Change(Ref r, object v) => edits[r.Num] = (Gen(r.Num), v);
+        void Change(Ref r, object v)
+        {
+            // which of two equal entries counts is a matter of opinion: writing down one of them could change what others see
+            if (d.Object(r.Num) is Dict { Twice: true }) throw new IOException(Unsound);
+            edits[r.Num] = (Gen(r.Num), v);
+        }
 
         int page = Math.Clamp(look.Page, 1, pages.Count) - 1;
         Dict field;
@@ -485,6 +517,3 @@ public static partial class Seals
 
 /// <summary>A PDF open in the window that signs it.</summary>
 public sealed record CertFile(PageSource Source, Seals.Facts Facts, string? Password);
-
-/// <summary>A PDF whose signatures have been checked, and whom to ask for more.</summary>
-public sealed record Checked(IReadOnlyList<Seals.Seal> Seals, IReadOnlyList<string> Hosts, string? Password);

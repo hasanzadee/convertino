@@ -48,7 +48,7 @@ sealed class CertSignEditor : PdfEditor
     readonly StackPanel _certs = new(), _typing = new(), _look = new(), _time = new();
     readonly WrapPanel _pictures = new();
     readonly TextBox _reason = PdfEditors.Box(""), _place = PdfEditors.Box(""), _server = PdfEditors.Box("");
-    readonly CheckMark _visible = new(L.T("Show it on the page"), false), _words = new(L.T("With name and date"), true), _clock = new(L.T("Add a trusted time"), false);
+    readonly CheckMark _visible = new(L.T("Show it on the page"), false), _words = new(L.T("With name and date"), true), _clock = new(L.T("Add the time from a server"), false);
     readonly TextBlock _status = PdfEditors.Text("", 12, true);
     readonly List<(Certs.Id Id, ChoiceCard Card)> _all = [];
     readonly List<(string? Name, ChoiceCard Card)> _fields = [];
@@ -84,7 +84,7 @@ sealed class CertSignEditor : PdfEditor
             side.Children.Add(Head(L.T("Where to sign")));
             void Field(string? name, string title) { var card = new ChoiceCard(title, null, () => Choose(name)); _fields.Add((name, card)); side.Children.Add(card); }
             Field(null, L.T("A new signature"));
-            foreach (var f in file.Facts.Empty.Take(20)) Field(f, L.T("The field “{0}”", f));
+            foreach (var f in file.Facts.Empty.Take(20)) Field(f, L.T("The field “{0}”", Seals.Clean(f)));
             _fields[0].Card.On = true;
         }
 
@@ -137,7 +137,7 @@ sealed class CertSignEditor : PdfEditor
 
     void Say(string? s = null, bool bad = false)
     {
-        _status.Text = s ?? (_file.Facts.Signed > 0 ? L.N(_file.Facts.Signed, "{0} signature is there already and stays valid", "{0} signatures are there already and stay valid") : L.T("The document isn't changed: the signature is added to a copy"));
+        _status.Text = s ?? (_file.Facts.Signed > 0 ? L.N(_file.Facts.Signed, "{0} signature is there already and stays as it is", "{0} signatures are there already and stay as they are") : L.T("The document isn't changed: the signature is added to a copy"));
         if (bad) _status.Foreground = new SolidColorBrush(UiKit.Hex("#E5484D")); else _status.SetResourceReference(TextBlock.ForegroundProperty, "Convertino.SubText");
     }
 
@@ -213,7 +213,7 @@ sealed class CertSignEditor : PdfEditor
             }
             catch (Exception ex) { Log.Error("new certificate", ex); Say(Jobs.Friendly(ex), true); }
         }
-        _typing.Children.Add(Note(L.T("A self-made certificate shows that a file wasn't changed since you signed it. It doesn't prove who you are: others will see “not confirmed”")));
+        _typing.Children.Add(Note(L.T("A self-made certificate shows that a file wasn't changed since you signed it. It doesn't prove who you are: other programs will say they don't know the signer")));
         _typing.Children.Add(Note(L.T("Your name")));
         _typing.Children.Add(Low(name));
         _typing.Children.Add(Note(L.T("A password for it")));
@@ -332,85 +332,4 @@ sealed class CertSignEditor : PdfEditor
     }
 
     internal override void DevVariant() { Make(); _visible.On = _clock.On = false; }
-}
-
-/// <summary>Who signed, and whether it still holds.</summary>
-sealed class CheckEditor : PdfEditor
-{
-    readonly Checked _found;
-    readonly StackPanel _list = new() { Margin = new Thickness(16, 12, 16, 12) };
-    readonly StackPanel _controls = new();
-    readonly TextBlock _note = PdfEditors.Text("", 12);
-    readonly Button _ask;
-    IReadOnlyList<Seals.Seal> _seals;
-
-    public CheckEditor(Job job, Checked found) : base(job)
-    {
-        _found = found;
-        _seals = found.Seals;
-        _ask = UiKit.Btn(L.T("Ask if they were withdrawn"), () => _ = Online());
-        _ask.Margin = new Thickness(0, 8, 0, 0);
-        _ask.HorizontalAlignment = HorizontalAlignment.Left;
-        _note.Text = found.Hosts.Count == 0 ? L.T("Checked on this computer only. The certificates don't say whom to ask if they were withdrawn")
-            : L.T("Checked on this computer only. To find out if a certificate was withdrawn, these servers have to be asked, and learn which one you are looking at: {0}", string.Join(", ", found.Hosts));
-        _controls.Children.Add(_note);
-        if (found.Hosts.Count > 0) _controls.Children.Add(_ask);
-        Fill();
-    }
-
-    static string Colour(Seals.Tone t) => t switch { Seals.Tone.Good => "#2FA36B", Seals.Tone.Bad => "#E5484D", Seals.Tone.Warning => "#D98A00", _ => "#8A8A8A" };
-    static Seals.Tone Of(Seals.Verdict v) => v switch { Seals.Verdict.Good => Seals.Tone.Good, Seals.Verdict.Unconfirmed => Seals.Tone.Warning, _ => Seals.Tone.Bad };
-
-    static FrameworkElement Line(Seals.Tone tone, string text, double size, bool strong)
-    {
-        var mark = new TextBlock { Text = tone switch { Seals.Tone.Good => "\uE73E", Seals.Tone.Bad => "\uE711", Seals.Tone.Warning => "\uE7BA", _ => "\uE946" }, FontFamily = (FontFamily)Application.Current.Resources["Convertino.Icons"], FontSize = size, Foreground = new SolidColorBrush(UiKit.Hex(Colour(tone))), Margin = new Thickness(0, 2, 9, 0) };
-        var words = PdfEditors.Text(text, size, true);
-        if (strong) words.FontWeight = FontWeights.SemiBold;
-        var d = new DockPanel { Margin = new Thickness(0, 0, 0, strong ? 8 : 5) };
-        d.Children.Add(mark);
-        d.Children.Add(words);
-        return d;
-    }
-
-    void Fill()
-    {
-        _list.Children.Clear();
-        if (_seals.Count == 0) _list.Children.Add(Line(Seals.Tone.Note, L.T("There is no digital signature in this PDF"), 13.5, true));
-        foreach (var s in _seals)
-        {
-            var name = PdfEditors.Text(s.Who, 15, true);
-            name.FontWeight = FontWeights.SemiBold;
-            name.Margin = new Thickness(0, 0, 0, 6);
-            var card = new StackPanel { Children = { name, Line(Of(s.Verdict), s.Headline, 13, true) } };
-            foreach (var (tone, text) in s.Lines) card.Children.Add(Line(tone, text, 12, false));
-            var b = new Border { Child = card, CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 12, 16, 10), Margin = new Thickness(0, 0, 0, 10), BorderThickness = new Thickness(1.5), BorderBrush = new SolidColorBrush(UiKit.Hex(Colour(Of(s.Verdict)))) };
-            b.SetResourceReference(Border.BackgroundProperty, "Convertino.Surface");
-            _list.Children.Add(b);
-        }
-    }
-
-    async Task Online()
-    {
-        _ask.IsEnabled = false;
-        var was = _note.Text;
-        _note.Text = L.T("Asking…");
-        try
-        {
-            _seals = await Task.Run(() => Seals.CheckFile(Job.Inputs[0], _found.Password, _found.Hosts));
-            Fill();
-            _note.Text = L.T("Asked: {0}", string.Join(", ", _found.Hosts));
-            _ask.Visibility = Visibility.Collapsed;
-        }
-        catch (Exception ex) { Log.Error("check signatures", ex); _note.Text = was + "\n" + Jobs.Friendly(ex); _ask.IsEnabled = true; }
-    }
-
-    public override Size Preferred => new(720, 700);
-    public override string Title => L.T("Digital signatures");
-    public override string SaveLabel => L.T("Save report");
-    public override string CancelLabel => L.T("Close");
-    public override string? ResetLabel => null;
-    FrameworkElement? _scroller;
-    public override FrameworkElement Preview => _scroller ??= PdfEditors.Scroller(_list);
-    public override FrameworkElement Controls => _controls;
-    protected override Task Apply() { Seals.Save(Job, _seals); return Task.CompletedTask; }
 }

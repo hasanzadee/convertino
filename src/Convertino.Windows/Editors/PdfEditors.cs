@@ -31,7 +31,7 @@ public abstract class PdfEditor(Job job) : Editor
 /// <summary>The windows for PDFs: sign, watermark, password, form.</summary>
 public static class PdfEditors
 {
-    public static Func<Job, Task>? ById(string id) => id is not ("sign" or "watermark" or "lock" or "unlock" or "fillform" or "pages" or "certsign" or "checksigs") ? null : async job =>
+    public static Func<Job, Task>? ById(string id) => id is not ("sign" or "watermark" or "lock" or "unlock" or "fillform" or "pages" or "certsign") ? null : async job =>
     {
         if (await Make(id, job) is not { } editor) { job.Silent = true; return; }
         var (work, _, scale) = Native.Win32.MonitorAt(new Native.POINT(job.Where.X, job.Where.Y));
@@ -47,7 +47,7 @@ public static class PdfEditors
     {
         switch (id)
         {
-            case "pages" or "certsign" or "checksigs": return await PdfMore.Make(id, job);
+            case "pages" or "certsign": return await PdfMore.Make(id, job);
             case "sign": return new SignEditor(job, await Task.Run(() => new PdfPages.Book(job.Inputs[0])));
             case "fillform":
             {

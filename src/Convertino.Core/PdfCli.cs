@@ -23,10 +23,10 @@ static class PdfCli
                    check boxes take yes or no; --flatten turns the form into plain page content
         """;
 
-    static readonly string[] Ids = ["lock", "unlock", "sign", "watermark", "fillform", "pages", "certsign", "checksigs"];
+    static readonly string[] Ids = ["lock", "unlock", "sign", "watermark", "fillform", "pages", "certsign"];
 
     /// <summary>For "convertino run sign …": what to type instead.</summary>
-    public static string? Instead(string id) => id == "translate" ? "'translate' opens a window in the desktop app; here it's: convertino translate <files…> --to ru (see: convertino translate --help)" : Ids.Contains(id) ? $"'{id}' opens a window in the desktop app; here it's: convertino pdf {(id switch { "fillform" => "form", "certsign" => "sign --cert <file.p12>", "checksigs" => "verify", _ => id })} (see: convertino pdf --help)" : null;
+    public static string? Instead(string id) => id == "translate" ? "'translate' opens a window in the desktop app; here it's: convertino translate <files…> --to ru (see: convertino translate --help)" : Ids.Contains(id) ? $"'{id}' opens a window in the desktop app; here it's: convertino pdf {(id switch { "fillform" => "form", "certsign" => "sign --cert <file.p12>", _ => id })} (see: convertino pdf --help)" : null;
 
     public static async Task<int> Run(string[] a, TextWriter o, Func<IEnumerable<string>, List<string>?> find, Func<PetalAction, List<string>, Task<int>> run)
     {
