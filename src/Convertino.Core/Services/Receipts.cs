@@ -399,6 +399,9 @@ public static partial class Receipts
     [GeneratedRegex(@"(?<q>\d+(?:[.,]\d{1,3})?)\s*(?:\p{L}{1,4}\.?)?\s*[xх×XХ@]\s*(?<p>\d[\d  ]*(?:[.,]\d{1,2})?)", RegexOptions.CultureInvariant)]
     private static partial Regex Times();
 
+    [GeneratedRegex(@"^\W*(?:(?<q>\d{1,3})\s*[xх×XХ*]\s+(?<n>\p{L}.*?)|(?<n>\p{L}.*?)\s[xх×XХ*]\s?(?<q>\d{1,3}))\s{2,}(?<s>\W{0,3}\d[\d ]*[.,]\d\d)\D{0,6}$", RegexOptions.CultureInvariant)]
+    private static partial Regex Counts();
+
     /// <summary>"1  144,52": thousands that stand apart may also be a quantity and an amount.</summary>
     static Num? Apart(string text, bool comma) => Regex.Match(text, @"(?<![\d.,\p{L}])(\d{1,3})\s{2,}(\d{3}[.,]\d\d)\D{0,6}$") is { Success: true } m && Numbers($"{m.Groups[1].Value} {m.Groups[2].Value}", comma) is { Count: 1 } one ? one[0] : null;
 
@@ -417,6 +420,14 @@ public static partial class Receipts
             var line = lines[i];
             var text = line.Text;
             var times = Times().Matches(text).LastOrDefault() ?? Match.Empty; // "Milk 3,2% x 1 l  2 x 1.50"
+            // "2 x Honey   12.00", "Coffee 1 kg x3   12.00": a count and no price
+            if (Counts().Match(text) is { Success: true } of && Numbers(of.Groups["s"].Value, comma) is { Count: 1 } came && came[0].Decimals == 2
+                && !(times.Success && Numbers(times.Groups["q"].Value, comma) is { Count: 1 } a && Numbers(times.Groups["p"].Value, comma) is { Count: 1 } b && Near(a[0].Value * b[0].Value, came[0].Value, .02)))
+            {
+                items.Add(new("", of.Groups["n"].Value.Trim(' ', '.', '-'), Numbers(of.Groups["q"].Value, comma)[0], "", null, came[0]));
+                pending = "";
+                continue;
+            }
             // "Nails 3x70" and the count on the next line: the size is a part of the name
             if (times.Success && i + 1 < end && times.Index > 0 && !times.Groups["p"].Value.AsSpan().ContainsAny('.', ',') && Numbers(text[(times.Index + times.Length)..], comma).Count == 0 && Times().IsMatch(lines[i + 1].Text)) { pending = text; continue; }
             if (times.Success)

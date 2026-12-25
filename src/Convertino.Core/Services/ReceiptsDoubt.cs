@@ -136,7 +136,7 @@ public static partial class Receipts
 
     // ---------- does it add up? ----------
 
-    static readonly Regex NoName = new(@"\d\s*\p{L}{0,5}\.?\s*[xхXХ×*]\s*\d[\d  ]*[.,]\d|\d[.,]\d\d$|^\W*(шт|ед|pcs?|ədəd|eded|adet|ad|кг|kg|kq|l|л)\W*$|^[\d\s.,]*$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    static readonly Regex NoName = new(@"\d\s*\p{L}{0,5}\.?\s*[xхXХ×*]\s*\d[\d  ]*[.,]\d|^\W*\w{0,3}\s*[xхXХ×*]\s|\s[xхXХ×*]\s?\w{0,3}$|\d[.,]\d\d$|^\W*(шт|ед|pcs?|ədəd|eded|adet|ad|кг|kg|kq|l|л)\W*$|^[\d\s.,]*$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     static bool Near(double a, double b, double slack = .011) => Math.Abs(a - b) <= slack;
     static string Two(double v) => v.ToString("0.00", CultureInfo.InvariantCulture);
