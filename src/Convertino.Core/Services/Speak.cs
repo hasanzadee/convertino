@@ -63,7 +63,7 @@ public static class Speak
                 var language = c.Language ?? Guess(chapters);
                 var voice = SpeakVoices.Pick(c.Voice, language);
                 // the window looked at the first file only: another one in another language gets a voice of its own
-                if (i > 0 && c.Agreed != null && Guess(chapters) is var own && !Languages.Same(own, voice.Language) && SpeakVoices.For(own).Count > 0) voice = SpeakVoices.Pick(null, own);
+                if (i > 0 && c.Agreed != null && Guess(chapters) is var own && !SpeakVoices.Speaks(voice, own) && SpeakVoices.For(own).Count > 0) voice = SpeakVoices.Pick(null, own);
                 if (voice.Model is { } m && !Models.Get(m).Installed)
                 {
                     bool yes = c.Agreed == m;

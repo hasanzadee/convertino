@@ -48,7 +48,13 @@ public static class SpeakVoices
 
     /// <summary>Everything that speaks this language, the system's own first; neural ones that aren't downloaded only while AI petals are on.</summary>
     public static IReadOnlyList<SpeakVoice> For(string language) =>
-        [.. System().Where(v => Languages.Same(v.Language, language)).OrderByDescending(v => v.Language.Equals(language, StringComparison.OrdinalIgnoreCase)).ThenBy(v => v.Rank), .. NeuralVoices.For(language)];
+        [.. System().Where(v => Speaks(v, language)).OrderByDescending(v => v.Language.Equals(language, StringComparison.OrdinalIgnoreCase)).ThenByDescending(v => Code(v) == language).ThenBy(v => v.Rank), .. NeuralVoices.For(language)];
+
+    /// <summary>The app's spelling of what a system calls the language of its voice: "zh-CN" and espeak's "cmn" are zh-Hans.</summary>
+    static string Code(SpeakVoice v) => v.Language == "cmn" || v.Language.StartsWith("cmn-", StringComparison.OrdinalIgnoreCase) ? "zh-Hans" : Languages.Norm(v.Language) ?? v.Language;
+
+    /// <summary>A Chinese voice reads both ways of writing.</summary>
+    public static bool Speaks(SpeakVoice v, string language) => Languages.Same(Code(v), language) || Code(v).StartsWith("zh", StringComparison.OrdinalIgnoreCase) && language.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>What can read this language this minute, the best first: nothing that would have to be downloaded.</summary>
     public static IEnumerable<SpeakVoice> Here(string language) => For(language).Where(v => v.Model == null || Models.Get(v.Model).Installed).OrderByDescending(v => Settings.Current.Speak.Voices.GetValueOrDefault(Languages.Base(language)) == v.Id).ThenByDescending(v => v.Model != null);
@@ -57,7 +63,7 @@ public static class SpeakVoices
     public static string Offer(SpeakVoice v) => Models.Get(v.Model!) is var m ? L.T("{0} from {1}", Paths.HumanSize(m.Size), string.Join(", ", m.Parts.Select(p => new Uri(p.Url).Host).Distinct())) : "";
 
     /// <summary>The languages something here can read, for the window's list.</summary>
-    public static IReadOnlyList<string> Spoken() => [.. System().Select(v => Languages.Base(Languages.Norm(v.Language) ?? v.Language)).Concat(NeuralVoices.Languages).Distinct().OrderBy(c => Languages.Name(c), StringComparer.CurrentCulture)];
+    public static IReadOnlyList<string> Spoken() => [.. System().Select(v => Languages.Base(Code(v))).Concat(NeuralVoices.Languages).Distinct().OrderBy(c => Languages.Name(c), StringComparer.CurrentCulture)];
 
     /// <summary>The voice asked for by id or name; without one the last used, else a downloaded neural one, else the system's.</summary>
     public static SpeakVoice Pick(string? wanted, string language)

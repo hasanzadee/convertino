@@ -250,8 +250,8 @@ import os, signal, subprocess, sys, time
 was = set(os.listdir('.')) | {'stop.log'}
 p = subprocess.Popen([sys.argv[1], 'speak', 'stop.txt', '--lang', 'en', '--voice', sys.argv[2], '--to', 'wav'], stdout=open('stop.log', 'w'), stderr=subprocess.STDOUT, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
 for _ in range(60):
-    time.sleep(.5)
-    if os.path.exists('stop.wav') or p.poll() is not None: break
+    time.sleep(.2)
+    if any(f.startswith('.convertino-') for f in os.listdir('.')) or p.poll() is not None: break
 p.send_signal(signal.SIGINT); code = p.wait(30); left = set(os.listdir('.')) - was
 print('ok   stopped half-way, nothing left' if code == 130 and not left else f'exit {code}, left {left}'); sys.exit(0 if code == 130 and not left else 1)
 E
@@ -346,21 +346,21 @@ else: signal.signal(signal.SIGINT, end)
 while True: time.sleep(.2)
 E
   gone() { for _ in $(seq "$2"); do kill -0 "$1" 2> /dev/null || return 0; sleep 1; done; return 1; }
-  begin() { "$BIN" record-selftest tool hang tool "$PY" standin.py {} "$@" > tool.log 2>&1 & P=$!; for _ in $(seq 60); do grep -q "^recording" tool.log && break; sleep .5; done; sleep 2; C="$(sed -n 's/^recording //p' tool.log)"; kill -0 "$C" || { cat tool.log; fail "the stand-in doesn't run"; }; }
+  begin() { "$BIN" record-selftest prog hang tool "$PY" standin.py {} "$@" > tool.log 2>&1 & P=$!; for _ in $(seq 60); do grep -q "^recording" tool.log && break; sleep .5; done; sleep 2; C="$(sed -n 's/^recording //p' tool.log)"; kill -0 "$C" || { cat tool.log; fail "the stand-in doesn't run"; }; }
   begin; kill -9 $P; wait $P 2> /dev/null || true; gone "$C" 5 || fail "it records on after the app is gone"; echo "ok   it ends with the app"
   begin deaf; kill -9 $P; wait $P 2> /dev/null || true; gone "$C" 20 || fail "one that doesn't listen records on"; echo "ok   even if it doesn't listen"
   "$PY" standin.py other.part.mov & O=$!
   begin; L="$(ps -A -o pid= -o ppid= | awk -v c="$C" '$2 == c { print $1 }')"; kill -9 $P $L; wait $P 2> /dev/null || true; sleep 2; kill -0 "$C" || fail "the leftover ended by itself, so nothing was tested"
-  "$BIN" record-selftest tool recover > rec.log 2>&1 || { cat rec.log; fail "recover"; }
+  "$BIN" record-selftest prog recover > rec.log 2>&1 || { cat rec.log; fail "recover"; }
   gone "$C" 2 || fail "a leftover records on after the next start"; kill -0 $O || fail "a stranger's program was ended"; kill -9 $O; wait $O 2> /dev/null || true
   echo "ok   the next start ends a leftover and nothing else"
   if command -v ffmpeg > /dev/null && command -v ffprobe > /dev/null; then
     set -- "$(command -v ffmpeg)" -v error -re -f lavfi -i testsrc=size=320x200:rate=30 -pix_fmt yuv420p -y -f mov {}
-    rm -rf tool; "$BIN" record-selftest tool tool "$@" > tool.log 2>&1 || { cat tool.log; fail "pausing another program"; }
-    f="$(find tool -type f)"; [ "$(printf '%s\n' "$f" | wc -l | tr -d ' ')" = 1 ] && [ "$(DUR "$f")" -ge 3 ] || { ls -la tool; cat tool.log; fail "joining the stretches"; }; echo "ok   two stretches in one file, $(DUR "$f") s"
-    rm -rf tool; CONVERTINO_FAULT=join "$BIN" record-selftest tool tool "$@" > tool.log 2>&1 || { cat tool.log; fail "stretches that can't be joined"; }
-    [ "$(find tool -name '*.mov' -size +1k | wc -l | tr -d ' ')" = 2 ] && grep -q "all are kept in" tool.log || { ls -la tool; cat tool.log; fail "stretches that can't be joined"; }; echo "ok   both are kept when they can't be joined"
-    rm -rf tool; "$BIN" record-selftest tool limit tool "$@" > tool.log 2>&1 && [ "$(DUR "$(find tool -type f)")" -le 6 ] || { cat tool.log; fail "the time limit"; }; echo "ok   it ends when its time is up"
+    rm -rf prog; "$BIN" record-selftest prog tool "$@" > tool.log 2>&1 || { cat tool.log; fail "pausing another program"; }
+    f="$(find prog -type f)"; [ "$(printf '%s\n' "$f" | wc -l | tr -d ' ')" = 1 ] && [ "$(DUR "$f")" -ge 3 ] || { ls -la prog; cat tool.log; fail "joining the stretches"; }; echo "ok   two stretches in one file, $(DUR "$f") s"
+    rm -rf prog; CONVERTINO_FAULT=join "$BIN" record-selftest prog tool "$@" > tool.log 2>&1 || { cat tool.log; fail "stretches that can't be joined"; }
+    [ "$(find prog -name '*.mov' -size +1k | wc -l | tr -d ' ')" = 2 ] && grep -q "all are kept in" tool.log || { ls -la prog; cat tool.log; fail "stretches that can't be joined"; }; echo "ok   both are kept when they can't be joined"
+    rm -rf prog; "$BIN" record-selftest prog limit tool "$@" > tool.log 2>&1 && [ "$(DUR "$(find prog -type f)")" -le 6 ] || { cat tool.log; fail "the time limit"; }; echo "ok   it ends when its time is up"
   fi ;;
 esac
 if [ "$(uname -s)" = Darwin ]; then

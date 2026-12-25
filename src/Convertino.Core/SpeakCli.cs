@@ -52,7 +52,7 @@ static class SpeakCli
         if (lang != null && lang != "auto" && (language = Languages.Find(lang)) == null) { o.WriteLine($"not a language: {lang}"); return 2; }
         if (list)
         {
-            var all = SpeakVoices.System().Concat(NeuralVoices.All.Where(v => Models.Get(v.Model!).Supported)).Where(v => language == null || Languages.Same(v.Language, language)).ToList();
+            var all = SpeakVoices.System().Concat(NeuralVoices.All.Where(v => Models.Get(v.Model!).Supported)).Where(v => language == null || SpeakVoices.Speaks(v, language)).ToList();
             foreach (var v in all)
                 o.WriteLine($"{v.Id,-28} {v.Language,-7} {v.Name}{(v.Model is { } m && !Models.Get(m).Installed ? $"   {Paths.HumanSize(Models.Get(m).Size)} to download: convertino model install {m}" : "")}");
             if (all.Count == 0) o.WriteLine(language == null ? "no voices here" : SpeakVoices.Missing(language));
