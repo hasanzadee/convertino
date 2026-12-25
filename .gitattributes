@@ -8,3 +8,4 @@
 *.mp4 binary
 PKGBUILD text eol=lf
 *.webp binary
+packaging/linux/** text eol=lf

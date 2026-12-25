@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -17,12 +18,11 @@ public sealed class Underlay
     readonly X11Input _input;
     readonly Window _win;
     readonly DispatcherTimer _alone = new() { Interval = TimeSpan.FromSeconds(3) };
-    TaskCompletionSource<PixelPoint?>? _pointer;
     TaskCompletionSource? _active;
 
     /// <summary>A click beside the flower, or Esc.</summary>
     public event Action? Dismissed;
-    /// <summary>Where the pointer was when it last opened; null when no compositor event came.</summary>
+    /// <summary>Where the pointer was when it last opened.</summary>
     public ScreenPoint? Pointer { get; private set; }
 
     public Underlay(X11Input input)
@@ -35,9 +35,6 @@ public sealed class Underlay
             // something to hit: a window without content passes the pointer on
             Content = new Border { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) },
         };
-        void At(object? _, PointerEventArgs e) => _pointer?.TrySetResult(_win.PointToScreen(e.GetPosition(_win)));
-        _win.PointerEntered += At;
-        _win.PointerMoved += At;
         _win.Activated += (_, _) => _active?.TrySetResult();
         _win.PointerPressed += (_, _) => { Close(); Dismissed?.Invoke(); };
         _win.KeyDown += (_, e) => { if (e.Key == Key.Escape) { Close(); Dismissed?.Invoke(); } };
@@ -51,8 +48,8 @@ public sealed class Underlay
         var screens = _win.Screens.All.Select(s => s.Bounds).ToList();
         if (screens.Count == 0) return;
         var all = screens.Aggregate((a, b) => a.Union(b));
-        double scale = _win.Screens.Primary?.Scaling ?? 1;
-        _pointer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        double scale = (_win.Screens.Primary ?? _win.Screens.All[0]).Scaling;
+        var old = _input.Pointer;
         _active = new(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!_win.IsVisible)
         {
@@ -64,12 +61,19 @@ public sealed class Underlay
         }
         _win.Activate();
         var limit = Task.Delay(400);
-        await Task.WhenAny(_pointer.Task, limit);
+        var kwin = KWinCursor.Ask();
+        // sway tells an unmanaged window about a resting pointer only with the next movement: one of no pixels will do
+        if (Environment.GetEnvironmentVariable("SWAYSOCK") != null && Paths.Which("swaymsg") is { } sway)
+            try { using var p = Process.Start(new ProcessStartInfo(sway, ["-q", "seat - cursor move 0 0"]) { UseShellExecute = false }); } catch (Exception ex) { Log.Info($"swaymsg: {ex.Message}"); }
+        // the X server first says the place it remembers; the compositor's word comes right after. No other place: it was right all along
+        for (int i = 0; i < 10 && _input.Pointer == old; i++) await Task.Delay(20);
         if (focus && !_win.IsActive) await Task.WhenAny(_active.Task, limit);
         // the compositor passes the selection on right after the focus
         if (focus) await Task.Delay(60);
-        Pointer = _pointer.Task.IsCompletedSuccessfully && _pointer.Task.Result is { } p ? new ScreenPoint(p.X, p.Y) : null;
-        if (Overlay.OverlayController.Diag) Log.Info($"underlay {all} scale {scale}: pointer {Pointer} active {_win.IsActive}");
+        // its X11 screens are bigger than KWin's own when it leaves the scaling to the apps
+        Pointer = await kwin is { } k ? new ScreenPoint((int)Math.Round(all.X + k.X * all.Width / k.Width), (int)Math.Round(all.Y + k.Y * all.Width / k.Width))
+            : _input.Pointer;
+        if (Overlay.OverlayController.Diag) Log.Info($"underlay {all} scale {scale}: at {_win.Position} pointer {Pointer} x11 {_input.Pointer} active {_win.IsActive}");
         _alone.Start(); // unless a flower opens above it
     }
 

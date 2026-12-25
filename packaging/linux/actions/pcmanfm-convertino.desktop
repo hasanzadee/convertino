@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Action
+Name=Convertino
+Icon=convertino
+Profiles=files;
+
+[X-Action-Profile files]
+MimeTypes=all/allfiles;inode/directory;
+Exec=convertino menu %F

@@ -16,8 +16,8 @@ public static class Package
     /// <summary>The .AppImage file itself: the program inside runs from a mount that is gone after it exits.</summary>
     public static string? AppImageFile => Current == Form.AppImage ? Environment.GetEnvironmentVariable("APPIMAGE") : null;
 
-    /// <summary>The app's name for the desktop: its .desktop file without the ending.</summary>
-    public static string AppId => Flatpak && Environment.GetEnvironmentVariable("FLATPAK_ID") is { Length: > 0 } id ? id : "convertino";
+    /// <summary>The app's name for the desktop's services. GNOME turns down shortcuts for a name without dots, so it isn't just "convertino".</summary>
+    public static string AppId => Flatpak && Environment.GetEnvironmentVariable("FLATPAK_ID") is { Length: > 0 } id ? id : "io.github.hasanzadee.Convertino";
 
     /// <summary>What to type, or to bind to a key, to call this copy.</summary>
     public static string Command => Current switch { Form.Flatpak => "flatpak run " + AppId, Form.AppImage => $"'{AppImageFile!.Replace("'", "'\\''")}'", _ => "convertino" };

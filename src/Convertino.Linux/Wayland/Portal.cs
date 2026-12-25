@@ -14,6 +14,7 @@ public static class Portal
     const string Bus = "org.freedesktop.portal.Desktop", Root = "/org/freedesktop/portal/desktop";
     static readonly SemaphoreSlim Gate = new(1, 1);
     static DBusConnection? _bus;
+    static bool _known;
     static int _token;
 
     public static async Task<DBusConnection?> Connect()
@@ -26,13 +27,57 @@ public static class Portal
             await bus.ConnectAsync();
             // outside a sandbox the portal can't know who is calling; this has to come before anything else. An older
             // portal has no such interface, and without a .desktop file of ours it says no: it then guesses
-            if (!Package.Flatpak)
-                try { await bus.CallMethodAsync(Message(bus, "org.freedesktop.host.portal.Registry", "Register", "sa{sv}", (ref MessageWriter w) => { w.WriteString(Package.AppId); w.WriteDictionary(new Dictionary<string, VariantValue>()); })); }
-                catch (DBusExceptionBase ex) { Log.Info($"portal: not registered as {Package.AppId} ({ex.Message})"); }
+            _known = Package.Flatpak || HasEntry && await Register(bus);
             return _bus = bus;
         }
         catch (Exception ex) { Log.Info($"portal: no session bus ({ex.Message})"); return null; }
         finally { Gate.Release(); }
+    }
+
+    static async Task<bool> Register(DBusConnection bus)
+    {
+        try
+        {
+            await bus.CallMethodAsync(Message(bus, "org.freedesktop.host.portal.Registry", "Register", "sa{sv}", (ref MessageWriter w) => { w.WriteString(Package.AppId); w.WriteDictionary(new Dictionary<string, VariantValue>()); }));
+            return true;
+        }
+        catch (DBusExceptionBase ex) { Log.Info($"portal: not registered as {Package.AppId} ({ex.Message})"); return false; }
+    }
+
+    static string DataHome => Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } x ? x : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");
+    static string Entry => Path.Combine(DataHome, "applications", Package.AppId + ".desktop");
+    static bool HasEntry => File.Exists(Entry) || (Environment.GetEnvironmentVariable("XDG_DATA_DIRS") is { Length: > 0 } d ? d : "/usr/local/share:/usr/share").Split(':').Any(p => File.Exists(Path.Combine(p, "applications", Package.AppId + ".desktop")));
+
+    /// <summary>
+    /// Shortcuts belong to an app the desktop knows by its .desktop file. Ours is called convertino.desktop, which won't do
+    /// (<see cref="Package.AppId"/>), so where no package brought one, a second, hidden one is written the first time it is needed.
+    /// </summary>
+    public static async Task Introduce()
+    {
+        if (await Connect() == null || _known) return;
+        if (!HasEntry)
+        {
+            var exe = Package.AppImageFile ?? Environment.ProcessPath ?? "convertino";
+            Directory.CreateDirectory(Path.GetDirectoryName(Entry)!);
+            File.WriteAllText(Entry, $"""
+                [Desktop Entry]
+                Type=Application
+                Name=Convertino
+                Exec="{exe}"
+                TryExec={exe}
+                Icon=convertino
+                NoDisplay=true
+
+                """);
+        }
+        // a connection that has already asked for something can't be introduced any more; the portal may take a moment to see the file
+        for (int i = 0; i < 6 && !_known; i++)
+        {
+            _bus?.Dispose();
+            _bus = null;
+            if (i > 0) await Task.Delay(400);
+            await Connect();
+        }
     }
 
     public delegate void Write(ref MessageWriter w);

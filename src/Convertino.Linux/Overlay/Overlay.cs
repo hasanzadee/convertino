@@ -178,7 +178,7 @@ public sealed class OverlayController
 
     ScreenPoint CenterOfPrimary()
     {
-        var s = _win.Screens.Primary;
+        var s = _win.Screens.Primary ?? _win.Screens.All.FirstOrDefault();
         return s == null ? new ScreenPoint(800, 500) : new ScreenPoint(s.WorkingArea.X + s.WorkingArea.Width / 2, s.WorkingArea.Y + s.WorkingArea.Height / 2);
     }
 
@@ -190,7 +190,7 @@ public sealed class OverlayController
         var v = _win.View;
         DisposeAhead();
         v.Reset();
-        var screen = _win.Screens.ScreenFromPoint(new PixelPoint(pt.X, pt.Y)) ?? _win.Screens.Primary;
+        var screen = _win.Screens.ScreenFromPoint(new PixelPoint(pt.X, pt.Y)) ?? _win.Screens.Primary ?? _win.Screens.All.FirstOrDefault();
         double scale = screen?.Scaling ?? 1;
         int size = (int)Math.Round(FlowerView.Size * scale);
         var work = screen?.WorkingArea ?? new PixelRect(0, 0, 1920, 1080);

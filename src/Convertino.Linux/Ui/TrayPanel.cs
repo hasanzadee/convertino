@@ -178,7 +178,7 @@ public sealed partial class TrayPanel : Window
     {
         var screens = (Toasts.ScreensHost ?? this).Screens;
         var p = _anchor;
-        var s = (p is { } a ? screens?.ScreenFromPoint(new PixelPoint(a.X, a.Y)) : null) ?? screens?.Primary;
+        var s = (p is { } a ? screens?.ScreenFromPoint(new PixelPoint(a.X, a.Y)) : null) ?? screens?.Primary ?? screens?.All.FirstOrDefault();
         var work = s?.WorkingArea ?? new PixelRect(0, 0, 1920, 1080);
         double scale = s?.Scaling ?? 1;
         int wpx = (int)Math.Round(Width * scale);

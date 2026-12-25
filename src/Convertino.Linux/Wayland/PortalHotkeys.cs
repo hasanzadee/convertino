@@ -56,6 +56,7 @@ public sealed class PortalHotkeys(Action<Action> post, IHotkeys? x11) : IHotkeys
         try
         {
             if (Version == 0) return L.En("this desktop has no global shortcuts for apps");
+            await Portal.Introduce();
             var bus = await Portal.Connect();
             var made = await Portal.Ask(Iface, "CreateSession", "a{sv}", o => (ref MessageWriter w) => w.WriteDictionary(o), new() { ["session_handle_token"] = "convertino" + Environment.TickCount64 }, TimeSpan.FromSeconds(30));
             if (made == null || !made.TryGetValue("session_handle", out var h)) return L.En("the desktop refused");
@@ -69,23 +70,31 @@ public sealed class PortalHotkeys(Action<Action> post, IHotkeys? x11) : IHotkeys
                 (m, _) => { var r = m.GetBodyReader(); var at = r.ReadObjectPathAsString(); return (at, List(ref r)); },
                 (Notification<(string Session, Dictionary<string, string> Keys)> n) => { if (n.HasValue && n.Value.Session == session) { var keys = n.Value.Keys; post(() => Show(keys)); } }, false);
             var s = Settings.Current;
-            var bound = await Portal.Ask(Iface, "BindShortcuts", "oa(sa{sv})sa{sv}", o => (ref MessageWriter w) =>
+            Dictionary<string, VariantValue>? bound = null;
+            try
             {
-                w.WriteObjectPath(session);
-                var a = w.WriteArrayStart(DBusType.Struct);
-                foreach (var (id, text, key) in new[] { ("clipboard", L.T("Flower for the clipboard"), s.ClipboardKey), ("capture", L.T("Capture an area"), s.CaptureKey) })
+                bound = await Portal.Ask(Iface, "BindShortcuts", "oa(sa{sv})sa{sv}", o => (ref MessageWriter w) =>
                 {
-                    w.WriteStructureStart();
-                    w.WriteString(id);
-                    w.WriteDictionary(new Dictionary<string, VariantValue> { ["description"] = text, ["preferred_trigger"] = Trigger(key) });
-                }
-                w.WriteArrayEnd(a);
-                w.WriteString("");
-                w.WriteDictionary(o);
-            }, [], TimeSpan.FromMinutes(10));
-            if (bound == null) { await Close(session); return L.En("nothing was set up"); }
+                    w.WriteObjectPath(session);
+                    var a = w.WriteArrayStart(DBusType.Struct);
+                    foreach (var (id, text, key) in new[] { ("clipboard", L.T("Flower for the clipboard"), s.ClipboardKey), ("capture", L.T("Capture an area"), s.CaptureKey) })
+                    {
+                        w.WriteStructureStart();
+                        w.WriteString(id);
+                        w.WriteDictionary(new Dictionary<string, VariantValue> { ["description"] = text, ["preferred_trigger"] = Trigger(key) });
+                    }
+                    w.WriteArrayEnd(a);
+                    w.WriteString("");
+                    w.WriteDictionary(o);
+                }, [], TimeSpan.FromMinutes(10));
+            }
+            catch (IOException ex) { Log.Info($"portal: BindShortcuts {ex.Message}"); }
+            // GNOME 48's portal answers with a number it never set, also after a yes: what it lists is what counts
+            if (bound?.ContainsKey("shortcuts") != true)
+                bound = await Portal.Ask(Iface, "ListShortcuts", "oa{sv}", o => (ref MessageWriter w) => { w.WriteObjectPath(session); w.WriteDictionary(o); }, [], TimeSpan.FromSeconds(20));
+            if (bound == null || !bound.TryGetValue("shortcuts", out var given) || given.Count == 0) { await Close(session); return L.En("nothing was set up"); }
             _session = session;
-            Show(bound.TryGetValue("shortcuts", out var list) ? List(list) : []);
+            Show(List(given));
             Log.Info("shortcuts from the desktop: " + string.Join(", ", _shown.Select(k => $"{k.Key}={k.Value}")));
             return null;
         }
@@ -124,7 +133,8 @@ public sealed class PortalHotkeys(Action<Action> post, IHotkeys? x11) : IHotkeys
     void Show(Dictionary<string, string> keys)
     {
         _shown.Clear();
-        foreach (var (id, k) in keys) _shown[id] = k;
+        // KDE says "Meta+Shift+X", GNOME "Press <Shift><Super>x"
+        foreach (var (id, k) in keys) _shown[id] = k.StartsWith("Press <", StringComparison.Ordinal) ? string.Join('+', k[6..].Split(['<', '>'], StringSplitOptions.RemoveEmptyEntries).Select(p => p.Length == 1 ? p.ToUpperInvariant() : p)) : k;
         Changed?.Invoke();
     }
 

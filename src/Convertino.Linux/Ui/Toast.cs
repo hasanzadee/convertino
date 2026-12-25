@@ -242,7 +242,7 @@ public static class Toasts
     static PixelPoint Slot(ToastWindow w, int slot)
     {
         var screens = (ScreensHost ?? w).Screens!;
-        var s = screens.ScreenFromPoint(new PixelPoint(w.Anchor.X, w.Anchor.Y)) ?? screens.Primary;
+        var s = screens.ScreenFromPoint(new PixelPoint(w.Anchor.X, w.Anchor.Y)) ?? screens.Primary ?? screens.All.FirstOrDefault();
         var work = s?.WorkingArea ?? new PixelRect(0, 0, 1920, 1080);
         double scale = s?.Scaling ?? 1;
         int wpx = (int)Math.Round(w.Width * scale), hpx = (int)Math.Round(w.Height * scale);
