@@ -13,10 +13,13 @@ public static partial class SpeakWords
     public static string Of(string text, string language)
     {
         text = Clean(text);
+        // 2024-03-12T14:30Z, >=, $-3
+        text = Sub(text, @"(?<=\d{4}-\d\d-\d\d)T(\d\d:\d\d(?::\d\d)?)(?:\.\d+)?Z?(?![\p{L}\d])", " $1").Replace(">=", "≥").Replace("<=", "≤").Replace("!=", "≠");
+        text = Sub(text, @"([$€£₽₼₺¥])[-−](?=\d)", "-$1");
         // the dots of a web address or a file name
-        if (language switch { "ru" => "точка", "az" => "nöqtə", "tr" => "nokta", "en" => "dot", _ => null } is { } dot)
+        if (language switch { "ru" => "точка", "az" => "nöqtə", "en" => "dot", _ => null } is { } dot)
             text = Sub(text, @"(?<=(?<![\p{L}\d])[a-zA-Z\d-]{2,})\.(?=[a-z]{2,6}(?![\p{L}\d]))|(?<=\bwww)\.(?=[a-z])", $" {dot} ");
-        return language switch { "ru" => Ru(text), "az" => Az(text), "tr" => Tr(text), "en" => En(text), _ => text };
+        return language switch { "ru" => Ru(text), "az" => Az(text), "en" => En(text), _ => text };
     }
 
     /// <summary>One kind of quote, dash and space; no marks nobody sees; digits as digits.</summary>
@@ -29,25 +32,26 @@ public static partial class SpeakWords
                 '\u2019' or '\u2018' or '\u02BC' or '`' or '\u00B4' => '\'',
                 '\u201C' or '\u201D' or '\u201E' or '\u00AB' or '\u00BB' => '"',
                 '\u2010' or '\u2011' => '-',
+                // the spaces printers put between thousands
+                '\u00A0' or '\u2007' or '\u2008' or '\u2009' or '\u200A' or '\u202F' => '\u00A0',
+                D => '\0',
                 _ when char.IsWhiteSpace(c) => ' ',
                 _ when char.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.Control => '\0',
                 _ when char.IsDigit(c) && c > '9' => (char)('0' + (int)char.GetNumericValue(c)),
                 _ => c,
             });
-        return sb.Replace("\0", "").Replace("…", "...").ToString();
+        // between two figures they mean something, anywhere else they are spaces
+        return Sub(sb.Replace("\0", "").Replace("…", "...").ToString(), @"(?<!\d)\u00A0|\u00A0(?!\d)", " ");
     }
 
     static string Sub(string s, Regex rx, Func<Match, string> f) => rx.Replace(s, new MatchEvaluator(f));
     static string Sub(string s, string rx, string to) => Regex.Replace(s, rx, to, RegexOptions.CultureInvariant);
-    static string Sub(string s, string rx, Func<Match, string> f) => Regex.Replace(s, rx, new MatchEvaluator(f), RegexOptions.CultureInvariant);
+    static string Sub(string s, string rx, Func<Match, string> f, RegexOptions how = default) => Regex.Replace(s, rx, new MatchEvaluator(f), RegexOptions.CultureInvariant | how);
     static int Int(string s) => int.Parse(s, CultureInfo.InvariantCulture);
-
-    /// <summary>1 250 000, 1.250.000 or 1,250,000 as one number.</summary>
-    static string Ungroup(string s, string by) => Sub(s, $@"(?<![\d.,])\d{{1,3}}(?:[{by}]\d{{3}})+(?![\d]|[.,]\d)", m => string.Concat(m.Value.Where(char.IsAsciiDigit)));
 
     /// <summary>Whatever digits are left: a number, or digit by digit where it is a code, a telephone, too long.</summary>
     static string Digits(string s, Func<long, string> say) => Sub(s, @"(?<=[\p{L}])(?=\d)|(?<=\d)(?=\p{L})", " ") is var t
-        ? Sub(t, @"\d+", m => m.Length > 15 || m.Length > 1 && m.Value[0] == '0' ? string.Join(' ', m.Value.Select(c => say(c - '0'))) : say(long.Parse(m.Value, CultureInfo.InvariantCulture))) : s;
+        ? Sub(t.Replace(D, ' '), @"\d+", m => m.Length > 15 || m.Length > 1 && m.Value[0] == '0' ? string.Join(' ', m.Value.Select(c => say(c - '0'))) : say(long.Parse(m.Value, CultureInfo.InvariantCulture))) : s;
 
     static int Roman(string s)
     {
@@ -114,7 +118,7 @@ public static partial class SpeakWords
     ];
     static readonly (string Rx, string One, string Two, string Five, int G)[] RuUnits =
     [
-        ("%", "процент", "процента", "процентов", 0), ("₽|руб\\.?|р\\.", "рубль", "рубля", "рублей", 0), (@"\$", "доллар", "доллара", "долларов", 0), ("€", "евро", "евро", "евро", 0), ("₼", "манат", "маната", "манатов", 0), ("коп\\.", "копейка", "копейки", "копеек", 1),
+        ("%", "процент", "процента", "процентов", 0), ("коп\\.", "копейка", "копейки", "копеек", 1),
         ("км/ч", "километр в час", "километра в час", "километров в час", 0), ("км", "километр", "километра", "километров", 0), ("см", "сантиметр", "сантиметра", "сантиметров", 0), ("мм", "миллиметр", "миллиметра", "миллиметров", 0), ("м²|кв\\. ?м", "квадратный метр", "квадратных метра", "квадратных метров", 0), ("м", "метр", "метра", "метров", 0),
         ("кг", "килограмм", "килограмма", "килограммов", 0), ("г(?!\\.)", "грамм", "грамма", "граммов", 0), ("л", "литр", "литра", "литров", 0), ("мин\\.?", "минута", "минуты", "минут", 1), ("сек\\.?", "секунда", "секунды", "секунд", 1), ("ч\\.?", "час", "часа", "часов", 0), ("°C|°С", "градус", "градуса", "градусов", 0), ("°", "градус", "градуса", "градусов", 0),
         ("тыс\\.", "тысяча", "тысячи", "тысяч", 1), ("млн\\.?", "миллион", "миллиона", "миллионов", 0), ("млрд\\.?", "миллиард", "миллиарда", "миллиардов", 0), ("ГБ", "гигабайт", "гигабайта", "гигабайт", 0), ("МБ", "мегабайт", "мегабайта", "мегабайт", 0),
@@ -122,15 +126,15 @@ public static partial class SpeakWords
 
     static string Ru(string s)
     {
-        s = Ungroup(s, @" .\u00A0");
-        s = Sub(s, @"(?<![\d.])(\d{1,2})\.(\d{1,2})\.(\d{4})(?![\d.]\d)", m => Int(m.Groups[1].Value) is > 0 and < 32 and var d && Int(m.Groups[2].Value) is > 0 and < 13 and var mo ? $"{RuOrdinal(d, "ого")} {RuMonths[mo - 1]} {RuOrdinal(Int(m.Groups[3].Value), "ого")} года" : m.Value);
         s = Sub(s, $@"(?<!\d)(\d{{1,2}})\s+({string.Join('|', RuMonths)})(?:\s+(\d{{4}})(?!\d)(?:\s*(?:года|г\.))?)?", m => $"{RuOrdinal(Int(m.Groups[1].Value), "ого")} {m.Groups[2].Value}" + (m.Groups[3].Success ? $" {RuOrdinal(Int(m.Groups[3].Value), "ого")} года" : ""));
-        s = Sub(s, @"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d|:)", m => $"{RuNumber(Int(m.Groups[1].Value))} {(m.Groups[2].Value == "00" ? "ноль ноль" : (m.Groups[2].Value[0] == '0' ? "ноль " : "") + RuNumber(Int(m.Groups[2].Value)))}");
+        s = Sub(s, @"(?<=\d:\d\d)\s*[-–—]\s*(?=\d?\d:\d\d)", " — ");
+        s = Sub(s, @"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?(?!\d|:\d)", m => $"{RuNumber(Int(m.Groups[1].Value))} {(m.Groups[2].Value == "00" ? "ноль ноль" : (m.Groups[2].Value[0] == '0' ? "ноль " : "") + RuNumber(Int(m.Groups[2].Value)))}" + (m.Groups[3].Success ? $" {RuNumber(Int(m.Groups[3].Value), 1)} {RuForm(Int(m.Groups[3].Value), "секунда", "секунды", "секунд")}" : ""));
+        s = Figures(s, Ru_);
         // years and centuries
         s = Sub(s, @"(?<!\d)(\d{3,4})\s*[-–—]\s*(\d{3,4})\s*гг\.", m => $"{RuOrdinal(Int(m.Groups[1].Value), "ый")} — {RuOrdinal(Int(m.Groups[2].Value), "ый")} годы");
         s = Sub(s, @"(?<=\b[Вв]о?\s)(\d{3,4})\s*г\.", m => RuOrdinal(Int(m.Groups[1].Value), "ом") + " году");
         s = Sub(s, @"(?<!\d)(\d{3,4})\s*г\.", m => RuOrdinal(Int(m.Groups[1].Value), "ый") + " год");
-        s = Sub(s, @"(?<![\d,.])(\d{3,4})\s+(год[ауе]?|годом|годов)\b", m => RuOrdinal(Int(m.Groups[1].Value), m.Groups[2].Value switch { "год" => "ый", "года" => "ого", "году" => "ом", "годом" => "ым", "годов" => "ых", _ => "ом" }) + " " + m.Groups[2].Value);
+        s = Sub(s, @"(?<![\d\uE001])(\d{3,4})\s+(год[ауе]?|годом|годов)\b", m => RuOrdinal(Int(m.Groups[1].Value), m.Groups[2].Value switch { "год" => "ый", "года" => "ого", "году" => "ом", "годом" => "ым", "годов" => "ых", _ => "ом" }) + " " + m.Groups[2].Value);
         s = Sub(s, RomanRx + @"(\s*[-–—]\s*(X{0,3}(?:IX|IV|V?I{0,3})))?\s*(веками|веков|веках|века|веке|веку|век|вв\.|в\.|столети[еяю])", m =>
         {
             if (m.Groups[1].Length == 0) return m.Value;
@@ -142,25 +146,38 @@ public static partial class SpeakWords
         s = Sub(s, @"(?<!\d)(\d{1,6})-(ый|ой|ий|й|его|ого|го|ому|му|ем|ом|м|ое|е|ая|я|ую|ю|ых|х|ым|ые)\b", m => RuOrdinal(long.Parse(m.Groups[1].Value), m.Groups[2].Value switch
         { "ый" or "ой" or "ий" or "й" => "ый", "его" or "ого" or "го" => "ого", "ому" or "му" => "ому", "ем" or "ом" or "м" => "ом", "ое" or "е" => "ое", "ая" or "я" => "ая", "ую" or "ю" => "ую", "ых" or "х" => "ых", "ым" => "ым", _ => "ые" }));
         foreach (var (rx, to) in RuShort) s = Sub(s, rx, to);
-        s = Sub(s, @"([$€₽₼])\s*(\d+(?:[.,]\d+)?)", "$2 $1");
-        s = Sub(s, @"(?<=^|[\s(])[-−](?=\d)", "минус ");
+        s = Spans(s, Ru_, RuScale);
+        s = Money(s, RuScale, RuScale, (n, cents, whole, scale, c) =>
+        {
+            if (scale == null && whole == null && n == 0 && cents > 0) return $"{RuNumber(cents, c[7] == "1" ? 1 : 0)} {RuForm(cents, c[4], c[5], c[6])}";
+            if (scale == null && whole == null) return $"{RuNumber(n, c[3] == "1" ? 1 : 0)} {RuForm(n, c[0], c[1], c[2])}" + (cents > 0 ? $" {RuNumber(cents, c[7] == "1" ? 1 : 0)} {RuForm(cents, c[4], c[5], c[6])}" : "");
+            if (scale == null) return $"{RuDecimal(whole!)} {c[1]}";
+            var (one, two, five, g) = scale[..2] switch { "ты" => ("тысяча", "тысячи", "тысяч", 1), "тр" => ("триллион", "триллиона", "триллионов", 0), _ when scale.StartsWith("млр", StringComparison.Ordinal) || scale.StartsWith("миллиа", StringComparison.Ordinal) => ("миллиард", "миллиарда", "миллиардов", 0), _ => ("миллион", "миллиона", "миллионов", 0) };
+            return (whole!.Contains(D) ? $"{RuDecimal(whole)} {two}" : $"{RuNumber(n, g)} {RuForm(n, one, two, five)}") + " " + c[2];
+        }, c => c.Ru);
         foreach (var (rx, one, two, five, g) in RuUnits)
-            s = Sub(s, $@"(?<![\d,.])(\d{{1,15}})(?:([.,])(\d{{1,3}}))?\s*(?:{rx})(?![\p{{L}}\d])", m => m.Groups[3].Success ? $"{RuDecimal(m.Groups[1].Value, m.Groups[3].Value)} {two}" : $"{RuNumber(long.Parse(m.Groups[1].Value), g)} {RuForm(long.Parse(m.Groups[1].Value), one, two, five)}");
-        s = Sub(s, @"(?<![\d,.])(\d{1,15})[,.](\d{1,3})(?![\d]|[.,]\d)", m => RuDecimal(m.Groups[1].Value, m.Groups[2].Value));
-        s = Sub(s, @"(?<=\d)\s*[-–—]\s*(?=\d)", " — ");
+            s = Sub(s, $@"(?<![\d\uE001])({N})\s*(?:{rx})(?![\p{{L}}\d])", m => m.Groups[1].Value.Contains(D) ? $"{RuDecimal(m.Groups[1].Value)} {two}" : $"{RuNumber(long.Parse(m.Groups[1].Value), g)} {RuForm(long.Parse(m.Groups[1].Value), one, two, five)}");
+        s = Sub(s, "(?<![\\d\uE001])\\d{1,15}\uE001\\d+", m => RuDecimal(m.Value));
         // две книги, but два дома: the noun shows which
-        s = Sub(s, @"(?<![\d,.])(\d{1,15})(\s+)(\p{Ll}+)", m => long.Parse(m.Groups[1].Value) is var n && n % 100 is not (11 or 12) && (n % 10 == 2 && m.Groups[3].Value[^1] is 'ы' or 'и' && n % 10 == 2 ? 1 : n % 10 == 1 ? m.Groups[3].Value[^1] switch { 'а' or 'я' => 1, 'о' or 'е' => 2, _ => 0 } : 0) is var g and > 0
+        s = Sub(s, @"(?<!\d)(\d{1,15})(\s+)(?!точка|запятая)(\p{Ll}+)", m => long.Parse(m.Groups[1].Value) is var n && n % 100 is not (11 or 12) && (n % 10 == 2 && m.Groups[3].Value[^1] is 'ы' or 'и' && n % 10 == 2 ? 1 : n % 10 == 1 ? m.Groups[3].Value[^1] switch { 'а' or 'я' => 1, 'о' or 'е' => 2, _ => 0 } : 0) is var g and > 0
             ? RuNumber(n, g) + m.Groups[2].Value + m.Groups[3].Value : m.Value);
         s = Digits(s, n => RuNumber(n));
-        return Sub(RuLatin(s), @"\s*\+\s*", " плюс ");
+        return Marks(Sub(RuLatin(s), @"\s*\+\s*", " плюс "), "ru");
     }
 
-    static string RuDecimal(string whole, string part)
+    /// <summary>"две целых пять десятых"; past thousandths figure by figure.</summary>
+    static string RuDecimal(string n)
     {
+        var (whole, part) = (n.Split(D)[0], n.Split(D)[1]);
+        if (part.Length > 3) return $"{RuNumber(long.Parse(whole))} запятая {Ru_.Each(part)}";
         long w = long.Parse(whole), p = long.Parse(part);
         var of = part.Length switch { 1 => ("десятая", "десятых"), 2 => ("сотая", "сотых"), _ => ("тысячная", "тысячных") };
         return $"{RuNumber(w, 1)} {(w % 10 == 1 && w % 100 != 11 ? "целая" : "целых")} {RuNumber(p, 1)} {(p % 10 == 1 && p % 100 != 11 ? of.Item1 : of.Item2)}";
     }
+
+    static readonly Tongue Ru_ = new("ru", "точка", "запятая", "плюс", "минус", "—", (d, m, y) => $"{RuOrdinal(d, "ого")} {RuMonths[m - 1]} {RuOrdinal(y, "ого")} года", y => RuNumber(y), n => RuNumber(n))
+    { Units = @"[$€£₽₼₺¥%°]|руб|р\.|коп\.|USD|EUR|RUB|AZN|тыс|млн|млрд|трлн|миллион\p{L}*|миллиард\p{L}*|тысяч\p{L}*|процент\p{L}*|км/ч|км|см|мм|м²|м|кг|г|л|ч|мин|сек|ГБ|МБ" };
+    const string RuScale = @"трлн\.?|триллион(?:а|ов)?|млрд\.?|миллиард(?:а|ов)?|млн\.?|миллион(?:а|ов)?|тыс\.?|тысяч[аиу]?";
 
     /// <summary>Latin words among Russian ones, about as a Russian reads them: the voice has no Latin letters and would skip them.</summary>
     static string RuLatin(string s)
@@ -182,84 +199,66 @@ public static partial class SpeakWords
         ("ce", "се"), ("ci", "си"), ("cy", "си"), ("ge", "дже"), ("gi", "джи"), ("a", "а"), ("b", "б"), ("c", "к"), ("d", "д"), ("e", "е"), ("f", "ф"), ("g", "г"), ("h", "х"), ("i", "и"), ("ı", "ы"), ("j", "дж"), ("k", "к"), ("l", "л"), ("m", "м"), ("n", "н"), ("o", "о"), ("p", "п"), ("q", "к"), ("r", "р"), ("s", "с"), ("t", "т"), ("u", "у"), ("v", "в"), ("w", "в"), ("x", "кс"), ("y", "и"), ("z", "з"), ("ə", "э"), ("ß", "сс"),
     ];
 
-    // ---- Azerbaijani and Turkish: numbers are built the same way, endings follow the last vowel
+    // ---- Azerbaijani: endings follow the last vowel
 
-    sealed record Turkic(string Zero, string[] Ones, string[] Tens, string Hundred, string Thousand, string Million, string Billion, string Trillion, string[] Months)
+    static class Azeri
     {
-        public string Number(long n)
+        static readonly string[] Ones = ["", "bir", "iki", "üç", "dörd", "beş", "altı", "yeddi", "səkkiz", "doqquz"], Tens = ["", "on", "iyirmi", "otuz", "qırx", "əlli", "altmış", "yetmiş", "səksən", "doxsan"];
+        public static readonly string[] Months = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avqust", "sentyabr", "oktyabr", "noyabr", "dekabr"];
+
+        public static string Number(long n)
         {
-            if (n == 0) return Zero;
+            if (n == 0) return "sıfır";
             var w = new List<string>();
-            foreach (var (size, name) in new[] { (1_000_000_000_000L, Trillion), (1_000_000_000L, Billion), (1_000_000L, Million), (1000L, Thousand) })
+            foreach (var (size, name) in new[] { (1_000_000_000_000L, "trilyon"), (1_000_000_000L, "milyard"), (1_000_000L, "milyon"), (1000L, "min") })
                 if (n / size is var q and > 0) { if (q > 1 || size > 1000) w.Add(Number(q)); w.Add(name); n %= size; }
-            if (n >= 100) { if (n >= 200) w.Add(Ones[n / 100]); w.Add(Hundred); n %= 100; }
+            if (n >= 100) { if (n >= 200) w.Add(Ones[n / 100]); w.Add("yüz"); n %= 100; }
             if (n >= 10) { w.Add(Tens[n / 10]); n %= 10; }
             if (n > 0) w.Add(Ones[n]);
             return string.Join(' ', w);
         }
 
-        public string Ordinal(long n)
+        public static string Ordinal(long n)
         {
             var w = Number(n);
             char last = w.Last(c => "aıoueəiöü".Contains(c)), v = last switch { 'a' or 'ı' => 'ı', 'o' or 'u' => 'u', 'ö' or 'ü' => 'ü', _ => 'i' };
-            if (w.EndsWith("dört", StringComparison.Ordinal)) w = w[..^1] + "d";
             return w + ("aıoueəiöü".Contains(w[^1]) ? $"nc{v}" : $"{v}nc{v}");
         }
+
+        /// <summary>"iki tam onda beş"; past thousandths figure by figure.</summary>
+        public static string Decimal(string n) => n.Split(D) is [var w, var p] ? p.Length > 3 ? $"{Number(long.Parse(w))} vergül {Az_.Each(p)}"
+            : $"{Number(long.Parse(w))} tam {(p.Length switch { 1 => "onda", 2 => "yüzdə", _ => "mində" })} {Number(long.Parse(p))}" : Number(long.Parse(n));
     }
 
-    static readonly Turkic Azeri = new("sıfır", ["", "bir", "iki", "üç", "dörd", "beş", "altı", "yeddi", "səkkiz", "doqquz"], ["", "on", "iyirmi", "otuz", "qırx", "əlli", "altmış", "yetmiş", "səksən", "doxsan"], "yüz", "min", "milyon", "milyard", "trilyon",
-        ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avqust", "sentyabr", "oktyabr", "noyabr", "dekabr"]);
-    static readonly Turkic Turkish = new("sıfır", ["", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz"], ["", "on", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş", "seksen", "doksan"], "yüz", "bin", "milyon", "milyar", "trilyon",
-        ["ocak", "şubat", "mart", "nisan", "mayıs", "haziran", "temmuz", "ağustos", "eylül", "ekim", "kasım", "aralık"]);
+    static readonly Tongue Az_ = new("az", "nöqtə", "vergül", "plyus", "mənfi", "—", (d, m, y) => $"{Azeri.Number(d)} {Azeri.Months[m - 1]} {Azeri.Ordinal(y)} il", y => Azeri.Number(y), Azeri.Number)
+    { Units = @"[$€£₽₼₺¥%°]|AZN|USD|EUR|manat|faiz|mln|mlrd|milyon|milyard|min|km|sm|mm|m²|m|kq|q|l|saat" };
+    const string AzScale = @"trln\.?|trilyon|mlrd\.?|milyard|mln\.?|milyon|min";
 
     static readonly (string, string)[] AzShort =
     [
         (@"\bvə s\.", "və sair"), (@"\bməs\.", "məsələn"), (@"\bY\.?e\.ə\.|\be\.ə\.", "eramızdan əvvəl"), (@"\bb\.e\.", "bizim eranın"), (@"\bm\.(?=\s*\d)", "maddə"), (@"\bsəh\.", "səhifə"), (@"№\s*", "nömrə "), (@"&", " və "),
         (@"(?<=\d)\s*km/saat\b", " kilometr saatda"), (@"(?<=\d)\s*km\b", " kilometr"), (@"(?<=\d)\s*sm\b", " santimetr"), (@"(?<=\d)\s*mm\b", " millimetr"), (@"(?<=\d)\s*m²", " kvadratmetr"), (@"(?<=\d)\s*m\b(?!\.)", " metr"), (@"(?<=\d)\s*kq\b", " kiloqram"), (@"(?<=\d)\s*q\b", " qram"),
-        (@"(?<=\d)\s*°C|(?<=\d)\s*°", " dərəcə"), (@"(?<=\d)\s*(?:₼|AZN\b)", " manat"), (@"(?<=\d)\s*\$", " dollar"), (@"(?<=\d)\s*€", " avro"), (@"(?<=\d)\s*%", " faiz"), (@"(?<=\d)\s*mln\.?", " milyon"), (@"(?<=\d)\s*mlrd\.?", " milyard"),
+        (@"(?<=\d)\s*°C|(?<=\d)\s*°", " dərəcə"), (@"(?<=\d)\s*%-?", " faiz"), (@"(?<=\d)\s*mln\.?", " milyon"), (@"(?<=\d)\s*mlrd\.?", " milyard"),
     ];
 
     static string Az(string s)
     {
-        s = Ungroup(s, @" .\u00A0");
-        s = Sub(s, @"([$€₼])\s*(\d+(?:[.,]\d+)?)", "$2 $1");
-        s = Sub(s, @"(?<![\d.])(\d{1,2})\.(\d{1,2})\.(\d{4})(?![\d.]\d)", m => Int(m.Groups[2].Value) is > 0 and < 13 and var mo && Int(m.Groups[1].Value) is > 0 and < 32 and var d ? $"{Azeri.Number(d)} {Azeri.Months[mo - 1]} {Azeri.Ordinal(Int(m.Groups[3].Value))} il" : m.Value);
-        s = Sub(s, @"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d|:)", m => Azeri.Number(Int(m.Groups[1].Value)) + (m.Groups[2].Value == "00" ? " tamam" : " " + (m.Groups[2].Value[0] == '0' ? "sıfır " : "") + Azeri.Number(Int(m.Groups[2].Value))));
-        s = Sub(s, @"(?<!\d)(\d{1,9})\s*-\s*(?:[iıuü]?nc[iıuü]|c[iıuü])(?=\P{L}|$)", m => Azeri.Ordinal(long.Parse(m.Groups[1].Value)));
+        s = Sub(s, @"(?<=\d:\d\d)\s*[-–—]\s*(?=\d?\d:\d\d)", " — ");
+        // 14:30:15, a time from 9:00 to 18:00
+        s = Sub(s, @"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?(?!\d|:\d)", m => Azeri.Number(Int(m.Groups[1].Value)) + (m.Groups[2].Value == "00" ? " tamam" : " " + (m.Groups[2].Value[0] == '0' ? "sıfır " : "") + Azeri.Number(Int(m.Groups[2].Value))) + (m.Groups[3].Success ? $" {Azeri.Number(Int(m.Groups[3].Value))} saniyə" : ""));
+        s = Figures(s, Az_);
+        s = Sub(s, @"(?<![\d\uE001])(\d{1,9})\s*-\s*(?:[iıuü]?nc[iıuü]|c[iıuü])(?=\P{L}|$)", m => Azeri.Ordinal(long.Parse(m.Groups[1].Value)));
         s = Sub(s, RomanRx + @"(?=\s+(?:əsr|fəsil|Şah|bölmə|sinif))", m => m.Length == 0 ? "" : Azeri.Ordinal(Roman(m.Value)));
+        s = Spans(s, Az_, AzScale);
+        s = Money(s, AzScale, AzScale, (n, cents, whole, scale, c) => n == 0 && cents > 0 ? $"{Azeri.Number(cents)} {c[1]}" : $"{(whole != null ? Azeri.Decimal(whole) : Azeri.Number(n))} "
+            + (scale == null ? "" : scale[..2] switch { "tr" => "trilyon ", "ml" when scale.StartsWith("mlr", StringComparison.Ordinal) => "milyard ", "mi" when scale.StartsWith("milya", StringComparison.Ordinal) => "milyard ", "mi" when scale == "min" => "min ", _ => "milyon " })
+            + c[0] + (cents > 0 ? $" {Azeri.Number(cents)} {c[1]}" : ""), c => c.Az);
         foreach (var (rx, to) in AzShort) s = Sub(s, rx, to);
-        s = Sub(s, @"(?<![\d,.])(\d{1,15}),(\d{1,3})(?![\d]|[.,]\d)", m => $"{Azeri.Number(long.Parse(m.Groups[1].Value))} tam {(m.Groups[2].Length switch { 1 => "onda", 2 => "yüzdə", _ => "mində" })} {Azeri.Number(long.Parse(m.Groups[2].Value))}");
-        s = Sub(s, @"(?<=^|[\s(])[-−](?=\d)", "mənfi ");
-        s = Sub(s, @"(?<=\d)\s*[-–—]\s*(?=\d)", " — ");
+        s = Sub(s, "(?<![\\d\uE001])\\d{1,15}\uE001\\d+", m => Azeri.Decimal(m.Value));
         s = Sub(s, @"(?<!\d)(\d{1,15})-(?=\p{Ll}{1,6}\b)", m => Azeri.Number(long.Parse(m.Groups[1].Value)));   // 5-də, 2024-dən
+        s = Sub(s, @"\s*\+\s*(?=\d)", " üstəgəl ");
         // 14:30-da: the ending joins the word
-        return Sub(Digits(s, Azeri.Number), @"(?<=\p{L})-(?=(?:d[aə]n?|[ny]?[aəıiuü]n?)(?!\p{L}))", "");
-    }
-
-    static readonly (string, string)[] TrShort =
-    [
-        (@"\bDr\.", "Doktor"), (@"\bProf\.", "Profesör"), (@"\bDoç\.", "Doçent"), (@"\bAv\.", "Avukat"), (@"\bSn\.", "Sayın"), (@"\bvb\.", "ve benzeri"), (@"\bvs\.", "vesaire"), (@"\bvd\.", "ve diğerleri"), (@"\börn\.", "örneğin"), (@"\b[Bb]kz\.", "bakınız"), (@"\bNo\.?(?=\s*\d)", "numara"), (@"\byy\.", "yüzyıl"), (@"\bMÖ\b|\bM\.\s?Ö\.", "milattan önce"), (@"\bMS(?=\s*\d)|\bM\.\s?S\.(?=\s*\d)", "milattan sonra"), (@"&", " ve "),
-        (@"(?<=\d)\s*km/s(?:a)?\b", " kilometre saatte"), (@"(?<=\d)\s*km²", " kilometrekare"), (@"(?<=\d)\s*m²", " metrekare"), (@"(?<=\d)\s*km\b", " kilometre"), (@"(?<=\d)\s*cm\b", " santimetre"), (@"(?<=\d)\s*mm\b", " milimetre"), (@"(?<=\d)\s*m\b", " metre"), (@"(?<=\d)\s*kg\b", " kilogram"), (@"(?<=\d)\s*gr?\b", " gram"),
-        (@"(?<=\d)\s*(?:TL\b|₺)", " lira"), (@"(?<=\d)\s*dk\b\.?", " dakika"), (@"(?<=\d)\s*sn\b\.?", " saniye"), (@"(?<=\d)\s*°C|(?<=\d)\s*°", " derece"), (@"(?<=\d)\s*\$", " dolar"), (@"(?<=\d)\s*€", " avro"),
-    ];
-
-    static string Tr(string s)
-    {
-        s = Ungroup(s, @" .\u00A0");
-        s = Sub(s, @"([$€₺])\s*(\d+(?:[.,]\d+)?)", "$2 $1");
-        s = Sub(s, @"%\s*(\d+)|(\d+)\s*%", "yüzde $1$2");
-        s = Sub(s, @"(?<![\d.])(\d{1,2})[./](\d{1,2})[./](\d{4})(?![\d.]\d)", m => Int(m.Groups[2].Value) is > 0 and < 13 and var mo && Int(m.Groups[1].Value) is > 0 and < 32 and var d ? $"{Turkish.Number(d)} {Turkish.Months[mo - 1]} {Turkish.Number(Int(m.Groups[3].Value))}" : m.Value);
-        s = Sub(s, @"(?<!\d)([01]?\d|2[0-3])[:.]([0-5]\d)(?!\d|[.:,]\d)(?=['\s]|$)", m => Turkish.Number(Int(m.Groups[1].Value)) + (m.Groups[2].Value == "00" ? "" : " " + (m.Groups[2].Value[0] == '0' ? "sıfır " : "") + Turkish.Number(Int(m.Groups[2].Value))));
-        foreach (var (rx, to) in TrShort) s = Sub(s, rx, to);
-        s = Sub(s, RomanRx + @"\.(?=\s+\p{L})", m => m.Groups[1].Length == 0 ? m.Value : Turkish.Ordinal(Roman(m.Groups[1].Value)));
-        s = Sub(s, @"(?<![\d.,])(\d{1,2})\.(?=\s+\p{L})", m => Turkish.Ordinal(Int(m.Groups[1].Value)));
-        s = Sub(s, @"(?<![\d,.])(\d{1,15}),(\d{1,6})(?![\d]|[.,]\d)", m => $"{Turkish.Number(long.Parse(m.Groups[1].Value))} virgül {string.Concat(m.Groups[2].Value.TakeWhile(c => c == '0').Select(_ => "sıfır "))}{(m.Groups[2].Value.Trim('0').Length > 0 ? Turkish.Number(long.Parse(m.Groups[2].Value)) : "")}");
-        s = Sub(s, @"(?<=^|[\s(])[-−](?=\d)", "eksi ");
-        s = Sub(s, @"(?<=\d)\s*[-–—]\s*(?=\d)", ", ");
-        s = Digits(Sub(s, @"(?<=\d)'(?=\p{L})", "\u0001"), Turkish.Number);
-        s = Sub(s, "dört\u0001(?=[aeıioöuü])", "dörd").Replace("\u0001", "");
-        s = Sub(s, @"(?<!\p{L})\p{Lu}{2,5}(?!\p{Lu}|\p{Ll})", m => m.Value.Count(c => "AEIİOÖUÜ".Contains(c)) >= 2 ? m.Value : string.Join(' ', m.Value.Select(c => c switch { 'A' or 'E' or 'I' or 'İ' or 'O' or 'Ö' or 'U' or 'Ü' => c.ToString(), 'K' => "ka", 'Ğ' => "yumuşak ge", 'X' => "iks", _ => c + "e" })));
-        return s.Replace("'", "");
+        return Marks(Sub(Digits(s, Azeri.Number), @"(?<=\p{L})-(?=(?:d[aə]n?|[ny]?[aəıiuü]n?)(?!\p{L}))", ""), "az");
     }
 
     // ---- English
@@ -299,28 +298,37 @@ public static partial class SpeakWords
     ];
     const string EnMonths = "January|February|March|April|May|June|July|August|September|October|November|December";
 
+    static string EnDecimal(string n) => n.Split(D) is [var w, var p] ? $"{EnNumber(long.Parse(w))} point {string.Join(' ', p.Select(c => EnOnes[c - '0']))}" : EnNumber(long.Parse(n));
+
+    static readonly Tongue En_ = new("en", "point", "comma", "plus", "minus", "to", (d, m, y) => $"the {EnOrdinal(d)} of {EnMonths.Split('|')[m - 1]}, {EnYear(y)}", EnYear, EnNumber)
+    { Units = @"[$€£₽₼₺¥%°]|USD|EUR|GBP|AZN|percent|million|billion|km|kg|cm|mm|m|g" };
+    const string EnScale = "thousand|million|billion|trillion|mln|bn";
+
     static string En(string s)
     {
-        s = Ungroup(s, ",");
         s = Sub(s, $@"\b({EnMonths})\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:,?\s+(\d{{4}}))?(?!\d)", m => $"{m.Groups[1].Value} {EnOrdinal(Int(m.Groups[2].Value))}" + (m.Groups[3].Success ? ", " + EnYear(Int(m.Groups[3].Value)) : ""));
         s = Sub(s, $@"(?<!\d)(\d{{1,2}})(?:st|nd|rd|th)?\s+({EnMonths})(?:,?\s+(\d{{4}}))?(?!\d)", m => $"the {EnOrdinal(Int(m.Groups[1].Value))} of {m.Groups[2].Value}" + (m.Groups[3].Success ? ", " + EnYear(Int(m.Groups[3].Value)) : ""));
         s = Sub(s, @"\bthe the\b", "the");
-        s = Sub(s, @"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d|:)(\s*[ap]\.?m\.?(?!\p{L}))?", m => EnNumber(Int(m.Groups[1].Value)) + (m.Groups[2].Value == "00" ? m.Groups[3].Success ? "" : " o'clock" : m.Groups[2].Value[0] == '0' ? " oh " + EnNumber(Int(m.Groups[2].Value)) : " " + EnNumber(Int(m.Groups[2].Value))) + (m.Groups[3].Success ? m.Groups[3].Value.Contains('a') ? " AM" : " PM" : ""));
+        s = Sub(s, @"(?<=\d:\d\d)\s*[-–—]\s*(?=\d?\d:\d\d)", " to ");
+        s = Sub(s, @"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d):([0-5]\d)(?!\d|:\d)", m => $"{EnNumber(Int(m.Groups[1].Value))} {(m.Groups[2].Value[0] == '0' ? "oh " : "")}{EnNumber(Int(m.Groups[2].Value))} and {EnNumber(Int(m.Groups[3].Value))} seconds");
+        s = Sub(s, @"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?!\d|:\d)(\s*[ap]\.?m\.?(?!\p{L}))?", m => EnNumber(Int(m.Groups[1].Value)) + (m.Groups[2].Value == "00" ? m.Groups[3].Success ? "" : " o'clock" : m.Groups[2].Value[0] == '0' ? " oh " + EnNumber(Int(m.Groups[2].Value)) : " " + EnNumber(Int(m.Groups[2].Value))) + (m.Groups[3].Success ? m.Groups[3].Value.Contains('a') ? " AM" : " PM" : ""));
+        s = Figures(s, En_);
         foreach (var (rx, to) in EnShort) s = Sub(s, rx, to);
-        s = Sub(s, @"([$£€])\s*(\d{1,15})(?:\.(\d{2}))?(?!\d)(\s+(?:thousand|million|billion|trillion))?", m =>
+        s = Spans(s, En_, EnScale);
+        s = Money(s, EnScale, "bn|[kKmMbB]", (n, cents, whole, scale, c) =>
         {
-            var (unit, cent) = m.Groups[1].Value switch { "$" => ("dollar", "cent"), "£" => ("pound", "penny"), _ => ("euro", "cent") };
-            long n = long.Parse(m.Groups[2].Value), c = m.Groups[3].Success ? Int(m.Groups[3].Value) : 0;
-            return $"{EnNumber(n)}{m.Groups[4].Value} {unit}{(n == 1 && !m.Groups[4].Success ? "" : "s")}" + (c > 0 ? $" and {EnNumber(c)} {(c == 1 ? cent : cent == "penny" ? "pence" : cent + "s")}" : "");
-        });
-        s = Sub(s, @"(?<=^|[\s(])[-−](?=\d)", "minus ");
+            if (scale == null && whole == null && n == 0 && cents > 0) return $"{EnNumber(cents)} {(cents == 1 ? c[2] : c[3])}";
+            if (scale == null && whole == null) return $"{EnNumber(n)} {(n == 1 ? c[0] : c[1])}" + (cents > 0 ? $" and {EnNumber(cents)} {(cents == 1 ? c[2] : c[3])}" : "");
+            var big = scale?.ToLowerInvariant() switch { null => "", "k" or "thousand" => " thousand", "bn" or "b" or "billion" => " billion", "trillion" => " trillion", _ => " million" };
+            return $"{EnDecimal(whole!)}{big} {c[1]}";
+        }, c => c.En);
         foreach (var (rx, one, many) in EnUnits)
-            s = Sub(s, $@"(?<![\d,.])(\d{{1,15}}(?:\.\d+)?)\s*(?:{rx})(?![\p{{L}}\d])", m => $"{m.Groups[1].Value} {(m.Groups[1].Value == "1" ? one : many)}");
-        s = Sub(s, @"(?<![\d,.])(\d{1,15})\.(\d{1,15})(?![\d]|[.,]\d)", m => $"{EnNumber(long.Parse(m.Groups[1].Value))} point {string.Join(' ', m.Groups[2].Value.Select(c => EnOnes[c - '0']))}");
+            s = Sub(s, $@"(?<![\d\uE001])({N})\s*(?:{rx})(?![\p{{L}}\d])", m => $"{m.Groups[1].Value} {(m.Groups[1].Value == "1" ? one : many)}");
+        s = Sub(s, "(?<![\\d\uE001])\\d{1,15}\uE001\\d+", m => EnDecimal(m.Value));
+        s = Sub(s, @"(?<=\d)\+(?=\d)", " plus ");
         s = Sub(s, @"(?<!\d)(\d{1,9})(?:st|nd|rd|th)\b", m => EnOrdinal(long.Parse(m.Groups[1].Value)));
         s = Sub(s, @"(?<!\d)((?:1[1-9]|20)\d)0s\b", m => EnYear(Int(m.Groups[1].Value) * 10) is var y && y[^1] == 'y' ? y[..^1] + "ies" : y + "s");
-        s = Sub(s, @"(?<=\d)\s*[-–—]\s*(?=\d)", " to ");
         s = Sub(s, @"(?<![\d.,\p{L}])(1[1-9]\d\d|20[1-9]\d)(?![\d\p{L}]|[.,]\d)", m => EnYear(Int(m.Value)));
-        return Digits(s, EnNumber);
+        return Marks(Digits(s, EnNumber), "en");
     }
 }

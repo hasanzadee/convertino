@@ -13,7 +13,7 @@ namespace Convertino.Services;
 
 /// <summary>
 /// The better voices: optional downloads that run on ONNX Runtime. Only what may be used for anything and needs no eSpeak
-/// (GPL): Silero reads letters, the other two get their sounds from <see cref="EnglishSounds"/> and <see cref="TurkishSounds"/>.
+/// (GPL): Silero reads letters, Paradee gets its sounds from <see cref="EnglishSounds"/>.
 /// </summary>
 public static class NeuralVoices
 {
@@ -35,7 +35,6 @@ public static class NeuralVoices
                 new("misaki-gb-gold.json", Misaki + "gb_gold.json", "29E62F4B60261C88F7F3C2C7811CA3825978948090B72D2B27D565B729282F71", 2_838_552), new("misaki-gb-silver.json", Misaki + "gb_silver.json", "48131E2D92CCC41655F4543E87E0F938E71463EB5A54BE7F0693BB712EBB6BCE", 3_663_898),
             ],
         },
-        new("read-tr", "tiny-voca-tr.onnx", "https://huggingface.co/oddadmix/tiny-voca-turkish/resolve/857b4d0948d654a0f9d486d87d8c1c0a98ca8775/onnx/model.onnx", "CD6B6E023E63E777131A095FA47DD9DC86289DBC9435BA4024AEDB6679C5D346", 21_371_959, "tiny-voca-turkish (Apache-2.0)", "Read aloud"),
     ];
 
     /// <summary>The number after the colon is the speaker in the model.</summary>
@@ -43,7 +42,6 @@ public static class NeuralVoices
     [
         new("silero:16", "Ekaterina", "ru", "read-ru-az"), new("silero:51", "Zara", "ru", "read-ru-az"), new("silero:20", "Gamat", "ru", "read-ru-az"), new("silero:19", "Qamət", "az", "read-ru-az"),
         new("paradee:0", "Heart", "en-US", "read-en"), new("paradee:2", "Puck", "en-US", "read-en"), new("paradee:1", "Isabella", "en-GB", "read-en"), new("paradee:3", "Fable", "en-GB", "read-en"),
-        new("voca:1", "Defne", "tr", "read-tr"), new("voca:0", "Kerem", "tr", "read-tr"),
     ];
 
     public static IEnumerable<string> Languages => All.Where(v => Models.Offered(v.Model!)).Select(v => Services.Languages.Base(v.Language)).Distinct();
@@ -52,7 +50,7 @@ public static class NeuralVoices
     public static ISpeaker Open(SpeakVoice voice, double speed)
     {
         int who = int.Parse(voice.Id[(voice.Id.IndexOf(':') + 1)..]);
-        return voice.Id[..voice.Id.IndexOf(':')] switch { "silero" => new Silero(who, voice.Language, speed), "paradee" => new ParadeeVoice(who, speed), _ => new TurkishVoice(who, speed) };
+        return voice.Id[..voice.Id.IndexOf(':')] switch { "silero" => new Silero(who, voice.Language, speed), _ => new ParadeeVoice(who, speed) };
     }
 
     internal static InferenceSession Session(string path, byte[]? graph = null)
@@ -66,8 +64,8 @@ public static class NeuralVoices
     /// <summary>What a voice hands to its engine: written out in words, then in pieces it can take. Nothing speakable: no pieces.</summary>
     internal static IEnumerable<string> Pieces(string text, string language, int most) => SpeakCuts.Of(SpeakWords.Of(text, language), most).Select(p => p.Trim()).Where(p => p.Any(char.IsLetter));
 
-    /// <summary>For tests: the words, and for Turkish and Azerbaijani the sounds or letters too, which need no download.</summary>
-    internal static string Heard(string text, string language) => SpeakWords.Of(text, language) is var w && language switch { "az" => Silero.Spelled(w, "az", null), "tr" => TurkishSounds.Show(w), _ => null } is { } more ? w + "\n  " + more : w;
+    /// <summary>For tests: the words, and for Azerbaijani the letters too, which need no download.</summary>
+    internal static string Heard(string text, string language) => SpeakWords.Of(text, language) is var w && language == "az" ? w + "\n  " + Silero.Spelled(w, "az", null) : w;
 
     internal static async Task<(float[], int)> Each(IEnumerable<string> pieces, Func<string, float[]> say, CancellationToken ct)
     {
@@ -349,30 +347,6 @@ sealed class ParadeeVoice : ISpeaker
             ids = ids[..500];
         }
         return ids.Any(i => i > 16) ? NeuralVoices.Run(_s, ("input_ids", (long[])[0, .. ids, 0], [1, ids.Count + 2]), ("speed", new[] { _speed }, [1]), ("voice", new long[] { _who }, [1])) : [];
-    }
-
-    public void Dispose() => _s.Dispose();
-}
-
-/// <summary>tiny-voca-turkish: a woman's and a man's voice in 21 MB.</summary>
-sealed class TurkishVoice(int who, double speed) : ISpeaker
-{
-    readonly InferenceSession _s = NeuralVoices.Session(Models.Get("read-tr").Path);
-
-    public int Most => 260;
-
-    public Task<(float[] Samples, int Rate)> Say(string text, CancellationToken ct) => NeuralVoices.Each(NeuralVoices.Pieces(text, "tr", 260), One, ct);
-
-    float[] One(string text)
-    {
-        var (ids, stress) = TurkishSounds.Of(text);
-        if (ids.Length > 510)
-        {
-            var two = SpeakCuts.Of(text, Math.Max(20, text.Length / 2)).ToList();
-            if (two.Count > 1) return [.. two.SelectMany(One)];
-        }
-        if (!ids.Any(i => i > 11)) return [];
-        return NeuralVoices.Run(_s, ("tokens", ids, [1, ids.Length]), ("stress", stress, [1, ids.Length]), ("voice", new long[] { who }, [1]), ("speed", new[] { (float)speed }, [1]), ("pitch_shift", new[] { 0f }, [1]), ("pitch_range", new[] { 1f }, [1]));
     }
 
     public void Dispose() => _s.Dispose();
