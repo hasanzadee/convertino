@@ -31,7 +31,7 @@ public static class Reach
         Log.Info($"not visible in the sandbox: {path}");
         var t = Toasts.Create(new ScreenPoint(0, 0));
         var command = Package.LetIn(dir);
-        t.SetChoice(L.T("This Flatpak can't see that folder"), L.T("Copy a command that lets it into “{0}”?", Path.GetFileName(dir) is { Length: > 0 } n ? n : dir), "lock", L.T("Copy"), L.T("Close"),
+        t.SetChoice(L.T("Folder not visible"), L.T("Copy the command that lets the Flatpak into “{0}”?", Path.GetFileName(dir) is { Length: > 0 } n ? n : dir), "lock", L.T("Copy"), L.T("Close"),
             yes => { if (yes) try { Platform.Current.SetClipboardText(command); } catch (Exception ex) { Log.Error("copy command", ex); } }, command);
         Toasts.Show(t);
     }
