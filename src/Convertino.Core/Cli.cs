@@ -24,7 +24,7 @@ public static class Cli
     {
         string? usage = command switch
         {
-            "pdf" => PdfCli.Usage, "media" => MediaCli.Usage, "translate" => TranslateCli.Usage, "recipe" => RecipeUsage, "watch" => WatchUsage,
+            "pdf" => PdfCli.Usage + PdfPagesCli.Usage, "media" => MediaCli.Usage, "translate" => TranslateCli.Usage, "recipe" => RecipeUsage, "watch" => WatchUsage,
             "clip" => ClipUsage, "fetch" => FetchUsage, "petals" => Layouts.Usage, "plugin" => Plugins.Usage, "send" or "receive" => Services.PhoneShare.Usage,
             "rename" => Services.Renames.Usage, "update" => "usage: convertino update [--check]   install the latest release (--check: only look)", _ => null,
         };
@@ -508,7 +508,7 @@ public static class Cli
             Command line:
               convertino convert <files…> --to <format>    e.g. convertino convert IMG_1234.HEIC --to jpg
               convertino run <action> <files…>             e.g. convertino run compress *.png
-              convertino pdf lock|unlock|sign|watermark|form …  passwords, signatures, watermarks and forms (see: convertino pdf --help)
+              convertino pdf lock|unlock|sign|pages|watermark|form …  passwords, signatures, watermarks and forms (see: convertino pdf --help)
               convertino actions <files…>                  list what's possible for these files
               convertino watch <folder> --to <format>      convert every new file in a folder (also: watch add|list|remove)
               convertino preview <images…> [--full]        what each petal would give: estimated, then exact sizes

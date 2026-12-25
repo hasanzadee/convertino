@@ -19,6 +19,12 @@ public abstract class Editor
     public abstract FrameworkElement Controls { get; }
     public virtual string SaveLabel => L.T("Save");
     public virtual void Reset() { }
+    /// <summary>Null: there is nothing to reset, no button.</summary>
+    public virtual string? ResetLabel => L.T("Reset");
+    /// <summary>Esc, before it closes the window; true: it was used for something else.</summary>
+    public virtual bool Escape() => false;
+    /// <summary>The window is about to close without saving, whichever way. False: not yet, something was said about it.</summary>
+    public virtual bool Leave() => true;
     /// <summary>More files Save made besides the one it returned.</summary>
     public List<string> Extra { get; } = [];
     /// <summary>What the card says afterwards; null = the title.</summary>
@@ -95,7 +101,7 @@ public sealed class EditorShell : Window
         titleBar.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { logo, titleText, _subtitle } });
 
         // footer
-        var reset = new Button { Content = L.T("Reset"), Style = (Style)Application.Current.Resources["Convertino.Button"] };
+        var reset = new Button { Content = editor.ResetLabel, Style = (Style)Application.Current.Resources["Convertino.Button"] };
         reset.Click += (_, _) => editor.Reset();
         var cancel = new Button { Content = L.T("Cancel"), Style = (Style)Application.Current.Resources["Convertino.Button"], Margin = new Thickness(0, 0, 8, 0) };
         cancel.Click += (_, _) => Close();
@@ -103,6 +109,7 @@ public sealed class EditorShell : Window
         _save.Click += async (_, _) => await DoSave();
         var right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { cancel, _save } };
         var footer = new Grid { Margin = new Thickness(16, 10, 16, 16) };
+        if (editor.ResetLabel == null) reset.Visibility = Visibility.Collapsed;
         footer.Children.Add(reset);
         reset.HorizontalAlignment = HorizontalAlignment.Left;
         footer.Children.Add(right);
@@ -136,10 +143,11 @@ public sealed class EditorShell : Window
         SourceInitialized += (_, _) => ApplyBackdrop(this, _root);
         StateChanged += (_, _) => _root.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
         Loaded += (_, _) => editor.Opened();
+        Closing += (_, e) => e.Cancel |= !_done.Task.IsCompleted && !editor.Leave();
         Closed += (_, _) => { editor.Closed(); _done.TrySetResult(null); };
         PreviewKeyDown += async (_, e) =>
         {
-            if (e.Key == Key.Escape && Keyboard.FocusedElement is not TextBox) { Close(); e.Handled = true; return; }
+            if (e.Key == Key.Escape && Keyboard.FocusedElement is not TextBox) { if (!editor.Escape()) Close(); e.Handled = true; return; }
             if (e.Key == Key.Enter && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { e.Handled = true; await DoSave(); return; }
             editor.OnKey(e);
         };
