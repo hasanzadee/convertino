@@ -55,7 +55,7 @@ public static class Speak
         {
             int k = i;
             var src = job.Inputs[i];
-            var chapters = await SpeakText.Read(src, f => job.Report(k, n, f * .3), job.Token);
+            var (chapters, left) = await SpeakText.Read(src, f => job.Report(k, n, f * .3), job.Token);
             var language = c.Language ?? Guess(chapters);
             var voice = SpeakVoices.Pick(c.Voice, language);
             // the window looked at the first file only: another one in another language gets a voice of its own

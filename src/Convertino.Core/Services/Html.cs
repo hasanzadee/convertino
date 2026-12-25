@@ -296,6 +296,8 @@ public sealed class Html
             foreach (var (a, v0) in n.Attr)
             {
                 var v = v0;
+                // what a book calls a part of itself (a note, a list of contents); a colon can't stay
+                if (a.Equals("epub:type", StringComparison.OrdinalIgnoreCase)) { if (!n.Attr.ContainsKey("data-type")) sb.Append(" data-type=\"").Append(Esc(Clean(v))).Append('"'); continue; }
                 if (a.StartsWith("on", StringComparison.OrdinalIgnoreCase) || !Regex.IsMatch(a, "^[A-Za-z][A-Za-z0-9-]*$") || a.Equals("srcset", StringComparison.OrdinalIgnoreCase)) continue;
                 if (n.Tag == "img" && a.Equals("src", StringComparison.OrdinalIgnoreCase))
                 {

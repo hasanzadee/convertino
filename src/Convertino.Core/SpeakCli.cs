@@ -64,11 +64,18 @@ static class SpeakCli
         if (show)
         {
             foreach (var f in files)
-                foreach (var c in await SpeakText.Read(f, null, default))
+            {
+                SpeakRead read;
+                try { read = await SpeakText.Read(f, null, default); }
+                catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException) { Console.Error.WriteLine(L.Saved(e.Message)); return 1; }
+                foreach (var c in read.Chapters)
                 {
                     o.WriteLine($"== {c.Title ?? "(no title)"}");
                     foreach (var p in cuts > 0 ? c.Paragraphs.SelectMany(p => SpeakCuts.Of(p, cuts)) : c.Paragraphs) o.WriteLine(words ? NeuralVoices.Heard(p, language ?? "en") : p);
                 }
+                // apart from the text, so that the text can be piped
+                if (read.Left.Any) Console.Error.WriteLine($"{Path.GetFileName(f)}: {read.Left}");
+            }
             return 0;
         }
         to ??= Media.Available ? "mp3" : "wav";

@@ -279,6 +279,7 @@ public static class Docs
                 "table" => "<table>" + Many(e, level) + "</table>",
                 "tr" or "td" or "th" => $"<{e.Name.LocalName}>" + Many(e, level) + $"</{e.Name.LocalName}>",
                 "image" => Img(e),
+                "a" when e.A("type") == "note" => "<span class=\"noteref\">" + Many(e, level) + "</span>",
                 "binary" => "",
                 _ => Many(e, level),
             },

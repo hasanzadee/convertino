@@ -1,0 +1,79 @@
+namespace Convertino.Services;
+
+/// <summary>What of a document isn't read aloud.</summary>
+public enum LeftOut { Notes, Marks, Edges, Menus, Around, Hidden, Fields, Pictures, Sounds, Sideways, Comments, SpeakerNotes, Addresses, Pages, PartPages }
+
+/// <summary>
+/// The account of what was left out and how much of it, kept while a document is read and while it is spoken: the window, the
+/// card and the command line say it, so that a missing part is never a surprise.
+/// </summary>
+public sealed class SpeakLeft
+{
+    readonly SortedDictionary<LeftOut, int> _parts = [];
+    /// <summary>Words no voice here can say, by language.</summary>
+    readonly SortedDictionary<string, int> _unread = new(StringComparer.Ordinal);
+    /// <summary>What isn't a number of words: a file that was skipped, marks that couldn't be written.</summary>
+    readonly List<string> _more = [];
+
+    public bool Any => _parts.Count + _unread.Count + _more.Count > 0;
+
+    public void Add(LeftOut what, int n) { if (n > 0) _parts[what] = _parts.GetValueOrDefault(what) + n; }
+    public void Add(LeftOut what, string text) => Add(what, Words(text));
+    public void Unread(string language, int words) { if (words > 0) _unread[language] = _unread.GetValueOrDefault(language) + words; }
+    public void Say(string sentence) { if (!_more.Contains(sentence)) _more.Add(sentence); }
+
+    public void Add(SpeakLeft other)
+    {
+        foreach (var (k, n) in other._parts) Add(k, n);
+        foreach (var (k, n) in other._unread) Unread(k, n);
+        foreach (var s in other._more) Say(s);
+    }
+
+    /// <summary>Words, or characters in a script that doesn't part them.</summary>
+    public static int Words(string s)
+    {
+        int n = 0;
+        bool inside = false;
+        foreach (var c in s)
+        {
+            bool wide = Languages.Wide(c) && char.IsLetter(c), word = char.IsLetterOrDigit(c) || inside && c is '\'' or '’' or '-' || char.IsSurrogate(c);
+            if (wide || word && !inside) n++;
+            inside = word && !wide;
+        }
+        return n;
+    }
+
+    /// <summary>"footnotes (340 words), 2 pages without readable text"; "" when nothing was left out.</summary>
+    public string List
+    {
+        get
+        {
+            static string Of(string what, int n) => $"{what} ({L.N(n, "{0} word", "{0} words")})";
+            var r = _parts.Select(p => p.Key switch
+            {
+                LeftOut.Notes => Of(L.T("notes"), p.Value),
+                LeftOut.Marks => L.N(p.Value, "{0} mark of a note", "{0} marks of notes"),
+                LeftOut.Edges => Of(L.T("page headers and page numbers"), p.Value),
+                LeftOut.Menus => Of(L.T("menus and lists of links"), p.Value),
+                LeftOut.Around => Of(L.T("what stands around the article"), p.Value),
+                LeftOut.Hidden => Of(L.T("hidden text"), p.Value),
+                LeftOut.Fields => Of(L.T("form fields and buttons"), p.Value),
+                LeftOut.Pictures => Of(L.T("text of pictures"), p.Value),
+                LeftOut.Sounds => Of(L.T("descriptions of sounds"), p.Value),
+                LeftOut.Sideways => Of(L.T("sideways text"), p.Value),
+                LeftOut.Comments => Of(L.T("comments"), p.Value),
+                LeftOut.SpeakerNotes => Of(L.T("speaker notes"), p.Value),
+                LeftOut.Addresses => L.N(p.Value, "the end of {0} web address", "the ends of {0} web addresses"),
+                LeftOut.Pages => L.N(p.Value, "{0} page without readable text", "{0} pages without readable text"),
+                _ => L.N(p.Value, "part of {0} page", "parts of {0} pages"),
+            }).Concat(_unread.Select(u => L.T("{0} text, no voice here can read it: {1}", Languages.Name(u.Key), L.N(u.Value, "{0} word", "{0} words"))));
+            return string.Join(", ", r);
+        }
+    }
+
+    /// <summary>"Left out: …" and whatever else there is to say.</summary>
+    public override string ToString() => string.Join(". ", (List is { Length: > 0 } l ? new[] { L.T("Left out: {0}", l) } : []).Concat(_more));
+}
+
+/// <summary>A document ready to be spoken.</summary>
+public sealed record SpeakRead(IReadOnlyList<SpeakChapter> Chapters, SpeakLeft Left);

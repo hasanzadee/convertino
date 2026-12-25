@@ -8,6 +8,7 @@ namespace Convertino.Services;
 public sealed class SpeakForm(IReadOnlyList<string> files) : IDisposable
 {
     IReadOnlyList<SpeakChapter> _chapters = [];
+    SpeakLeft _left = new();
     long _letters;
     bool _read;
     IDisposable? _playing;
@@ -40,7 +41,7 @@ public sealed class SpeakForm(IReadOnlyList<string> files) : IDisposable
     /// <summary>Looks through the first file: its language, its chapters. A scan is read by OCR, which takes a while.</summary>
     public async Task Load(CancellationToken ct)
     {
-        _chapters = await Task.Run(() => SpeakText.Read(files[0], null, ct), ct);
+        (_chapters, _left) = await Task.Run(() => SpeakText.Read(files[0], null, ct), ct);
         _letters = _chapters.Sum(c => c.Paragraphs.Sum(p => (long)p.Length));
         _read = true;
         Speech(Services.Languages.Base(Speak.Guess(_chapters)));

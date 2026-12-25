@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.RegularExpressions;
-using Pig = UglyToad.PdfPig;
 
 namespace Convertino.Services;
 
@@ -8,8 +7,8 @@ namespace Convertino.Services;
 public sealed record SpeakChapter(string? Title, IReadOnlyList<string> Paragraphs);
 
 /// <summary>
-/// The words of a document in the order a person would read them out, and nothing else: no page numbers, running headers,
-/// footnote marks, menus or code of a page. The layout doesn't matter here, only where paragraphs and chapters begin.
+/// The words of a document in the order a person would read them out: no page numbers, running headers, footnotes or menus,
+/// and an account of what of these there was. The layout doesn't matter here, only where paragraphs and chapters begin.
 /// </summary>
 public static partial class SpeakText
 {
@@ -25,23 +24,45 @@ public static partial class SpeakText
         _ => false,
     };
 
-    public static async Task<IReadOnlyList<SpeakChapter>> Read(string path, Action<double>? progress, CancellationToken ct)
+    public static async Task<SpeakRead> Read(string path, Action<double>? progress, CancellationToken ct)
     {
         var ext = Kinds.Ext(path);
+        var left = new SpeakLeft();
         List<Block> blocks;
-        if (ext == "pdf") blocks = await Pdf(path, progress, ct);
-        else if (Kinds.Of(path) == Kind.Subtitles) blocks = await Task.Run(() => Subtitle(path, ext), ct);
-        else blocks = await Task.Run(() => ext is "txt" or "log" ? Plain(TextFiles.Decode(File.ReadAllBytes(path))) : FromHtml(Html.Parse(Docs.ToHtml(path)), web: Docs.IsPage(path)), ct);
-        var r = Chapters(blocks);
-        if (r.Count == 0) throw new InvalidDataException(L.En("There is no text to read in {0}", Path.GetFileName(path)));
-        return r;
+        if (ext == "pdf") blocks = await Pdf(path, left, progress, ct);
+        else if (Kinds.Of(path) == Kind.Subtitles) blocks = await Task.Run(() => Subtitle(path, ext, left), ct);
+        else blocks = await Task.Run(() => { Unseen(path, ext, left); return ext is "txt" or "log" ? Plain(TextFiles.Decode(File.ReadAllBytes(path))) : FromHtml(Html.Parse(Docs.ToHtml(path)), Docs.IsPage(path), left); }, ct);
+        var r = Chapters(blocks, left);
+        if (r.Count == 0) throw Nothing(path, left);
+        return new(r, left);
+    }
+
+    /// <summary>Nothing to read, and why: a page of buttons, a scan where no text was found.</summary>
+    internal static InvalidDataException Nothing(string path, SpeakLeft left) => new(left.Any ? L.En("There is no text to read in {0}. {1}", Path.GetFileName(path), left.ToString()) : L.En("There is no text to read in {0}", Path.GetFileName(path)));
+
+    /// <summary>What an office document holds besides its text and <see cref="Docs.ToHtml(string)"/> doesn't show.</summary>
+    static void Unseen(string path, string ext, SpeakLeft left)
+    {
+        if (ext is not ("docx" or "docm" or "dotx" or "pptx" or "pptm" or "ppsx" or "odt" or "ott" or "odp")) return;
+        try
+        {
+            using var z = System.IO.Compression.ZipFile.OpenRead(path);
+            string Text(string name, Func<System.Xml.Linq.XElement, bool>? within = null) => Docs.Xml(Docs.Entry(z, name)) is not { } x ? "" :
+                string.Join(' ', x.Descendants().Where(e => e.Name.LocalName == "p" && (within == null || e.Ancestors().Any(within))).Select(e => string.Concat(e.DescendantNodes().OfType<System.Xml.Linq.XText>().Where(t => t.Parent!.Name.LocalName is not ("instrText" or "delText" or "fld")).Select(t => t.Value))));
+            foreach (var n in z.Entries.Select(e => e.FullName).ToList())
+                if (Regex.IsMatch(n, @"^word/(header|footer)\d*\.xml$")) left.Add(LeftOut.Edges, Text(n));
+                else if (Regex.IsMatch(n, @"^(word/comments|ppt/comments/.*)\.xml$")) left.Add(LeftOut.Comments, Text(n));
+                else if (Regex.IsMatch(n, @"^ppt/notesSlides/notesSlide\d+\.xml$")) left.Add(LeftOut.SpeakerNotes, Text(n));
+                else if (n == "styles.xml") left.Add(LeftOut.Edges, Text(n, e => e.Name.LocalName is "header" or "footer" or "header-first" or "footer-first" or "header-left" or "footer-left"));
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or System.Xml.XmlException) { Log.Info("read aloud: " + e.Message); }
     }
 
     // ---------- chapters ----------
 
-    static List<SpeakChapter> Chapters(List<Block> blocks)
+    static List<SpeakChapter> Chapters(List<Block> blocks, SpeakLeft left)
     {
-        blocks = [.. blocks.Select(b => b with { Text = Clean(b.Text) }).Where(b => b.Level < 0 || Said(b.Text))];
+        blocks = [.. blocks.Select(b => b with { Text = Clean(b.Text, left) }).Where(b => b.Level < 0 || Said(b.Text))];
         // the outermost heading there is more than one of; a book without headings goes by its files
         int level = Enumerable.Range(1, 3).FirstOrDefault(l => blocks.Count(b => b.Level == l) > 1);
         if (level == 0 && blocks.Count(b => b.Level < 0) > 2 && blocks.All(b => b.Level <= 0)) level = -1;
@@ -65,18 +86,13 @@ public static partial class SpeakText
         }
         Close();
         if (level < 0) r = [.. r.Select(c => c with { Title = c.Paragraphs[0] is { Length: < 80 } t ? t : null })];
-        // the list of notes at the end of a book: their marks are left out, so on their own they mean nothing
-        while (r.Count > 2 && r[^1].Title is { } last && (NotesRx().IsMatch(last) || last.All(c => char.IsDigit(c) || c is '[' or ']' or '.' or '*'))) r.RemoveAt(r.Count - 1);
         return r;
     }
-
-    [GeneratedRegex(@"^\W*(foot|end)?notes?\W*$|^\W*(примечани[ея]|сноски|qeydlər|notlar|dipnotlar|anmerkungen|fußnoten|notas|note|примітки|przypisy)\W*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex NotesRx();
 
     static bool Said(string s) => s.Any(char.IsLetterOrDigit);
 
     /// <summary>Joined up and without what only the eye needs: note marks, control characters, the path of a web address.</summary>
-    static string Clean(string s)
+    static string Clean(string s, SpeakLeft left)
     {
         var sb = new StringBuilder(s.Length);
         foreach (var c in s)
@@ -84,15 +100,15 @@ public static partial class SpeakText
             else if (char.IsWhiteSpace(c) || char.IsControl(c)) { if (sb.Length > 0 && sb[^1] != ' ') sb.Append(' '); }
             else sb.Append(c);
         s = sb.ToString().Trim();
-        if (s.Contains("://", StringComparison.Ordinal)) s = UrlRx().Replace(s, m => m.Groups[1].Value);
-        if (s.Contains('[')) s = MarkRx().Replace(s, "");
+        if (s.Contains("://", StringComparison.Ordinal)) s = UrlRx().Replace(s, m => { if (m.Value.TrimEnd('/').Length > m.Groups[1].Index - m.Index + m.Groups[1].Length) left.Add(LeftOut.Addresses, 1); return m.Groups[1].Value; });
+        if (s.Contains('[')) s = MarkRx().Replace(s, _ => { left.Add(LeftOut.Marks, 1); return ""; });
         if (s.Contains("..", StringComparison.Ordinal) || s.Contains(". .", StringComparison.Ordinal)) s = LeaderRx().Replace(s, " ");
         return s;
     }
 
     [GeneratedRegex(@"\bhttps?://(?:www\.)?([\p{L}\p{Nd}.-]+)(?::\d+)?(?:[/?#][^\s<>""»”]*[^\s<>""»”.,;:!?)\]])?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex UrlRx();
-    [GeneratedRegex(@"(?<=[\p{L}\p{P}\d])\s?\[(\d{1,3}|\*{1,3}|note \d+|прим\. ?\d*)\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<=\p{L}{3}|[\p{P}\d])\[(\d{1,3}|\*{1,3}|note \d+|прим\. ?\d*)\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex MarkRx();
     /// <summary>The dots between a title and its page in a list of contents.</summary>
     [GeneratedRegex(@"\s*(\. ?){5,}\s*")]
@@ -135,7 +151,7 @@ public static partial class SpeakText
         sb.Append(line);
     }
 
-    static List<Block> Subtitle(string path, string ext)
+    static List<Block> Subtitle(string path, string ext, SpeakLeft left)
     {
         var r = new List<Block>();
         string? last = null;
@@ -143,9 +159,10 @@ public static partial class SpeakText
         long end = 0;
         foreach (var c in Subtitles.Parse(TextFiles.Decode(File.ReadAllBytes(path)), ext).OrderBy(c => c.Start))
         {
-            var t = SoundRx().Replace(TagRx().Replace(c.Text, ""), " ").Replace('\n', ' ').Trim();
+            var t = SoundRx().Replace(TagRx().Replace(c.Text, ""), m => { left.Add(LeftOut.Sounds, m.Value); return " "; }).Replace('\n', ' ').Trim();
             t = t.StartsWith('-') || t.StartsWith('–') || t.StartsWith('—') ? t[1..].Trim() : t;
-            if (!Said(t) || t == last) continue;
+            // the same words twice at one moment are a shadow of the first; one after the other somebody says them twice
+            if (!Said(t) || t == last && c.Start < end) continue;
             last = t;
             // a pause in the film is a pause here
             if (para.Length > 0 && (c.Start - end > 1500 || para.Length > 400) && Ends(para[^1])) { r.Add(new(0, para.ToString())); para.Clear(); }
@@ -156,7 +173,8 @@ public static partial class SpeakText
         return r;
     }
 
-    [GeneratedRegex("<[^>]{0,200}>")]
+    /// <summary>All that <see cref="Subtitles.Parse"/> leaves of the markup; any other "&lt;" was typed.</summary>
+    [GeneratedRegex("</?[biu]>")]
     private static partial Regex TagRx();
     /// <summary>What subtitles write for the deaf: "[door slams]", "♪".</summary>
     [GeneratedRegex(@"\[[^\]]{1,80}\]|♪|♫")]
@@ -166,32 +184,59 @@ public static partial class SpeakText
 
     // ---------- pages, books, documents ----------
 
-    static readonly HashSet<string> Never = ["script", "style", "head", "title", "noscript", "template", "iframe", "object", "svg", "nav", "form", "button", "select", "input", "textarea", "audio", "video", "canvas", "math"];
-    static readonly HashSet<string> Inline = ["a", "abbr", "acronym", "b", "bdi", "bdo", "big", "cite", "code", "del", "dfn", "em", "font", "i", "ins", "kbd", "label", "mark", "q", "rp", "rt", "ruby", "s", "samp", "small", "span", "strike", "strong", "sub", "sup", "time", "tt", "u", "var", "wbr", "img"];
+    /// <summary>Machinery: nobody sees any text of it.</summary>
+    static readonly HashSet<string> Silent = ["script", "style", "head", "title", "noscript", "template", "iframe", "object", "audio", "video", "canvas", "annotation", "annotation-xml"];
+    static readonly HashSet<string> Field = ["button", "select", "input", "textarea", "datalist"];
+    static readonly HashSet<string> Inline = ["a", "abbr", "acronym", "b", "bdi", "bdo", "big", "cite", "code", "del", "dfn", "em", "font", "i", "ins", "kbd", "label", "mark", "math", "q", "rp", "rt", "ruby", "s", "samp", "small", "span", "strike", "strong", "sub", "sup", "time", "tt", "u", "var", "wbr", "img"];
 
-    static List<Block> FromHtml(Html root, bool web)
+    static List<Block> FromHtml(Html root, bool web, SpeakLeft left)
     {
         var body = root.Body;
+        var from = new List<Html> { body };
+        bool article = false;
         if (web)
         {
-            // the article itself, when the page says which part that is
+            // the article itself, when the page says which part that is; there can be several
             int all = Length(body);
             foreach (var tag in new[] { "article", "main" })
-                if (body.Find(tag) is { } a && Length(a) * 3 > all) { body = a; break; }
+                if (Outermost(body, tag) is { Count: > 0 } a && a.Sum(Length) * 3 > all)
+                {
+                    (from, article) = (a, true);
+                    left.Add(LeftOut.Around, SpeakLeft.Words(All(body)) - a.Sum(x => SpeakLeft.Words(All(x))));
+                    break;
+                }
         }
         var r = new List<Block>();
         var sb = new StringBuilder();
         void Close() { if (sb.Length > 0 && !string.IsNullOrWhiteSpace(sb.ToString())) r.Add(new(0, sb.ToString())); sb.Clear(); }
+        // the text of a table's cell, by the same rules as everything else
+        string Cell(Html c)
+        {
+            var (blocks, text) = (r, sb.ToString());
+            (r, _) = ([], sb.Clear());
+            foreach (var k in c.Kids) Walk(k, false);
+            Close();
+            var s = string.Join(' ', r.Where(b => b.Level >= 0).Select(b => b.Text.Trim()));
+            r = blocks;
+            sb.Clear().Append(text);
+            return s;
+        }
         void Walk(Html n, bool pre)
         {
             if (n.Tag == "") { sb.Append(pre ? n.Text : n.Text.Replace('\n', ' ')); return; }
-            if (Never.Contains(n.Tag) || Hidden(n) || web && n.Tag is "footer" or "aside" || web && n.Tag == "header" && n.Find("h1") == null) return;
+            if (Silent.Contains(n.Tag)) return;
+            if (Field.Contains(n.Tag)) { left.Add(LeftOut.Fields, n.Tag == "input" ? n["type"].ToLowerInvariant() is "hidden" ? "" : n["value"] is { Length: > 0 } v ? v : n["placeholder"] : All(n)); return; }
+            if (n.Tag is "sup" or "a" or "span" && NoteMark(n, sb)) { left.Add(LeftOut.Marks, 1); return; }
+            if (Unread(n, web) is { } why) { left.Add(why, All(n)); return; }
+            if (web && !article && (n.Tag is "footer" or "aside" || n.Tag == "header" && n.Find("h1") == null)) { left.Add(LeftOut.Around, All(n)); return; }
             switch (n.Tag)
             {
                 case "br": if (pre) sb.Append('\n'); else if (Ends(sb.Length > 0 ? sb[^1] : ' ')) Close(); else sb.Append(' '); return;
                 case "hr": Close(); return;
-                case "sup" or "a" when NoteMark(n, sb): return;
-                case "span" when n["class"] == "num" && !Flat(n).Any(char.IsLetterOrDigit): return;
+                case "img": left.Add(LeftOut.Pictures, n["alt"]); return;
+                case "svg": left.Add(LeftOut.Pictures, All(n)); return;
+                case "math": sb.Append(' ').Append(All(n)).Append(' '); return;
+                case "span" when n["class"] == "num" && !All(n).Any(char.IsLetterOrDigit): return;
                 case "h1" or "h2" or "h3" or "h4" or "h5" or "h6":
                 {
                     Close();
@@ -204,29 +249,48 @@ public static partial class SpeakText
                 case "pre":
                 {
                     Close();
-                    r.AddRange(Plain(Flat(n)));
+                    foreach (var k in n.Kids) Walk(k, true);
+                    r.AddRange(Plain(sb.ToString()));
+                    sb.Clear();
                     return;
                 }
-                case "ul" or "ol" or "div" or "table" or "p" or "dl" or "section" when MostlyLinks(n): Close(); return;
+                case "ul" or "ol" or "div" or "table" or "dl" or "section" when MostlyLinks(n, web): Close(); left.Add(LeftOut.Menus, All(n)); return;
                 case "ol":
                 {
                     Close();
                     int no = int.TryParse(n["start"], out var s) ? s : 1;
-                    foreach (var li in n.Kids.Where(k => k.Tag == "li")) { sb.Append(no++).Append(". "); foreach (var k in li.Kids) Walk(k, pre); Close(); }
+                    foreach (var k in n.Kids)
+                    {
+                        if (k.Tag != "li") { Walk(k, pre); continue; }
+                        Close();
+                        if (int.TryParse(k["value"], out var own)) no = own;
+                        sb.Append(no++).Append(". ");
+                        foreach (var x in k.Kids) Walk(x, pre);
+                        Close();
+                    }
+                    Close();
                     return;
                 }
                 case "table":
                 {
                     Close();
+                    // the caption, and whatever else stands in it without being a row
+                    void Loose(Html t) { foreach (var k in t.Kids) if (k.Tag is "thead" or "tbody" or "tfoot") Loose(k); else if (k.Tag != "tr") { Walk(k, pre); if (k.Tag != "") Close(); } }
+                    Loose(n);
+                    Close();
                     foreach (var row in n.Rows())
                     {
+                        if (Unread(row, web) is { } no) { left.Add(no, All(row)); continue; }
+                        foreach (var k in row.Kids.Where(c => c.Tag is not ("td" or "th"))) Walk(k, pre);
+                        Close();
                         var cells = row.Kids.Where(c => c.Tag is "td" or "th").ToList();
                         // a table that only lays out the page: its cells are text like any other
                         if (cells.Any(c => c.Find("p") != null && Length(c) > 300 || c.Find("table") != null)) { foreach (var c in cells) { Walk(c, pre); Close(); } continue; }
-                        var said = cells.Select(c => Flat(c).Trim()).Where(Said).ToList();
+                        var said = cells.Select(c => Unread(c, web) is { } hid ? Skip(hid, c) : Cell(c).Trim()).Where(Said).ToList();
                         if (said.Count > 0) r.Add(new(0, string.Join(", ", said.Select(x => x.TrimEnd('.', ',', ';', ' '))) + "."));
                     }
                     return;
+                    string Skip(LeftOut what, Html c) { left.Add(what, All(c)); return ""; }
                 }
             }
             bool block = !Inline.Contains(n.Tag);
@@ -234,285 +298,70 @@ public static partial class SpeakText
             foreach (var k in n.Kids) Walk(k, pre);
             if (block) Close();
         }
-        Walk(body, false);
-        Close();
+        foreach (var f in from) { Walk(f, false); Close(); }
         return r;
     }
 
-    static bool Hidden(Html n) => n.Attr.ContainsKey("hidden") || n["aria-hidden"] == "true" || n["class"] is "notes" || n["role"] is "navigation" or "doc-footnote" or "doc-endnote" or "doc-endnotes" or "doc-toc" or "doc-pagebreak"
-        || n["class"].Split(' ').Any(c => c is "footnote" or "footnotes" or "endnotes" or "pagenum" or "pageno" or "sr-only" or "visually-hidden")
-        || n["style"] is { Length: > 0 } s && (s.Contains("display:none", StringComparison.OrdinalIgnoreCase) || s.Contains("display: none", StringComparison.OrdinalIgnoreCase));
+    static List<Html> Outermost(Html n, string tag) => n.Tag == tag ? [n] : [.. n.Kids.SelectMany(k => Outermost(k, tag))];
 
-    /// <summary>A mark that points to a note, as opposed to an exponent: it's a link, or it hangs on a word or the end of a sentence.</summary>
+    /// <summary>The page itself says this part isn't to be read with the rest: null when it is.</summary>
+    static LeftOut? Unread(Html n, bool web)
+    {
+        if (n.Tag == "nav") return LeftOut.Menus;
+        // what a book says of its parts: role="doc-…", and epub:type, which arrives as data-type
+        var kinds = (n["role"] + " " + n["data-type"] + " " + n["epub:type"]).ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var classes = n["class"].ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (kinds.Any(k => k is "doc-footnote" or "doc-endnote" or "doc-endnotes" or "footnote" or "footnotes" or "endnote" or "endnotes" or "rearnote" or "rearnotes") || !web && n["class"] == "notes" || classes.Any(c => c is "footnote" or "footnotes" or "endnotes")) return LeftOut.Notes;
+        if (kinds.Any(k => k is "navigation" or "doc-toc" or "toc" or "page-list" or "landmarks")) return LeftOut.Menus;
+        if (kinds.Any(k => k is "doc-pagebreak" or "pagebreak") || classes.Any(c => c is "pagenum" or "pageno")) return LeftOut.Edges;
+        var style = n["style"].Replace(" ", "");
+        return n.Attr.ContainsKey("hidden") || n["aria-hidden"] == "true" || classes.Any(c => c is "sr-only" or "visually-hidden") || style.Contains("display:none", StringComparison.OrdinalIgnoreCase) || style.Contains("visibility:hidden", StringComparison.OrdinalIgnoreCase) ? LeftOut.Hidden : null;
+    }
+
+    /// <summary>A mark that points to a note, as opposed to an exponent or a link to a table: raised, in brackets, or called one.</summary>
     static bool NoteMark(Html n, StringBuilder before)
     {
-        var t = Flat(n).Trim();
+        var t = All(n).Trim();
         if (t.Length is 0 or > 8 || !NoteRx().IsMatch(t)) return false;
-        if (n.Tag == "a") return n["href"].Contains('#') || n["role"] == "doc-noteref";
+        if (Called(n)) return true;
+        if (n.Tag == "span") return false;
+        if (n.Tag == "a") return n["href"].Contains('#') && (n.Find("sup") != null || t[0] is '[' or '*' or '†' or '‡');
         if (n["class"] == "fn" || n.Find("a") != null || !char.IsLetterOrDigit(t[^1]) || t[0] == '[') return true;
         int word = 0;
         for (int i = before.Length - 1; i >= 0 && char.IsLetter(before[i]); i--) word++;
         return word >= 3 || before.Length > 0 && Ends(before[^1]) || before.Length > 0 && before[^1] == ',';
+
+        static bool Called(Html x) => x["role"] == "doc-noteref" || (x["data-type"] + " " + x["epub:type"] + " " + x["class"]).Split(' ').Any(c => c is "noteref" or "footnote-ref") || x.Kids.Any(Called);
     }
 
     [GeneratedRegex(@"^[\[(]?(\d{1,3}|[a-z]|[ivx]{1,5}|[*†‡§]{1,3})[\])]?$", RegexOptions.CultureInvariant)]
     private static partial Regex NoteRx();
 
-    static string Flat(Html n)
+    /// <summary>All the text there is in it, with a space where one block or figure ends and the next begins.</summary>
+    static string All(Html n)
     {
         var sb = new StringBuilder();
         void Go(Html x)
         {
-            if (x.Tag == "") sb.Append(x.Text);
-            else if (x.Tag == "br") sb.Append('\n');
-            else if (!Never.Contains(x.Tag) && !(x.Tag == "sup" && NoteMark(x, sb))) foreach (var k in x.Kids) Go(k);
+            if (x.Tag == "") { sb.Append(x.Text); return; }
+            if (Silent.Contains(x.Tag)) return;
+            bool apart = x.Tag is not "math" && !Inline.Contains(x.Tag);
+            if (apart) sb.Append(' ');
+            foreach (var k in x.Kids) Go(k);
+            if (apart) sb.Append(' ');
         }
         foreach (var k in n.Kids) Go(k);
         return sb.ToString();
     }
 
-    static int Length(Html n) => n.Tag == "" ? n.Text.Count(char.IsLetterOrDigit) : Never.Contains(n.Tag) ? 0 : n.Kids.Sum(Length);
+    static int Length(Html n) => n.Tag == "" ? n.Text.Count(char.IsLetterOrDigit) : Silent.Contains(n.Tag) || Field.Contains(n.Tag) || n.Tag == "nav" ? 0 : n.Kids.Sum(Length);
 
-    /// <summary>A menu or a list of contents.</summary>
-    static bool MostlyLinks(Html n)
+    /// <summary>A menu, or a list of contents. In a document a list of links to elsewhere is something its author wrote.</summary>
+    static bool MostlyLinks(Html n, bool web)
     {
         int links = 0, linked = 0;
-        void Go(Html x) { if (x.Tag == "a") { links++; linked += Length(x); } else foreach (var k in x.Kids) Go(k); }
+        void Go(Html x) { if (x.Tag == "a") { if (web || x["href"].StartsWith('#')) { links++; linked += Length(x); } } else foreach (var k in x.Kids) Go(k); }
         Go(n);
         return links >= 5 && linked * 10 >= Length(n) * 8;
     }
-
-    // ---------- PDF ----------
-
-    sealed class Line
-    {
-        public StringBuilder Text = new();
-        public double X, End, Y, Size;
-        /// <summary>It begins with a small raised number: the note itself.</summary>
-        public bool Note;
-    }
-
-    static async Task<List<Block>> Pdf(string path, Action<double>? progress, CancellationToken ct)
-    {
-        List<List<Line>> pages;
-        List<(int Page, string Title)> marks;
-        List<double> heights;
-        (pages, heights, marks) = await Task.Run(() => PdfPages(path, ct), ct);
-        if (pages.Sum(p => p.Sum(l => l.Text.Length)) < 25 * pages.Count)
-        {
-            // a scan: page by page, so a whole book never sits in memory
-            var r = new List<Block>();
-            for (int i = 0; i < pages.Count; i++)
-            {
-                ct.ThrowIfCancellationRequested();
-                progress?.Invoke(i / (double)pages.Count);
-                var seen = (await Platform.Current.Ocr(await Platform.Current.RenderPdfPage(path, i + 1, 220, ct))).Text;
-                var lines = seen.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
-                while (lines.Count > 0 && PageNo(lines[^1])) lines.RemoveAt(lines.Count - 1);
-                while (lines.Count > 0 && PageNo(lines[0])) lines.RemoveAt(0);
-                var para = new StringBuilder();
-                int full = lines.Count == 0 ? 0 : lines.Max(l => l.Length);
-                foreach (var l in lines)
-                {
-                    Join(para, l);
-                    if (Ends(l[^1]) && l.Length < full * .85) { r.Add(new(0, para.ToString())); para.Clear(); }
-                }
-                if (para.Length > 0) r.Add(new(0, para.ToString()));
-            }
-            return r;
-        }
-        Undress(pages, heights);
-        return Paragraphs(pages, marks);
-    }
-
-    static (List<List<Line>>, List<double>, List<(int, string)>) PdfPages(string path, CancellationToken ct)
-    {
-        PdfSafe.Check(path);
-        var pages = new List<List<Line>>();
-        var heights = new List<double>();
-        var marks = new List<(int, string)>();
-        try
-        {
-            using var doc = Pig.PdfDocument.Open(path);
-            foreach (var page in doc.GetPages())
-            {
-                ct.ThrowIfCancellationRequested();
-                pages.Add(Lines(page));
-                heights.Add(page.Height);
-            }
-            try
-            {
-                if (doc.TryGetBookmarks(out var b))
-                    foreach (var n in b.Roots)
-                        if (n is Pig.Outline.DocumentBookmarkNode d && d.PageNumber >= 1 && Said(n.Title)) marks.Add((d.PageNumber - 1, n.Title));
-            }
-            catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException)) { Log.Info("read aloud: bookmarks: " + ex.Message); }
-        }
-        catch (Pig.Exceptions.PdfDocumentEncryptedException) { throw new IOException(L.En("This PDF is password-protected: use Unlock first")); }
-        catch (Exception ex) when (ex is not (OperationCanceledException or IOException or OutOfMemoryException)) { Log.Error("read aloud: pdf", ex); throw new InvalidDataException(L.En("This PDF is damaged")); }
-        return (pages, heights, marks);
-    }
-
-    /// <summary>Letters in the order they were written into the file, which keeps columns apart, put together into lines without the marks of notes.</summary>
-    static List<Line> Lines(Pig.Content.Page page)
-    {
-        var r = new List<Line>();
-        Line? now = null;
-        bool space = false, dropping = false;
-        (double X, double Y, string S) twin = default;
-        foreach (var l in page.Letters.Take(300_000))
-        {
-            var s = l.Value ?? "";
-            double x = l.StartBaseLine.X, y = l.StartBaseLine.Y, end = l.EndBaseLine.X, size = Math.Abs(l.PointSize);
-            if (size < .5) size = l.BoundingBox.Height * 1.3;
-            // sideways text is a stamp in the margin; what isn't painted is a text layer only if the page has no other
-            if (!double.IsFinite(x + y + end + size) || size < .5 || Math.Abs(l.EndBaseLine.Y - y) > .5 * size) continue;
-            if (string.IsNullOrWhiteSpace(s)) { space = true; continue; }
-            // bold made by writing twice
-            if (Math.Abs(twin.X - x) < .1 * size && Math.Abs(twin.Y - y) < .1 * size && twin.S == s) continue;
-            twin = (x, y, s);
-            if (s.Length == 1 && s[0] is >= '\uFB00' and <= '\uFB06') s = s.Normalize(NormalizationForm.FormKC);
-            if (now != null)
-            {
-                double dv = y - now.Y, gap = x - now.End;
-                bool raised = size < .85 * now.Size && dv > .12 * now.Size && dv < .7 * now.Size;
-                if (raised && gap > -.5 * now.Size && gap < now.Size && (char.IsAsciiDigit(s[0]) || s[0] is '*' or '†' or '‡'))
-                {
-                    int word = 0;
-                    for (int i = now.Text.Length - 1; i >= 0 && char.IsLetter(now.Text[i]); i--) word++;
-                    if (dropping || word >= 3 || now.Text.Length > 0 && (Ends(now.Text[^1]) || now.Text[^1] == ',')) { dropping = true; now.End = Math.Max(now.End, end); space = false; continue; }
-                }
-                else if (dropping)
-                {
-                    // a mark hangs on the end of a word, so a letter after it begins another
-                    dropping = false;
-                    space |= char.IsLetterOrDigit(s[0]);
-                }
-                // a line that began with a small raised number, as notes do: the text after it says how big the line is and where it stands
-                bool number = size > now.Size * 1.05 && now.Text.Length <= 4 && now.Text.ToString().Trim().All(c => char.IsDigit(c) || c is '*' or '†' or '‡');
-                bool small = size < .85 * now.Size || number;
-                if (Math.Abs(dv) < (small ? .7 : .35) * Math.Max(size, now.Size) && gap > -.6 * now.Size && gap < 6 * now.Size)
-                {
-                    if ((space || gap > .17 * Math.Min(size, now.Size)) && now.Text.Length > 0 && now.Text[^1] != ' ') now.Text.Append(' ');
-                    if (number) (now.Note, now.Size, now.Y) = (true, size, y);
-                    now.Text.Append(s);
-                    now.End = Math.Max(now.End, end);
-                    space = false;
-                    continue;
-                }
-            }
-            dropping = false;
-            r.Add(now = new() { X = x, End = end, Y = y, Size = size });
-            now.Text.Append(s);
-            space = false;
-        }
-        r.RemoveAll(l => string.IsNullOrWhiteSpace(l.Text.ToString()));
-        return r;
-    }
-
-    [GeneratedRegex(@"^\W*(page|p\.|стр\.?|страница|səh\.?|səhifə|sayfa|s\.|seite)?\s*(\d{1,4}|[ivxlc]{1,7})\s*((/|of|из|von|de|sur)\s*\d{1,4})?\W*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex PageRx();
-    static bool PageNo(string s) => s.Length < 24 && PageRx().IsMatch(s);
-
-    /// <summary>Takes off running headers and footers (the same words at the same place of several pages), page numbers and footnotes.</summary>
-    static void Undress(List<List<Line>> pages, List<double> heights)
-    {
-        static string Key(Line l) => DigitsRx().Replace(l.Text.ToString().Trim().ToLowerInvariant(), "#");
-        // only the outer lines, and only those that stand at the edge of the page
-        IEnumerable<Line> Edge(int p, bool top) => (top ? pages[p].OrderByDescending(l => l.Y) : pages[p].OrderBy(l => l.Y)).Take(3).Where(l => top ? l.Y > heights[p] * .85 : l.Y < heights[p] * .15);
-        var seen = new Dictionary<(bool, string), HashSet<int>>();
-        for (int p = 0; p < pages.Count; p++)
-            foreach (var top in new[] { true, false })
-                foreach (var l in Edge(p, top)) (seen.TryGetValue((top, Key(l)), out var set) ? set : seen[(top, Key(l))] = []).Add(p);
-        var sizes = pages.SelectMany(p => p).GroupBy(l => Math.Round(l.Size * 2) / 2).OrderByDescending(g => g.Sum(l => l.Text.Length)).Select(g => g.Key).FirstOrDefault(10);
-        for (int p = 0; p < pages.Count; p++)
-        {
-            // three pages in a book, both in a letter of two (there only with a number in it or in small print)
-            bool Runs(bool top, Line l)
-            {
-                var on = seen[(top, Key(l))];
-                return on.Count >= 3 && (on.Any(o => o != p && Math.Abs(o - p) <= 4)) || on.Count == 2 && pages.Count <= 3 && (Key(l).Contains('#') || l.Size < sizes * .92);
-            }
-            var gone = new[] { true, false }.SelectMany(top => Edge(p, top).Where(l => PageNo(l.Text.ToString().Trim()) && l.Text.Length > 0 && (pages.Count > 1 || !top) || Runs(top, l))).ToHashSet();
-            pages[p].RemoveAll(gone.Contains);
-            // notes stand below the text in smaller print, the first one with its number
-            var foot = pages[p].Where(l => l.Y < heights[p] * .5 && l.Size <= sizes * .92).OrderByDescending(l => l.Y).ToList();
-            var first = foot.FirstOrDefault(l => (l.Note || FootRx().IsMatch(l.Text.ToString())) && pages[p].All(o => o.Y >= l.Y || o.Size <= sizes * .92));
-            if (first != null) pages[p].RemoveAll(l => l.Y <= first.Y && l.Size <= sizes * .92);
-        }
-    }
-
-    [GeneratedRegex(@"\d+")] private static partial Regex DigitsRx();
-    [GeneratedRegex(@"^\s*(\d{1,3}|[*†‡]{1,3})[.)]?\s?\p{L}")] private static partial Regex FootRx();
-
-    static List<Block> Paragraphs(List<List<Line>> pages, List<(int Page, string Title)> marks)
-    {
-        var all = pages.SelectMany(p => p).ToList();
-        if (all.Count == 0) return [];
-        double body = all.GroupBy(l => Math.Round(l.Size * 2) / 2).OrderByDescending(g => g.Sum(l => l.Text.Length)).First().Key;
-        // the usual step from one line to the next
-        var steps = pages.SelectMany(p => p.Zip(p.Skip(1), (a, b) => (a.Y - b.Y) / Math.Max(a.Size, 1))).Where(s => s is > .8 and < 3).OrderBy(s => s).ToList();
-        double step = steps.Count > 0 ? steps[steps.Count / 2] : 1.3;
-        var r = new List<Block>();
-        var para = new StringBuilder();
-        Line? last = null;
-        bool head = false;
-        void Close()
-        {
-            if (para.Length > 0) r.Add(new(head && para.Length < 200 ? 4 : 0, para.ToString()));
-            para.Clear();
-        }
-        for (int p = 0; p < pages.Count; p++)
-        {
-            foreach (var m in marks.Where(m => m.Page == p)) { Close(); r.Add(new(1, "\u0001" + m.Title)); last = null; }
-            double left = pages[p].Count > 0 ? pages[p].Select(l => l.X).Order().ElementAt(pages[p].Count / 4) : 0;
-            double wide = pages[p].Count > 0 ? pages[p].Max(l => l.End) : 0;
-            bool first = true;
-            foreach (var l in pages[p])
-            {
-                var t = l.Text.ToString().Trim();
-                if (last != null)
-                {
-                    double d = (last.Y - l.Y) / Math.Max(last.Size, 1);
-                    bool ended = para.Length > 0 && Ends(para[^1]);
-                    bool other = Math.Abs(l.Size - last.Size) > .12 * last.Size;
-                    bool gap = !first && (d > step * 1.35 || d < -.5 && ended);
-                    bool indent = l.X - left > .8 * l.Size && Math.Abs(last.X - l.X) > .5 * l.Size && ended;
-                    bool shortLine = ended && last.End < wide - 6 * last.Size && !first;
-                    bool item = ItemRx().IsMatch(t);
-                    // over a page or a column a sentence goes on, whatever the distance
-                    if (other || gap || indent || shortLine || item || first && ended && (indent || char.IsUpper(t[0]) && last.End < wide - 3 * last.Size)) Close();
-                }
-                if (para.Length == 0) head = l.Size > body * 1.15;
-                Join(para, BulletRx().Replace(t, ""));
-                last = l;
-                first = false;
-            }
-        }
-        Close();
-        // a bookmark names what stands on the page anyway: only one of the two is read
-        var done = new List<Block>();
-        for (int i = 0; i < r.Count; i++)
-        {
-            if (!r[i].Text.StartsWith('\u0001')) { done.Add(r[i]); continue; }
-            var title = Regex.Replace(r[i].Text[1..], @"\s+", " ").Trim();
-            static string Bare(string s) => string.Concat(s.Where(char.IsLetterOrDigit)).ToLowerInvariant();
-            int same = -1;
-            for (int k = i + 1; k < r.Count && k < i + 6 && !r[k].Text.StartsWith('\u0001'); k++) if (r[k].Text.Length < 300 && Bare(r[k].Text) == Bare(title)) { same = k; break; }
-            if (same < 0) { done.Add(new(1, title)); continue; }
-            done.AddRange(r[(i + 1)..same]);
-            done.Add(new(1, title));
-            i = same;
-        }
-        // no bookmarks: big print makes the chapters, if there's a handful of it
-        if (marks.Count < 2)
-        {
-            var heads = done.Where(b => b.Level == 4 && b.Text.Length < 120).ToList();
-            if (heads.Count is > 1 and < 200 && heads.Count * 3 <= done.Count) done = [.. done.Select(b => heads.Contains(b) ? b with { Level = 2 } : b)];
-        }
-        return done;
-    }
-
-    [GeneratedRegex(@"^\s*([•●○▪■□◦‣∙➢➤✓✔]|\d{1,2}[.)]\s|[–—-]\s)")] private static partial Regex ItemRx();
-    [GeneratedRegex(@"^\s*[•●○▪■□◦‣∙➢➤✓✔]\s*")] private static partial Regex BulletRx();
 }
