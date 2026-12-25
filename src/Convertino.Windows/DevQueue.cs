@@ -45,6 +45,11 @@ static class DevQueue
             t.SetRetry(L.T("Retry"), () => { });
         });
         Shot("keep", t => t.SetChoice(L.T("Stopped"), L.N(1234, "Keep the {0} file that is ready?", "Keep the {0} files that are ready?"), Icons.Glyph("picture")!, L.T("Keep"), L.T("Delete"), _ => { }));
+        Shot("kept", t =>
+        {
+            Running(t, false);
+            t.SetDone(L.N(1234, "{0} file kept", "{0} files kept"), L.T("Changed since: {0}", "IMG_20260814_123456.jpg, IMG_20260814_123457.jpg, …"), null, "\uE73E");
+        });
         Shot("start", t => t.SetChoice(L.T("Queue"), L.N(4444, "Go on with {0} file?", "Go on with {0} files?"), Icons.Glyph("picture")!, L.T("Continue"), L.T("Not now"), _ => { }));
     }
 }
