@@ -76,7 +76,7 @@ public sealed class WinPlatform : IPlatform
         "pickfaces" => EditorHost.PickFaces,
         "idphoto" => EditorHost.IdPhoto,
         "scan" => EditorHost.Scan,
-        "sign" or "watermark" or "lock" or "unlock" or "fillform" => PdfEditors.ById(id),
+        "sign" or "watermark" or "lock" or "unlock" or "fillform" or "pages" or "certsign" => PdfEditors.ById(id),
         _ => MediaWindows.ById(id) ?? HandyHost.ById(id),
     };
 
@@ -99,12 +99,13 @@ sealed class WinJobUi : IJobUi
 
     public IBatchView Batch(ScreenPoint where, string? icon, Action pause, Action stop) => new BatchView(where, icon, pause, stop);
 
-    public Task<bool> Ask(ScreenPoint where, string title, string text, string? icon, string yes, string no, string? tip)
+    public Task<bool> Ask(ScreenPoint where, string title, string text, string? icon, string yes, string no, string? tip, CancellationToken gone = default)
     {
         var answer = new TaskCompletionSource<bool>();
         var t = Toasts.Create(new POINT(where.X, where.Y));
         t.SetChoice(title, text, Icons.Glyph(icon) ?? "", yes, no, a => answer.TrySetResult(a), tip);
         Toasts.Show(t);
+        gone.Register(() => Post(() => { if (answer.TrySetResult(false)) t.Dismiss(); }));
         return answer.Task;
     }
 

@@ -219,6 +219,14 @@ public sealed partial class Flyout : Window
         // big batches, while there are any (QueueUi.cs)
         stack.Children.Add(QueueSection());
 
+        if (Packaged.NotTaken(Paths.AppData) is { } notTaken)
+        {
+            void Seen() { Packaged.Seen(Paths.AppData); Build(); }
+            var fine = Keyed(Pill(L.T("Got it"), false, Seen), Seen);
+            fine.HorizontalAlignment = HorizontalAlignment.Left;
+            stack.Children.Add(Card(new StackPanel { Children = { Note(GlyphWarn, notTaken, T.Text), fine } }, new Thickness(0, 14, 0, 0)));
+        }
+
         // theme picker
         stack.Children.Add(Label(L.T("Theme")));
         var themes = new UniformGrid4();
@@ -240,9 +248,10 @@ public sealed partial class Flyout : Window
                 ToggleRow(L.T("Live preview"), s.LivePreview, v => { s.LivePreview = v; s.Save(); }),
                 aiRow,
                 ToggleRow(L.T("Video on the graphics chip"), s.HardwareVideo, v => { s.HardwareVideo = v; s.Save(); }, L.T("Faster, and the processor stays free; the files come out somewhat bigger. Compress and Fit into a size always use the processor.")),
-                ToggleRow(L.T("Right-click menu in Explorer"), s.ExplorerMenu, v => { s.ExplorerMenu = v; s.Save(); Task.Run(ExplorerMenu.Sync); }, L.T("Your most used conversions for each type of file. On Windows 11 it's under “Show more options”.")),
-                ToggleRow(L.T("Tell me about new versions"), s.CheckForUpdates == true, Updates.Answer),
+                Packaged.Is ? new Border() : ToggleRow(L.T("Right-click menu in Explorer"), s.ExplorerMenu, v => { s.ExplorerMenu = v; s.Save(); Task.Run(ExplorerMenu.Sync); }, L.T("Your most used conversions for each type of file. On Windows 11 it's under “Show more options”.")),
+                Packaged.Is ? new Border() : ToggleRow(L.T("Tell me about new versions"), s.CheckForUpdates == true, Updates.Answer),
                 ToggleRow(L.T("Start with Windows"), s.LaunchAtStartup, v => { s.LaunchAtStartup = v; s.Save(); AutoStart.Apply(v); }),
+                StoreStart.Blocked && s.LaunchAtStartup ? Note(GlyphWarn, L.T("Switched off in Windows' own settings: Settings > Apps > Startup"), T.Danger) : new Border(),
             },
         };
         int ai = 1 + options.Children.IndexOf(aiRow);
@@ -795,6 +804,7 @@ public static class AutoStart
 
     public static void Apply(bool on)
     {
+        if (Packaged.Is) { _ = StoreStart.Apply(on); return; }
         try
         {
             using var k = Registry.CurrentUser.OpenSubKey(RunKey, true)!;
@@ -873,7 +883,7 @@ public sealed class TrayIcon : IDisposable
             langs.DropDownItems.Add(Item(lang.Name, () => { s.Language = lang.Code; s.Save(); L.Use(lang.Code); }, !auto && string.Equals(lang.Code, s.Language, StringComparison.OrdinalIgnoreCase)));
         m.Items.Add(langs);
         m.Items.Add(Item(L.T("Notifications"), () => { s.Notifications = !s.Notifications; s.Save(); }, s.Notifications));
-        m.Items.Add(Item(L.T("Tell me about new versions"), () => Updates.Answer(s.CheckForUpdates != true), s.CheckForUpdates == true));
+        if (!Packaged.Is) m.Items.Add(Item(L.T("Tell me about new versions"), () => Updates.Answer(s.CheckForUpdates != true), s.CheckForUpdates == true));
         m.Items.Add(Item(L.T("Start with Windows"), () => { s.LaunchAtStartup = !s.LaunchAtStartup; s.Save(); AutoStart.Apply(s.LaunchAtStartup); }, s.LaunchAtStartup));
         m.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         m.Items.Add(Item(L.T("Check for updates…"), UpdateCards.CheckNow));

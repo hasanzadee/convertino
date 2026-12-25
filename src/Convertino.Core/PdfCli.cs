@@ -23,16 +23,17 @@ static class PdfCli
                    check boxes take yes or no; --flatten turns the form into plain page content
         """;
 
-    static readonly string[] Ids = ["lock", "unlock", "sign", "watermark", "fillform"];
+    static readonly string[] Ids = ["lock", "unlock", "sign", "watermark", "fillform", "pages", "certsign"];
 
     /// <summary>For "convertino run sign …": what to type instead.</summary>
-    public static string? Instead(string id) => id == "translate" ? "'translate' opens a window in the desktop app; here it's: convertino translate <files…> --to ru (see: convertino translate --help)" : Ids.Contains(id) ? $"'{id}' opens a window in the desktop app; here it's: convertino pdf {(id == "fillform" ? "form" : id)} (see: convertino pdf --help)" : null;
+    public static string? Instead(string id) => id == "translate" ? "'translate' opens a window in the desktop app; here it's: convertino translate <files…> --to ru (see: convertino translate --help)" : Ids.Contains(id) ? $"'{id}' opens a window in the desktop app; here it's: convertino pdf {(id switch { "fillform" => "form", "certsign" => "sign --cert <file.p12>", _ => id })} (see: convertino pdf --help)" : null;
 
     public static async Task<int> Run(string[] a, TextWriter o, Func<IEnumerable<string>, List<string>?> find, Func<PetalAction, List<string>, Task<int>> run)
     {
         string verb = a.FirstOrDefault() ?? "";
         if (verb == "fillform") verb = "form";
-        if (verb is not ("lock" or "unlock" or "sign" or "watermark" or "form")) { o.WriteLine(Usage); return verb is "--help" or "-h" or "help" ? 0 : 2; }
+        if (await PdfPagesCli.Run(a, o, find, run) is { } done) return done;
+        if (verb is not ("lock" or "unlock" or "sign" or "watermark" or "form")) { o.WriteLine(Usage + PdfPagesCli.Usage); return verb is "--help" or "-h" or "help" ? 0 : 2; }
         var opts = new Dictionary<string, string>();
         var sets = new List<string>();
         var paths = new List<string>();
@@ -158,9 +159,9 @@ static class PdfCli
     }
 
     /// <summary>From the variable, a pipe, or typed without showing it.</summary>
-    static string? Password(bool twice)
+    internal static string? Password(bool twice, string variable = PasswordVariable)
     {
-        if (Environment.GetEnvironmentVariable(PasswordVariable) is { Length: > 0 } env) return env;
+        if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } env) return env;
         if (Console.IsInputRedirected)
         {
             using var r = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));

@@ -11,7 +11,7 @@ src/Convertino.Linux     net10.0            Avalonia app (X11 input, XDND drop t
 src/Convertino.Mac       net10.0            macOS app: Quartz input, AppKit window + glass, CoreGraphics PDF, Vision OCR;
                                         reuses Convertino.Linux's Overlay/FlowerView, Ui/ and Editors/ files
 packaging/           installers, desktop entry, icons, file-manager integrations, Convertino.app bundling
-tools/               dev helpers (x11-sandbox.sh, mac-smoke.sh)
+tools/               dev helpers (x11-sandbox.sh, mac-smoke.sh, plugins-index.py)
 ```
 
 The core never touches a UI toolkit. Each app implements `IPlatform` (PDF rendering, OCR, clipboard, office engine, editors, progress cards) and sets `Platform.Current` at startup.
@@ -130,7 +130,7 @@ It lists what each language is missing and exits with 1 on malformed JSON, keys 
 
 - Match the surrounding code: file-scoped namespaces, `var`, small static service classes, comments only where the *why* isn't obvious.
 - Keep the core UI-free and cross-platform.
-- No telemetry, no network calls except explicit user actions (model download, *Check for updates…*) and, if the user said yes on the one-time card, a daily check of the latest release on GitHub.
+- No telemetry, no network calls except explicit user actions (model download, *Check for updates…*, the plugin catalogue, which asks before its first request) and, if the user said yes on the one-time card, a daily check of the latest release on GitHub.
 
 ## Pull requests
 

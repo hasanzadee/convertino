@@ -312,13 +312,26 @@ public static class JobQueue
             if (cut.Count == 0) return;
             lock (Gate) Mine.AddRange(cut);
             Changed?.Invoke();
-            int left = cut.Sum(b => b.Left);
             var ui = Platform.Current.Ui;
             ui.Post(async () =>
             {
-                bool go = await ui.Ask(new ScreenPoint(0, 0), L.T("Queue"), L.N(left, "Go on with {0} file?", "Go on with {0} files?"),
-                    cut[0].Info.Icon, L.T("Continue"), L.T("Not now"), string.Join("\n", cut.Select(b => L.Saved(b.Info.EnglishVerb))));
-                if (go) foreach (var b in cut.Where(b => b.State == BatchState.Interrupted)) Resume(b);
+                // answered elsewhere meanwhile (the panel, a terminal): the card goes, or asks about the rest
+                while (cut.Where(b => b.State == BatchState.Interrupted).ToList() is { Count: > 0 } open)
+                {
+                    var gone = new CancellationTokenSource();
+                    void Look() { if (open.Exists(b => b.State != BatchState.Interrupted)) gone.Cancel(); }
+                    Changed += Look;
+                    bool go;
+                    try
+                    {
+                        Look();
+                        go = await ui.Ask(new ScreenPoint(0, 0), L.T("Queue"), L.N(open.Sum(b => b.Left), "Go on with {0} file?", "Go on with {0} files?"),
+                            open[0].Info.Icon, L.T("Continue"), L.T("Not now"), string.Join("\n", open.Select(b => L.Saved(b.Info.EnglishVerb))), gone.Token);
+                    }
+                    finally { Changed -= Look; }
+                    if (go) foreach (var b in open.Where(b => b.State == BatchState.Interrupted)) Resume(b);
+                    if (go || !gone.IsCancellationRequested) return;
+                }
             });
         }
         catch (Exception ex) { Log.Error("queue: at start", ex); }
@@ -408,13 +421,22 @@ sealed class BatchCard(Batch b)
     {
         _view?.Dismiss();
         var made = b.Files.Where(f => f.Outs.Count > 0).ToList();
-        if (made.Count == 0 || b.ResultsGone || _view == null) return;
+        if (b.ResultsGone) { Kept(); return; }
+        if (made.Count == 0 || _view == null) return;
         try
         {
             bool keep = await Platform.Current.Ui.Ask(b.Where, L.T("Stopped"), L.N(made.Count, "Keep the {0} file that is ready?", "Keep the {0} files that are ready?"), b.Info.Icon, L.T("Keep"), L.T("Delete"), null);
-            if (!keep) await Task.Run(b.DeleteResults);
+            if (!keep) { await Task.Run(b.DeleteResults); Kept(); }
         }
         catch (Exception ex) { Log.Error("queue: keep results", ex); }
+    }
+
+    /// <summary>What was to be deleted and wasn't, because it's no longer what the batch made; a click shows it.</summary>
+    void Kept()
+    {
+        if (b.Kept.Count == 0) return;
+        var names = string.Join(", ", b.Kept.Take(3).Select(Path.GetFileName)) + (b.Kept.Count > 3 ? ", …" : "");
+        Platform.Current.Ui.Batch(b.Where, b.Info.Icon, () => { }, () => { })?.Done(L.N(b.Kept.Count, "{0} file kept: changed since", "{0} files kept: changed since"), names, b.Kept, b.Info.Icon, false, null, null);
     }
 
     void Finished()

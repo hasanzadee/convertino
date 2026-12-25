@@ -365,12 +365,13 @@ sealed class LinuxJobUi : IJobUi
 
     public IBatchView Batch(ScreenPoint where, string? icon, Action pause, Action stop) => new BatchView(where, icon, pause, stop);
 
-    public Task<bool> Ask(ScreenPoint where, string title, string text, string? icon, string yes, string no, string? tip)
+    public Task<bool> Ask(ScreenPoint where, string title, string text, string? icon, string yes, string no, string? tip, CancellationToken gone = default)
     {
         var answer = new TaskCompletionSource<bool>();
         var t = Toasts.Create(where);
         t.SetChoice(title, text, icon, yes, no, a => answer.TrySetResult(a), tip);
         Toasts.Show(t);
+        gone.Register(() => Post(() => { if (answer.TrySetResult(false)) t.Dismiss(); }));
         return answer.Task;
     }
 
