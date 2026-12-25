@@ -61,7 +61,7 @@ public static class Paths
         {
             const UnixFileMode Owner = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
             Directory.CreateDirectory(dir, Owner);
-            if (File.GetUnixFileMode(dir) != Owner) File.SetUnixFileMode(dir, Owner);
+            File.SetUnixFileMode(dir, Owner); // refused when it is somebody else's, even one that looks right
         }
         return dir;
     }

@@ -20,6 +20,7 @@ At 1.250,50 dollars or 3 million dollars, a = b, a ratio of 4:3.	At one thousand
 Read/write, foo_bar, C:\temp, 3m, α and Ω, H₂O, x².	Read write, foo bar, C: temp, three meters, alpha and omega, H 2 O, x squared.
 Room 007, card 1234567890123456789, 5'10", 1,2,3 go.	Room zero zero seven, card one two three four five six seven eight nine zero one two three four five six seven eight nine, five ten", one, two, three go.
 One in 1,250 or 1,25 or 12,345.67 or -1,250.50.	One in one thousand two hundred and fifty or one, twenty five or twelve thousand three hundred and forty five point six seven or minus one thousand two hundred and fifty point five zero.
+It cost 1.250,50 TL and 2 TL and 1 250,50 TL.	It cost one thousand two hundred and fifty liras and fifty kurus and two liras and one thousand two hundred and fifty liras and fifty kurus.
 # ru
 Цена $1,250.50 сегодня.	Цена тысяча двести пятьдесят долларов пятьдесят центов сегодня.
 Цена 1 250,50 руб. и 1 250,50 руб. и 1 250,50 ₽.	Цена тысяча двести пятьдесят рублей пятьдесят копеек и тысяча двести пятьдесят рублей пятьдесят копеек и тысяча двести пятьдесят рублей пятьдесят копеек.
@@ -40,6 +41,7 @@ $5-10 млн и 5–10 руб.	пять — десять миллионов до
 Сумма 1 250,50 рублей, 3 миллиона долларов, 2 руб. 50 коп. и -1 250,50 ₽.	Сумма тысяча двести пятьдесят рублей пятьдесят копеек, три миллиона долларов, два рубля пятьдесят копеек и минус тысяча двести пятьдесят рублей пятьдесят копеек.
 Комната 007, 1,2,3 раза, и/или, 12.05.2024, 1,250 кг, $1,250 и $1,250.00.	Комната ноль ноль семь, один, два, три раза, и или, двенадцатого мая две тысячи двадцать четвёртого года, один запятая двести пятьдесят килограммов, один запятая двести пятьдесят долларов и тысяча двести пятьдесят долларов.
 Рост на 12%, 100%, 1%, 2%; в XX веке; 1985–1990 гг.; Петербург, 5-й этаж.	Рост на двенадцать процентов, сто процентов, один процент, два процента; в двадцатом веке; тысяча девятьсот восемьдесят пятый — тысяча девятьсот девяностый годы; Петербург, пятый этаж.
+Цена 1.250,50 TL и 5 TL.	Цена тысяча двести пятьдесят лир пятьдесят курушей и пять лир.
 # az
 Qiymət $1,250.50 idi.	Qiymət min iki yüz əlli dollar əlli sent idi.
 Qiymət 1 250,50 manat, 1.250,50 AZN, 1 250,50 ₼.	Qiymət min iki yüz əlli manat əlli qəpik, min iki yüz əlli manat əlli qəpik, min iki yüz əlli manat əlli qəpik.
@@ -56,3 +58,4 @@ Versiya 1.2.3, ünvan 192.168.1.1.	Versiya bir nöqtə iki nöqtə üç, ünvan 
 ₼20 və 5 manat 20 qəpik.	iyirmi manat və beş manat iyirmi qəpik.
 2 AZN 50 qəpik, 1 250,50 avro, -1 250,50 ₼, 0,50 AZN.	iki manat əlli qəpik, min iki yüz əlli avro əlli sent, mənfi min iki yüz əlli manat əlli qəpik, əlli qəpik.
 Otaq 007, 1,2,3 dəfə, və/və ya, 5 km/saat, 10 m², 12%-i.	Otaq sıfır sıfır yeddi, bir, iki, üç dəfə, və və ya, beş kilometr saatda, on kvadratmetr, on iki faizi.
+Qiymət 1.250,50 TL və 5 TL, 3 mln TL.	Qiymət min iki yüz əlli lirə əlli quruş və beş lirə, üç milyon lirə.

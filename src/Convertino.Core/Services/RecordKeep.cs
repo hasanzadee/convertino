@@ -101,20 +101,12 @@ public static partial class Recordings
                 try
                 {
                     if (n.Parts.Count == 0 || n.Parts.All(p => !File.Exists(p) || new FileInfo(p).Length == 0)) { foreach (var p in n.Parts) Remove(p); n.Drop(); continue; }
-                    // the encoder of Windows writes what a player needs only at the end; a repair program may still get something out of it
-                    if (n.Parts is [var cut] && !Whole(cut) && new FileInfo(cut) is { Exists: true, Length: > 4_000 } && !File.Exists(SoundOf(cut)))
-                    {
-                        var kept = Claim(cut, n.Stem + " (damaged)", ".mp4");
-                        n.Drop();
-                        Log.Info($"recording: kept a damaged one as {kept}");
-                        say?.Invoke(L.T("A recording couldn't be recovered"), L.T("Convertino was closed before it was saved, so it doesn't play. With ffmpeg installed this can't happen. What there is of it: {0}", kept));
-                        continue;
-                    }
                     var (path, note) = Task.Run(() => n.Parts[0].EndsWith(PartExt, StringComparison.Ordinal) ? Complete(n, n.Parts[0], default) : Join(n, default)).GetAwaiter().GetResult();
                     Log.Info($"recording: kept an unfinished one as {path}");
                     say?.Invoke(L.T("A recording was recovered"), L.T("Convertino was closed before it was saved. It is here: {0}", path) + (note != null ? ". " + L.Saved(note) : ""));
                 }
                 catch (NothingRecorded) { n.Drop(); }
+                catch (Damaged e) { say?.Invoke(L.T("A recording couldn't be recovered"), L.Saved(e.Message)); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { Log.Error("recording: recover", e); }
             }
         }
@@ -135,6 +127,19 @@ public static partial class Recordings
             if (now == was) return;
             was = now;
         }
+    }
+
+    /// <summary>What was cut off before the encoder wrote the table a player needs (Windows' and macOS' own do it at the end) is kept: a repair program may get something out of it.</summary>
+    internal sealed class Damaged(string path) : IOException(L.En("The recording was cut off, so it doesn't play. What there is of it: {0}", path));
+
+    /// <summary>The first of the files with something in them, under a name that says what it is; the empty ones go.</summary>
+    static string? Broken(IEnumerable<string> parts, string stem)
+    {
+        string? first = null;
+        foreach (var p in parts.Where(File.Exists))
+            if (new FileInfo(p).Length > 4_000) { var to = Claim(p, stem + " (damaged)", p.EndsWith(".mov", StringComparison.Ordinal) ? ".mov" : ".mp4"); Log.Info($"recording: kept a damaged one as {to}"); first ??= to; }
+            else Media.TryDelete(p);
+        return first;
     }
 
     internal sealed class NothingRecorded() : IOException(L.En("Nothing was recorded"));
@@ -162,10 +167,10 @@ public static partial class Recordings
         bool sound = File.Exists(wav) && new FileInfo(wav).Length > 44 + Recorder.SoundRate * 2;
         if (!Whole(part))
         {
-            if (!sound) { Remove(part); n.Drop(); throw new NothingRecorded(); }
+            if (!sound) { var broken = Broken([part], n.Stem); Remove(part); n.Drop(); throw broken != null ? new Damaged(broken) : new NothingRecorded(); }
             Header(wav);
             var only = Claim(wav, n.Stem, ".wav");
-            Media.TryDelete(part);
+            Broken([part], n.Stem);
             n.Drop();
             return (only, L.En("The pictures couldn't be saved, only the sound"));
         }
@@ -197,7 +202,7 @@ public static partial class Recordings
     internal static async Task<(string Path, string? Note)> Join(RecordingNote n, CancellationToken ct)
     {
         var good = n.Parts.Where(Whole).ToList();
-        if (good.Count == 0) { foreach (var p in n.Parts) Media.TryDelete(p); n.Drop(); throw new NothingRecorded(); }
+        if (good.Count == 0) { var broken = Broken(n.Parts, n.Stem); n.Drop(); throw broken != null ? new Damaged(broken) : new NothingRecorded(); }
         if (Media.Available)
         {
             var list = Path.Combine(Paths.Temp, $"recording-{Guid.NewGuid():N}.txt");
@@ -228,9 +233,8 @@ public static partial class Recordings
     {
         static IOException Bad(string why) => new("the joined file isn't whole: " + why);
         if (!Whole(made)) throw Bad("it has no pictures");
-        // the pictures are copied as they are, only the wrapping gets smaller
-        if (new FileInfo(made).Length < from.Sum(p => new FileInfo(p).Length) * .8) throw Bad("it is too small");
-        if (Media.FFprobe == null) return;
+        // the pictures are copied as they are, but of a screen that stands still the wrapping is most of the file
+        if (Media.FFprobe == null) { if (new FileInfo(made).Length < from.Sum(p => new FileInfo(p).Length) * .3) throw Bad("it is too small"); return; }
         if (sound && !Media.HasAudio(made)) throw Bad("it has no sound");
         double long_ = from.Sum(Media.Duration), is_ = Media.Duration(made);
         if (is_ < long_ - 1 - long_ * .01) throw Bad(FormattableString.Invariant($"{is_:0.0} of {long_:0.0} seconds"));

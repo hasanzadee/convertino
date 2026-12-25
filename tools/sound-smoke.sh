@@ -187,7 +187,7 @@ cat > n.txt <<< 'On 14 March 1987 Dr. Smith paid $25.50 at 7:30.'
 grep -qi "nineteen eighty.seven" n.said && grep -qi "doctor smith" n.said && ! grep -q "[0-9]" n.said || { cat n.said; fail "numbers in words"; }
 echo "ok   $(tail -1 n.said)"
 for l in en ru az; do
-  sed -n "/^# $l\$/,/^# ..\$/p" "$HERE/sound-numbers.txt" | tr -d '\r' | grep -v '^#' > table; cut -f1 table > "table.txt"; cut -f2 table > want
+  tr -d '\r' < "$HERE/sound-numbers.txt" | sed -n "/^# $l\$/,/^# ..\$/p" | grep -v '^#' > table; cut -f1 table > "table.txt"; cut -f2 table > want
   "$BIN" speak --words --lang $l table.txt > said.log || fail "words in $l"
   tr -d '\r' < said.log | grep . | grep -v '^== ' | grep -v '^  ' > said || true
   diff want said > differ || { cat differ; fail "amounts, dates and numbers in $l"; }
@@ -223,7 +223,7 @@ E
       echo "ok   $f.txt: $(tr -d '\r' < run.log | grep . | tail -1 | cut -c1-200)"
     else [ $f = zh ] && [ ! -e zh.wav ] || { cat run.log; fail "$f.txt"; }; echo "ok   zh.txt is refused: $(tail -1 run.log | cut -c1-120)"; fi
   done
-  D="$("$BIN" speak --voices | tr -d '\r' | grep "to download" | head -1 | sed 's/   *.*//')"
+  D="$("$BIN" speak --voices | tr -d '\r' | grep "to download" | head -1 | sed 's/   *.*//' || true)"
   if [ -n "$D" ]; then
     refused speak short.txt --voice "$D" --to wav; grep -qi "download" out.log || fail "the download isn't named"
     [ -z "$(find "$W/appdata" -name '*.onnx' -o -name '*.part' 2> /dev/null)" ] || fail "something was downloaded without a yes"; echo "ok   no download without a yes"
