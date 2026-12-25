@@ -7,6 +7,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Convertino.Wayland;
 using Convertino.Services;
 using ImageMagick;
 using Orientation = Avalonia.Layout.Orientation;
@@ -106,6 +107,10 @@ public sealed class LinuxPlatform : IPlatform
         {
             // the data on the UI thread, decoding a big picture off it
             if (BeforeClipboard is { } focus) await focus();
+            // sway and its kin keep the clipboard from an X11 window without a frame; wl-paste may read it there without any window
+            if (Session.Wayland && Session.Kind is Session.Desktop.Wlroots or Session.Desktop.Other)
+                return Paths.Which("wl-paste") != null ? await Task.Run(ReadWithTools)
+                    : throw new InvalidOperationException(L.En("Reading the clipboard needs {0}: {1}", "wl-clipboard", "sudo apt install wl-clipboard"));
             try { return await Task.Run(await Dispatcher.UIThread.InvokeAsync(() => ReadAvalonia(cb))); }
             // the session's tools may still manage
             catch (Exception ex) { Log.Error("clipboard (Avalonia)", ex); }
