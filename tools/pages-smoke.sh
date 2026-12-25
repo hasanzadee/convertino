@@ -12,6 +12,7 @@ cd "$W/w"
 exec < /dev/null
 fail() { echo "FAIL: $*"; exit 1; }
 run() { "$BIN" "$@" > run.log 2>&1 || { cat run.log; fail "$*"; }; }
+offers() { local a p; a=" $("$BIN" actions $1 | tr -d '()\r' | tr '\n' ' ') "; case "$a" in *' lock '*|*' pages '*) ;; *) echo "no windows here: petals of $1 skipped"; return 0;; esac; for p in $2; do case "$a" in *" $p "*) ;; *) echo "$a"; fail "$1 isn't offered $p";; esac; done; echo "ok   $1 is offered $2"; }
 refused() { if "$BIN" "$@" > out.log 2>&1; then cat out.log; fail "should have been refused: $*"; fi; }
 says() { grep -q -- "$1" out.log || { cat out.log; fail "should say: $1"; }; }
 PY="$(command -v python3 || command -v python)"
@@ -70,14 +71,34 @@ cp a.pdf before.pdf
 echo "== pages"
 run pdf pages a.pdf --order "3,1,5-9" --rotate "2:90" --delete 7; order 'a (pages).pdf' 'A3 A1 A5 A6 A8 A9'; rm 'a (pages).pdf'
 run pdf pages a.pdf --order last-1; order 'a (pages).pdf' 'A9 A8 A7 A6 A5 A4 A3 A2 A1'
-"$PY" - <<'E' || fail "links, bookmarks, sizes or the form of the turned PDF"
-import re, zlib
-b = open('a (pages).pdf', 'rb').read()
-t = b + b''.join(zlib.decompress(m.group(1)) for m in re.finditer(rb'/ObjStm.*?stream\r?\n(.*?)\r?\nendstream', b, re.S))
-for want in (b'(First)', b'(Final)', b'/Link', b'/AcroForm', b'(Ann)', b'/PageLabels'): assert want in t, want
+# where the link and the bookmarks lead now, followed through the objects of the file itself
+leads() {
+  "$PY" - "$1" "$2" <<'E' || fail "$1: links, bookmarks, sizes or the form"
+import re, sys, zlib
+b = open(sys.argv[1], 'rb').read()
+o = {int(m.group(1)): m.group(2) for m in re.finditer(rb'(?<!\d)(\d+) 0 obj\s*(.*?)\s*endobj', b, re.S)}
+data = lambda v: re.search(rb'stream\r?\n(.*)\r?\nendstream', v, re.S).group(1)
+for v in list(o.values()):
+    if b'/ObjStm' not in v: continue
+    raw = zlib.decompressobj().decompress(data(v))
+    first = int(re.search(rb'/First (\d+)', v).group(1)); n = [int(x) for x in raw[:first].split()]
+    for k in range(0, len(n), 2): o[n[k]] = raw[first + n[k + 1]:first + n[k + 3] if k + 3 < len(n) else None]
+def mark(page):
+    c = o[int(re.search(rb'/Contents ?\[? ?(\d+) 0 R', o[page]).group(1))]; d = data(c)
+    if b'/FlateDecode' in c: d = zlib.decompressobj().decompress(d)
+    return re.search(rb'Mark (\w+)', d).group(1).decode()
+got = []
+for v in o.values():
+    d = re.search(rb'/Dest ?\[ ?(\d+) 0 R', v); t = re.search(rb'/Title ?\((\w+)\)', v)
+    if d and (t or b'/Link' in v): got.append((t.group(1).decode() if t else 'link') + '>' + mark(int(d.group(1))))
+got = ' '.join(sorted(got)); assert got == sys.argv[2], got
+t = b''.join(o.values())
+for want in (b'/AcroForm', b'(Ann)', b'/PageLabels'): assert want in t, want
 assert re.search(rb'/MediaBox ?\[ ?0 0 400 500 ?\]', t)
 E
-rm 'a (pages).pdf'
+  echo "ok   $1 leads to $2"; }
+leads 'a (pages).pdf' 'Final>A9 First>A1 link>A9'; rm 'a (pages).pdf'
+run pdf pages a.pdf --delete 9; leads 'a (pages).pdf' 'First>A1'; rm 'a (pages).pdf'
 run pdf pages a.pdf b.pdf --insert "pic.png@9" --delete 2-8; order 'a (pages).pdf' 'A1 A9 B1 B2 B3'; rm 'a (pages).pdf'
 run pdf pages a.pdf --insert "b.pdf[2-3]@3" --order 1-4 --blank 1; order 'a (pages).pdf' 'A1 A2 B2 B3 A3 A4'; rm 'a (pages).pdf'
 run pdf pages a.pdf --extract 2-3; order 'a (2-3).pdf' 'A2 A3'
@@ -87,6 +108,9 @@ run pdf pages long.pdf --order last-1; sound 'long (pages).pdf'; echo "ok   1000
 refused pdf pages junk.pdf --order 1; refused pdf pages a.pdf --order 12; refused pdf pages a.pdf --delete 1-9
 cmp a.pdf before.pdf || fail "the original was changed"
 echo "ok   refused: junk, pages that aren't there, no pages left"
+
+echo "== petals"
+offers a.pdf 'pages certsign'; offers 'a.pdf b.pdf' 'pages'
 
 echo "== a certificate"
 run pdf certificate me.p12 --name "Test Signer"; [ -s me.p12 ] || fail "no me.p12"
@@ -120,6 +144,7 @@ done
 run pdf sign 'a (signed).pdf' --cert me.p12 --visible --image pic.png --page last; sound 'a (signed) (signed).pdf'
 refused pdf verify 'a (signed) (signed).pdf'; [ "$(grep -c 'exactly as it was signed' out.log)" = 2 ] || { cat out.log; fail "two signatures, both whole"; }
 echo "ok   a second, visible one leaves the first whole"
+cp 'a (signed).pdf' signed.pdf; offers signed.pdf 'pages certsign checksigs'
 
 "$PY" - <<'E'
 b = bytearray(open('a (signed).pdf', 'rb').read())
