@@ -183,6 +183,10 @@ def after():
     bad('second-and-orphan', second(extra={91: stream(FAKE)}))
     bad('second-action', second('/A<</S/URI/URI(http://127.0.0.1/)>>'))
     bad('second-looks', second('/AP<</N 91 0 R/D 91 0 R>>', {91: stream('x', FORM)}))
+    # a key that may be there, with a value of another kind
+    for i, more in enumerate(['/MK<</A 91 0 R>>', '/MK 91 0 R', '/M<</X 91 0 R>>', '/DR<</X 91 0 R>>', '/TU 91 0 R', '/Lock 91 0 R', '/SV<</X 91 0 R>>', '/BS[91 0 R]', '/Border[91 0 R]', '/H 91 0 R', '/Q 91 0 R', '/AS 91 0 R', '/AP<</N<</X 91 0 R>>>>', '/AP 91 0 R']):
+        bad('second-kind-%d' % i, second(more, {91: stream(FAKE, FORM)}))
+    for i, more in enumerate(['/Name 91 0 R', '/Reason<</X 91 0 R>>', '/Reference[91 0 R]', '/Cert 91 0 R']): bad('second-value-kind-%d' % i, second(sig=more, extra={91: stream(FAKE)}))
     bad('second-value-more', second(sig='/ca 0'))
     bad('second-value-stream', second(sig='/Prop_Build 91 0 R', extra={91: stream(FAKE)}))
     bad('second-key-twice', second(sig='/Name(a)/Name(b)'))
