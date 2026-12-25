@@ -33,7 +33,7 @@ static class DevAssist
             await Task.Delay(400);
             await a.Snapshot(Path.Combine(dir, $"ask-server{size}.png"));
             a.DevSetup(null);
-            a.DevHidden("2 sheets (Costs, Salaries), 14 rows, 2 columns");
+            a.DevHidden("3 sheets (Расходы за второй квартал, Зарплаты сотрудников, Старые цены), 1 214 rows, 12 columns");
             foreach (var (q, r) in AssistSamples.Talk) a.DevAdd(q, r);
             await Task.Delay(200);
             await a.Snapshot(Path.Combine(dir, $"ask-1{size}.png"));
