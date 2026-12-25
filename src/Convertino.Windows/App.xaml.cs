@@ -118,6 +118,18 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 2 && e.Args[0] == "--assist-snapshot")
+        {
+            Settings.Load();
+            L.Use(Settings.Current.Language);
+            Theme.Apply(e.Args.Length > 2 ? e.Args[2] : "Mocha");
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            try { await DevAssist.Shots(System.IO.Path.GetFullPath(e.Args[1])); }
+            catch (Exception ex) { Log.Error("DEV assist", ex); }
+            Shutdown();
+            return;
+        }
+
         if (e.Args.Length >= 2 && e.Args[0] == "--snapshot")
         {
             Settings.Load();

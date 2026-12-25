@@ -11,8 +11,10 @@ public sealed class AssistantPrefs
 {
     /// <summary>"local", "llm" (a server of one's own), or empty: not chosen yet.</summary>
     public string Engine { get; set; } = "";
-    /// <summary>Which local model: <see cref="Assistant.Small"/> or <see cref="Assistant.Better"/>.</summary>
-    public string Model { get; set; } = Assistant.Small;
+    /// <summary>Which local model: <see cref="Assistant.Small"/> or <see cref="Assistant.Better"/>; empty: what suits this computer.</summary>
+    public string Model { get; set; } = "";
+    /// <summary>Let the local model use the graphics card.</summary>
+    public bool Graphics { get; set; } = true;
     /// <summary>Who may get what, "do host" or "doc host": a yes to sending a request is no yes to sending documents.</summary>
     public List<string> Agreed { get; set; } = [];
 }
@@ -48,8 +50,10 @@ public static class Assistant
         }
     }
 
-    /// <summary>The local model in use: the one picked, whatever stands in settings.json.</summary>
-    public static string Local => Prefs.Model == Better ? Better : Small;
+    /// <summary>The local model in use: the one picked, else the one that is here, else the one this computer has the memory for.</summary>
+    public static string Local => Prefs.Model is Small or Better ? Prefs.Model
+        : Models.Get(Better).Installed != Models.Get(Small).Installed ? Models.Get(Better).Installed ? Better : Small
+        : GC.GetGCMemoryInfo().TotalAvailableMemoryBytes > 11L << 30 ? Better : Small;
 
     /// <summary>Ready to be asked, or an exception that says what's missing. Asks for the download and for sending first, where there is somebody to ask.</summary>
     /// <param name="engine">Null: the one chosen.</param>
@@ -63,7 +67,7 @@ public static class Assistant
             await Fetch(job, id, agreed);
             return new Chat(await Llama.Start(Models.Get(id), job.Token));
         }
-        if (engine != "llm") throw new InvalidOperationException(L.En("No AI model is set up. With one on this computer: convertino model install {0}", $"{Llama.Runtime} {Small}"));
+        if (engine != "llm") throw new InvalidOperationException(L.En("No AI model is set up. With one on this computer: convertino model install {0}", $"{Llama.Runtime} {Local}"));
         var prefs = Settings.Current.Translate;
         var wire = await Wire.To(TranslateEngines.Address("llm", prefs, url), job.Token);
         var key = await Task.Run(() => Secrets.Get("llm", wire.Origin), job.Token);
@@ -168,7 +172,10 @@ public sealed class Chat
             if (!_plain) body["temperature"] = 0;
             if (shape != null && _shapes)
                 body["response_format"] = new JsonObject { ["type"] = "json_schema", ["json_schema"] = new JsonObject { ["name"] = "answer", ["schema"] = shape.DeepClone() } };
-            var (code, text) = await Call(HttpMethod.Post, "/chat/completions", body, _llama != null ? 900 : 300, ct);
+            int code;
+            string text;
+            try { (code, text) = await Call(HttpMethod.Post, "/chat/completions", body, _llama != null ? 900 : 300, ct); }
+            catch (IOException ex) when (_llama?.Fell() == true) { throw new IOException(L.En("The AI model stopped in the middle of its answer. Try again."), ex); }
             if (code is 400 or 422 && turn < 3)
             {
                 // servers differ in what they take: leave out what this one names, else the answer's shape

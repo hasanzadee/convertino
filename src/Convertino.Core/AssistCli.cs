@@ -138,7 +138,7 @@ static class AssistCli
         if (!plan.Runs)
         {
             if (plan.Problem != null) o.WriteLine(plan.Problem);
-            if (plan.Unknown.Length > 0 && Assistant.Chosen == "" && opt.Engine == null) o.WriteLine($"A model can help with the rest: convertino model install {Llama.Runtime} {Assistant.Small}, or see: convertino do --help");
+            if (plan.Unknown.Length > 0 && Assistant.Chosen == "" && opt.Engine == null) o.WriteLine($"A model can help with the rest: convertino model install {Llama.Runtime} {Assistant.Local}, or see: convertino do --help");
             return 1;
         }
         if (opt.Save != null)

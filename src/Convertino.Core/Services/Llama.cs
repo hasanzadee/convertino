@@ -22,14 +22,15 @@ public sealed partial class Llama
     const string Build = "b13171"; // the last official build with a version for Intel Macs too
     const int Context = 8192, IdleSeconds = 180;
 
+    // with Vulkan where there is a build: it has the processor's code too, and even a laptop's built-in graphics read a page ten times faster
     static (string Asset, string Sha256, long Bytes) Package => (OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "mac" : "linux", RuntimeInformation.ProcessArchitecture) switch
     {
         ("win", Architecture.Arm64) => ("win-cpu-arm64.zip", "ce9979d10ef19cda45ffcec16fe32ccb390ab25b3316ddf2ccf4246cbbd12c98", 13_681_975),
-        ("win", _) => ("win-cpu-x64.zip", "5d91f747a77f5418ba825ec7f6b7a51c31fdbada720a51ad6ba3c3982525fbef", 25_741_203),
+        ("win", _) => ("win-vulkan-x64.zip", "71436f810fce3195ce5f90603184cc14da31f5401c60d1624ef8c723ff74a0cd", 39_010_051),
         ("mac", Architecture.Arm64) => ("macos-arm64.tar.gz", "2aabc6be47f7287c30c734c6af2118a765b8e1db17bde84af3a34c134561d84b", 17_281_988),
         ("mac", _) => ("macos-x64.tar.gz", "bae9cd399cb4d676a85c736edbc7c0ef4e186a5be615efd0b8d17bdaaff04b86", 12_864_698),
         (_, Architecture.Arm64) => ("ubuntu-arm64.tar.gz", "3e4742f96a224d3e28f5eddb9e35dbe69927e63f9abde50fd42231038c4e237d", 19_460_825),
-        _ => ("ubuntu-x64.tar.gz", "9dfd06783e12d2d03db426fa77497f380acea847b8b3ce1c24b9d6b11b401e9b", 23_947_989),
+        _ => ("ubuntu-vulkan-x64.tar.gz", "40233e459624654c2d05cc4e43df51c3072be4ac255e3d83e69380fe1a2708b0", 36_947_787),
     };
 
     internal static IEnumerable<Models.Model> Catalog()
@@ -51,11 +52,23 @@ public sealed partial class Llama
     internal string Key { get; }
     public string Name { get; }
 
-    Llama(Process p, Wire wire, string key, Models.Model m) => (_process, Wire, Key, _model, Name) = (p, wire, key, m.Id, Regex.Replace(m.Name, @"\s*\(.*\)$", ""));
+    Llama(Process p, Wire wire, string key, Models.Model m, bool graphics) => (_process, Wire, Key, _model, Name, _graphics) = (p, wire, key, m.Id, Regex.Replace(m.Name, @"\s*\(.*\)$", ""), graphics);
+
+    /// <summary>It ended in the middle of an answer: with the graphics card the next one goes without.</summary>
+    internal bool Fell()
+    {
+        try { if (!_process.HasExited) return false; } catch (InvalidOperationException) { }
+        if (_graphics) _noGraphics = true;
+        return true;
+    }
 
     static readonly SemaphoreSlim Gate = new(1, 1);
     static Llama? _now;
     static Timer? _idle;
+    // a graphics driver that brought the server down once isn't trusted again in this run
+    static bool _noGraphics;
+    readonly bool _graphics;
+    static bool Graphics => Settings.Current.Assistant.Graphics && !_noGraphics;
 
     /// <summary>Held while a question is being answered: the idle clock starts after it.</summary>
     internal IDisposable Busy()
@@ -72,7 +85,7 @@ public sealed partial class Llama
         await Gate.WaitAsync(ct);
         try
         {
-            if (_now is { } up && up._model == model.Id && !up._process.HasExited) { up._used = DateTime.UtcNow; return up; }
+            if (_now is { } up && up._model == model.Id && up._graphics == Graphics && !up._process.HasExited) { up._used = DateTime.UtcNow; return up; }
             // someone else's question to the other model is let finish
             while (_now is { _busy: > 0 } other && !other._process.HasExited) await Task.Delay(200, ct);
             Stop();
@@ -82,8 +95,10 @@ public sealed partial class Llama
             Sweep();
             for (int attempt = 0; ; attempt++)
             {
-                try { return _now = await Launch(exe, model, ct); }
+                bool graphics = Graphics;
+                try { return _now = await Launch(exe, model, graphics, ct); }
                 catch (PortTaken) when (attempt < 2) { }
+                catch (IOException) when (graphics) { _noGraphics = true; Log.Info("llama: once more without the graphics card"); }
             }
         }
         finally { Gate.Release(); }
@@ -91,7 +106,7 @@ public sealed partial class Llama
 
     sealed class PortTaken : Exception;
 
-    static async Task<Llama> Launch(string exe, Models.Model model, CancellationToken ct)
+    static async Task<Llama> Launch(string exe, Models.Model model, bool graphics, CancellationToken ct)
     {
         int port;
         using (var s = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)) { s.Bind(new IPEndPoint(IPAddress.Loopback, 0)); port = ((IPEndPoint)s.LocalEndPoint!).Port; }
@@ -101,7 +116,7 @@ public sealed partial class Llama
         {
             "--model", model.Path, "--host", "127.0.0.1", "--port", port.ToString(), "--ctx-size", Context.ToString(), "--parallel", "1", "--threads", Math.Clamp(Environment.ProcessorCount / 2, 2, 8).ToString(),
             "--reasoning", "off", "--cache-ram", "0", "--no-ui", "--no-slots", "--offline", "--sleep-idle-seconds", IdleSeconds.ToString(), "--log-verbosity", "1",
-        }) psi.ArgumentList.Add(a);
+        }.Concat(graphics ? [] : ["--device", "none", "--gpu-layers", "0"])) psi.ArgumentList.Add(a);
         // its options can come from variables too, and some of those would open it up (tools, other addresses)
         foreach (var v in psi.Environment.Keys.Where(k => k.StartsWith("LLAMA", StringComparison.OrdinalIgnoreCase) || k.StartsWith("GGML", StringComparison.OrdinalIgnoreCase) || k.StartsWith("HF_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("CONVERTINO", StringComparison.OrdinalIgnoreCase)).ToList()) psi.Environment.Remove(v);
         psi.Environment["LLAMA_API_KEY"] = key;
@@ -140,7 +155,7 @@ public sealed partial class Llama
             }
             Log.Info($"llama: {model.Id} ready in {clock.ElapsedMilliseconds} ms");
             _idle ??= new Timer(_ => Rest(), null, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(20));
-            return new(p, wire, key, model);
+            return new(p, wire, key, model, graphics);
         }
         catch
         {

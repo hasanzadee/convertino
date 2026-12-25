@@ -31,6 +31,8 @@ public static class DoIt
 
     public const int MaxRequest = 500;
 
+    public static bool Fits(IReadOnlyList<string> files) => files.All(f => Kinds.Of(f) is not (Kind.Folder or Kind.Checksum or Kind.Part)) && files.Select(Kinds.Of).Distinct().Count() == 1;
+
     /// <summary>
     /// The petals a request can lead to. Written out, so nothing new gets in by accident: none that opens a window or a web page,
     /// none that sends anything, none that fills the clipboard, no commands or recipes of the user's own and none from plugins.
@@ -168,6 +170,14 @@ public static class DoIt
         wants = [.. wants.Where(w => !w.Ids[0].StartsWith("fit-", StringComparison.Ordinal)), .. wants.Where(w => w.Ids[0].StartsWith("fit-", StringComparison.Ordinal)).Take(1)];
         List<string> hand = o.Get("all") is JsonValue v && v.TryGetValue(out bool all) && all ? [] : [L.T("Part of your request isn't in these steps: no petal does it")];
         return Arrange(wants, files, hand, by);
+    }
+
+    /// <summary>The same chain with a step moved or taken out by hand, looked at afresh.</summary>
+    public static Plan Change(Plan plan, IReadOnlyList<string> steps, IReadOnlyList<string> files)
+    {
+        if (steps.Count == 0) return new() { Steps = [], ByHand = plan.ByHand, Problem = L.T("Say what to do with the files") };
+        var (walk, problem) = Recipes.Try(steps, files);
+        return new() { Steps = steps, Words = [.. steps.Select((id, i) => i < walk.Count && walk[i].Action is { } a ? a.Verb : Recipes.Labels([id])[0])], ByHand = plan.ByHand, Problem = problem, By = plan.By };
     }
 
     // ---------- running ----------
