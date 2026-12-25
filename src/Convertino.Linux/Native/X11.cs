@@ -103,11 +103,22 @@ public static unsafe class X11
     /// Take a window out of the window manager's hands (like menus and tooltips): exact position,
     /// no frame, no focus stealing, no taskbar entry. Must happen before the window is first mapped.
     /// </summary>
-    public static void OverrideRedirect(IntPtr dpy, IntPtr window)
+    public static void OverrideRedirect(IntPtr dpy, IntPtr window, bool on = true)
     {
-        var a = new XSetWindowAttributes { override_redirect = 1 };
+        var a = new XSetWindowAttributes { override_redirect = on ? 1 : 0 };
         XChangeWindowAttributes(dpy, window, CWOverrideRedirect, ref a);
         XSync(dpy, false);
+    }
+
+    [DllImport(Lib)] static extern IntPtr XInternAtom(IntPtr dpy, string name, bool onlyIfExists);
+    [DllImport(Lib)] static extern int XChangeProperty(IntPtr dpy, IntPtr w, IntPtr property, IntPtr type, int format, int mode, nint* data, int count);
+
+    /// <summary>Keep a managed window on every virtual desktop (_NET_WM_DESKTOP = all). Before it is mapped.</summary>
+    public static void EveryDesktop(IntPtr dpy, IntPtr window)
+    {
+        nint all = unchecked((nint)0xFFFFFFFF);
+        XChangeProperty(dpy, window, XInternAtom(dpy, "_NET_WM_DESKTOP", false), 6 /* XA_CARDINAL */, 32, 0, &all, 1);
+        XFlush(dpy);
     }
 
     [DllImport(Lib)] static extern int XSetInputFocus(IntPtr dpy, IntPtr window, int revertTo, IntPtr time);

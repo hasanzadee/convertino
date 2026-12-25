@@ -63,6 +63,7 @@ public static class Cli
                     if (r.Version <= Updates.Current) { Console.WriteLine($"{Version} is the latest version"); return 0; }
                     Console.WriteLine($"{r.Version} is out (this is {Version}): {r.Url}");
                     if (args.Contains("--check")) return 0;
+                    if (Package.HowToUpdate is { } how) { Console.WriteLine(how); return 0; }
                     if (!Updates.CanInstall(r)) { Console.Error.WriteLine("error: this copy wasn't put here by Convertino's installer, so it can't replace itself; get the new version from the link"); return 1; }
                     await Updates.Install(r);
                     Console.WriteLine("checksum ok, installing; Convertino starts again in a moment");

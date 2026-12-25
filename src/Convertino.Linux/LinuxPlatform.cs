@@ -25,14 +25,21 @@ public sealed class LinuxPlatform : IPlatform
     /// <summary>Any live window gives us the X11 clipboard; null in headless (CLI) mode.</summary>
     public static TopLevel? ClipboardHost { get; set; }
 
+    /// <summary>Wayland: gives one of our windows the focus, without which the compositor hides the clipboard from X11 apps.</summary>
+    public static Func<Task>? BeforeClipboard { get; set; }
+
     public static Func<string, Func<Job, Task>?>? Editors { get; set; }
 
     public IJobUi Ui { get; set; } = new ConsoleJobUi();
 
     public Task<List<byte[]>> RenderPdf(string path, double dpi, CancellationToken ct, Action<double>? progress = null, int maxPages = int.MaxValue)
-        => Poppler.Render(path, dpi, ct, progress, maxPages);
+        => OwnPdf ? Task.Run(() => Native.Pdfium.Render(path, 0, maxPages, dpi, ct, progress), ct) : Poppler.Render(path, dpi, ct, progress, maxPages);
 
-    public Task<byte[]> RenderPdfPage(string path, int page, double dpi, CancellationToken ct) => Poppler.Page(path, page, dpi, ct);
+    /// <summary>poppler where it is installed, as ever; PDFium, which we bring, where it isn't.</summary>
+    static bool OwnPdf => Paths.Which("pdftoppm") == null && Native.Pdfium.Available;
+
+    public Task<byte[]> RenderPdfPage(string path, int page, double dpi, CancellationToken ct) =>
+        OwnPdf ? Task.Run(() => Native.Pdfium.Render(path, page - 1, 1, dpi, ct, null)[0], ct) : Poppler.Page(path, page, dpi, ct);
 
     public Task<OcrResult> Ocr(byte[] image) => Tesseract.Recognize(image);
 
@@ -98,6 +105,7 @@ public sealed class LinuxPlatform : IPlatform
         if (ClipboardHost?.Clipboard is { } cb)
         {
             // the data on the UI thread, decoding a big picture off it
+            if (BeforeClipboard is { } focus) await focus();
             try { return await Task.Run(await Dispatcher.UIThread.InvokeAsync(() => ReadAvalonia(cb))); }
             // the session's tools may still manage
             catch (Exception ex) { Log.Error("clipboard (Avalonia)", ex); }
@@ -216,6 +224,7 @@ public sealed class LinuxPlatform : IPlatform
 
     public void Reveal(string path)
     {
+        if (Package.Flatpak) { _ = Task.Run(async () => { if (!await Wayland.Portal.Reveal(path)) Open(Directory.Exists(path) ? path : Path.GetDirectoryName(path)!); }); return; }
         // freedesktop FileManager1 selects the file in Nautilus / Dolphin / Nemo / Thunar …
         var uri = new Uri(path).AbsoluteUri;
         if (Run("gdbus", $"call --session --dest org.freedesktop.FileManager1 --object-path /org/freedesktop/FileManager1 --method org.freedesktop.FileManager1.ShowItems \"['{uri}']\" \"\"")) return;
@@ -239,8 +248,19 @@ public sealed class LinuxPlatform : IPlatform
         catch { return false; }
     }
 
+    static bool? _autostart;
+
     public void SetAutostart(bool on)
     {
+        if (Package.Flatpak)
+        {
+            // called on every start too: the portal only hears of a change (it may ask the user), and on the first run
+            bool first = _autostart == null;
+            if (_autostart == on) return;
+            _autostart = on;
+            if (!first || on && !Settings.Current.FirstRunDone) _ = Wayland.Portal.Autostart(on);
+            return;
+        }
         try
         {
             var dir = Path.Combine(Environment.GetEnvironmentVariable("XDG_CONFIG_HOME") is { Length: > 0 } x ? x
@@ -248,13 +268,15 @@ public sealed class LinuxPlatform : IPlatform
             var file = Path.Combine(dir, "convertino.desktop");
             if (!on) { if (File.Exists(file)) File.Delete(file); return; }
             Directory.CreateDirectory(dir);
-            var exe = Environment.ProcessPath ?? "convertino";
+            // an AppImage's program runs from a mount that is gone after it; a package's is behind /usr/bin, gone once it's removed (TryExec)
+            var exe = Package.AppImageFile ?? (Package.Current == Package.Form.Deb ? "/usr/bin/convertino" : Environment.ProcessPath) ?? "convertino";
             File.WriteAllText(file, $"""
                 [Desktop Entry]
                 Type=Application
                 Name=Convertino
                 Comment=Drag a file, tap Shift — convert and edit from a radial menu
                 Exec="{exe}"
+                TryExec={exe}
                 Icon=convertino
                 Terminal=false
                 X-GNOME-Autostart-enabled=true
@@ -283,7 +305,7 @@ public sealed class LinuxPlatform : IPlatform
             byte[]? png = Kinds.Of(path) switch
             {
                 Kind.Image => FromMagick(path, px),
-                Kind.Pdf => Poppler.Render(path, 40, CancellationToken.None, null, 1).Result.FirstOrDefault(),
+                Kind.Pdf => Platform.Current.RenderPdf(path, 40, CancellationToken.None, null, 1).Result.FirstOrDefault(),
                 Kind.Video => VideoFrame(path, px),
                 _ => null,
             };

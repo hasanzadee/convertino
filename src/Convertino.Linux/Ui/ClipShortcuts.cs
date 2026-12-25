@@ -8,6 +8,8 @@ public interface IHotkeys
     /// <summary>Null when it worked, otherwise why not ("another app uses it" …).</summary>
     string? Register(Hotkey key, Action action);
     void Clear();
+    /// <summary>The keys the desktop gave instead of ours, in its own words (Wayland); null where ours count.</summary>
+    string? Shown(bool capture) => null;
 }
 
 /// <summary>
@@ -42,6 +44,9 @@ public sealed class ClipShortcuts
 
     /// <summary>Whether this session has global shortcuts at all (the panel says how to get them otherwise).</summary>
     public bool HasHotkeys => _keys != null;
+    public string? Shown(bool capture) => _keys?.Shown(capture);
+    /// <summary>The desktop owns the keys: opens its settings for them, or says where they are.</summary>
+    public Action? Change { get; init; }
 
     void Apply(bool announce)
     {

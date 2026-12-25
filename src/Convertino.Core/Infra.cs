@@ -173,6 +173,12 @@ public sealed class Settings
     public bool LivePreview { get; set; } = true;
     /// <summary>Show petals whose AI model isn't downloaded yet (they ask before fetching it). Off: only the ones already here.</summary>
     public bool AiPetals { get; set; } = true;
+    /// <summary>Linux, Wayland: the drop tab at the edge of the screen.</summary>
+    public bool DropTab { get; set; }
+    /// <summary>Linux, Wayland: the user said yes to shortcuts handed out by the desktop.</summary>
+    public bool PortalShortcuts { get; set; }
+    /// <summary>Linux, Wayland: the window about what works here has been shown.</summary>
+    public bool WaylandNoteDone { get; set; }
     /// <summary>Daily check for a newer release: null until the user answers the one-time card, and nothing goes out before.</summary>
     public bool? CheckForUpdates { get; set; }
     public DateTime LastUpdateCheck { get; set; }

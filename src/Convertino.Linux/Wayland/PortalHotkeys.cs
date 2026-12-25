@@ -1,0 +1,156 @@
+using Convertino.Services;
+using Convertino.Ui;
+using Tmds.DBus.Protocol;
+
+namespace Convertino.Wayland;
+
+/// <summary>
+/// Global shortcuts where the desktop hands them out: the GlobalShortcuts portal (KDE, GNOME 48 and later, Hyprland).
+/// The desktop asks the user, may give other keys than we wished for, and remembers; so this binds only after a yes in our
+/// own window, and the panel shows the keys the desktop says. On Hyprland the keys are written into its config by hand.
+/// Until then, and where there is no such portal, <paramref name="x11"/>'s grabs are kept: they work while an X11 window has the keyboard.
+/// </summary>
+public sealed class PortalHotkeys(Action<Action> post, IHotkeys? x11) : IHotkeys
+{
+    const string Iface = "org.freedesktop.portal.GlobalShortcuts";
+    readonly Dictionary<string, (Hotkey Key, Action Run)> _wanted = [];
+    readonly Dictionary<string, string> _shown = [];
+    string? _session;
+    IDisposable? _pressed, _changed;
+    bool _queued, _busy;
+
+    /// <summary>The interface's version here, 0 for none.</summary>
+    public uint Version { get; private set; }
+    /// <summary>The desktop answered and gave us our shortcuts.</summary>
+    public bool Bound => _session != null;
+    public event Action? Changed;
+
+    public async Task<bool> Find() => (Version = await Portal.Version(Iface)) > 0;
+
+    static string Id(Hotkey key) => key == Settings.Current.CaptureKey ? "capture" : "clipboard";
+
+    public string? Register(Hotkey key, Action action)
+    {
+        if (!Settings.Current.PortalShortcuts || Version == 0) return x11?.Register(key, action);
+        _wanted[Id(key)] = (key, action);
+        if (_queued || _session != null) return null;
+        _queued = true;
+        post(() => { _queued = false; _ = Bind(); });
+        return null;
+    }
+
+    public void Clear() { _wanted.Clear(); x11?.Clear(); }
+
+    public string? Shown(bool capture) => _shown.GetValueOrDefault(capture ? "capture" : "clipboard");
+
+    /// <summary>"LOGO+SHIFT+x", the way the shortcuts specification writes them.</summary>
+    internal static string Trigger(Hotkey k) => string.Concat(
+        k.Mods.HasFlag(HotMods.Super) ? "LOGO+" : "", k.Mods.HasFlag(HotMods.Ctrl) ? "CTRL+" : "", k.Mods.HasFlag(HotMods.Alt) ? "ALT+" : "", k.Mods.HasFlag(HotMods.Shift) ? "SHIFT+" : "",
+        k.Key.Length == 1 ? k.Key.ToLowerInvariant() : k.Key);
+
+    /// <summary>Ask the desktop for our two shortcuts. It shows its window only for ones it doesn't know yet. Null: fine; otherwise why not.</summary>
+    public async Task<string?> Bind()
+    {
+        if (_busy || _session != null) return null;
+        _busy = true;
+        try
+        {
+            if (Version == 0) return L.En("this desktop has no global shortcuts for apps");
+            var bus = await Portal.Connect();
+            var made = await Portal.Ask(Iface, "CreateSession", "a{sv}", o => (ref MessageWriter w) => w.WriteDictionary(o), new() { ["session_handle_token"] = "convertino" + Environment.TickCount64 }, TimeSpan.FromSeconds(30));
+            if (made == null || !made.TryGetValue("session_handle", out var h)) return L.En("the desktop refused");
+            var session = h.Type == VariantValueType.ObjectPath ? h.GetObjectPathAsString() : h.GetString();
+            _pressed?.Dispose();
+            _changed?.Dispose();
+            _pressed = await bus!.AddMatchAsync(new MatchRule { Type = MessageType.Signal, Sender = "org.freedesktop.portal.Desktop", Interface = Iface, Member = "Activated" },
+                (m, _) => { var r = m.GetBodyReader(); return (r.ReadObjectPathAsString(), r.ReadString()); },
+                (Notification<(string Session, string Id)> n) => { if (n.HasValue && n.Value.Session == session) { var id = n.Value.Id; post(() => { Log.Info($"shortcut {id} (portal)"); if (_wanted.TryGetValue(id, out var k)) k.Run(); }); } }, false);
+            _changed = await bus.AddMatchAsync(new MatchRule { Type = MessageType.Signal, Sender = "org.freedesktop.portal.Desktop", Interface = Iface, Member = "ShortcutsChanged" },
+                (m, _) => { var r = m.GetBodyReader(); var at = r.ReadObjectPathAsString(); return (at, List(ref r)); },
+                (Notification<(string Session, Dictionary<string, string> Keys)> n) => { if (n.HasValue && n.Value.Session == session) { var keys = n.Value.Keys; post(() => Show(keys)); } }, false);
+            var s = Settings.Current;
+            var bound = await Portal.Ask(Iface, "BindShortcuts", "oa(sa{sv})sa{sv}", o => (ref MessageWriter w) =>
+            {
+                w.WriteObjectPath(session);
+                var a = w.WriteArrayStart(DBusType.Struct);
+                foreach (var (id, text, key) in new[] { ("clipboard", L.T("Flower for the clipboard"), s.ClipboardKey), ("capture", L.T("Capture an area"), s.CaptureKey) })
+                {
+                    w.WriteStructureStart();
+                    w.WriteString(id);
+                    w.WriteDictionary(new Dictionary<string, VariantValue> { ["description"] = text, ["preferred_trigger"] = Trigger(key) });
+                }
+                w.WriteArrayEnd(a);
+                w.WriteString("");
+                w.WriteDictionary(o);
+            }, [], TimeSpan.FromMinutes(10));
+            if (bound == null) { await Close(session); return L.En("nothing was set up"); }
+            _session = session;
+            Show(bound.TryGetValue("shortcuts", out var list) ? List(list) : []);
+            Log.Info("shortcuts from the desktop: " + string.Join(", ", _shown.Select(k => $"{k.Key}={k.Value}")));
+            return null;
+        }
+        catch (Exception ex) { Log.Error("portal shortcuts", ex); return L.En("the desktop refused"); }
+        finally { _busy = false; }
+    }
+
+    /// <summary>The desktop's own window for changing the keys (portal version 2); false when it has none.</summary>
+    public async Task<bool> Configure()
+    {
+        if (Version < 2 || _session is not { } session) return false;
+        try
+        {
+            await Portal.Call(Iface, "ConfigureShortcuts", "osa{sv}", (ref MessageWriter w) => { w.WriteObjectPath(session); w.WriteString(""); w.WriteDictionary(new Dictionary<string, VariantValue>()); });
+            return true;
+        }
+        catch (Exception ex) { Log.Info($"portal: ConfigureShortcuts {ex.Message}"); return false; }
+    }
+
+    static async Task Close(string session)
+    {
+        try
+        {
+            if (await Portal.Connect() is not { } bus) return;
+            MessageBuffer m;
+            using (var w = bus.GetMessageWriter())
+            {
+                w.WriteMethodCallHeader("org.freedesktop.portal.Desktop", session, "org.freedesktop.portal.Session", "Close", null);
+                m = w.CreateMessage();
+            }
+            await bus.CallMethodAsync(m);
+        }
+        catch (Exception ex) { Log.Info($"portal: session close {ex.Message}"); }
+    }
+
+    void Show(Dictionary<string, string> keys)
+    {
+        _shown.Clear();
+        foreach (var (id, k) in keys) _shown[id] = k;
+        Changed?.Invoke();
+    }
+
+    // a(sa{sv}): the id and, among the rest, the keys in words
+    static Dictionary<string, string> List(ref Reader r)
+    {
+        var d = new Dictionary<string, string>();
+        var end = r.ReadArrayStart(DBusType.Struct);
+        while (r.HasNext(end))
+        {
+            r.AlignStruct();
+            var id = r.ReadString();
+            d[id] = r.ReadDictionaryOfStringToVariantValue().TryGetValue("trigger_description", out var t) ? t.GetString() : "";
+        }
+        return d;
+    }
+
+    static Dictionary<string, string> List(VariantValue list)
+    {
+        var d = new Dictionary<string, string>();
+        for (int i = 0; i < list.Count; i++)
+        {
+            var one = list.GetItem(i);
+            var about = one.GetItem(1).GetDictionary<string, VariantValue>();
+            d[one.GetItem(0).GetString()] = about.TryGetValue("trigger_description", out var t) ? t.GetString() : "";
+        }
+        return d;
+    }
+}

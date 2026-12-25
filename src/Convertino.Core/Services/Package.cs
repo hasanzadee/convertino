@@ -1,0 +1,46 @@
+namespace Convertino.Services;
+
+/// <summary>
+/// How this copy got here: by our own installer (it can replace itself), or as a package somebody else looks after.
+/// A .deb carries a file named "package" beside the program; an AppImage and a Flatpak are told by their environment.
+/// </summary>
+public static class Package
+{
+    public enum Form { Own, Deb, AppImage, Flatpak, System }
+
+    static readonly Lazy<Form> _form = new(Find);
+    public static Form Current => _form.Value;
+
+    public static bool Flatpak => Current == Form.Flatpak;
+
+    /// <summary>The .AppImage file itself: the program inside runs from a mount that is gone after it exits.</summary>
+    public static string? AppImageFile => Current == Form.AppImage ? Environment.GetEnvironmentVariable("APPIMAGE") : null;
+
+    /// <summary>The app's name for the desktop: its .desktop file without the ending.</summary>
+    public static string AppId => Flatpak && Environment.GetEnvironmentVariable("FLATPAK_ID") is { Length: > 0 } id ? id : "convertino";
+
+    /// <summary>What to type, or to bind to a key, to call this copy.</summary>
+    public static string Command => Current switch { Form.Flatpak => "flatpak run " + AppId, Form.AppImage => $"'{AppImageFile!.Replace("'", "'\\''")}'", _ => "convertino" };
+
+    static Form Find()
+    {
+        if (!OperatingSystem.IsLinux()) return Form.Own;
+        if (File.Exists("/.flatpak-info")) return Form.Flatpak;
+        var dir = AppContext.BaseDirectory;
+        // $APPIMAGE is inherited by everything an AppImage starts: it only counts when we run from inside its own mount
+        if (Environment.GetEnvironmentVariable("APPIMAGE") is { Length: > 0 } image && File.Exists(image)
+            && Environment.GetEnvironmentVariable("APPDIR") is { Length: > 0 } root && dir.StartsWith(Path.TrimEndingDirectorySeparator(root) + "/", StringComparison.Ordinal)) return Form.AppImage;
+        try { if (File.ReadAllText(Path.Combine(dir, "package")).Trim() == "deb") return Form.Deb; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return dir.StartsWith("/usr/", StringComparison.Ordinal) || dir.StartsWith("/opt/", StringComparison.Ordinal) || dir.StartsWith("/nix/", StringComparison.Ordinal) ? Form.System : Form.Own;
+    }
+
+    /// <summary>How this copy gets a new version, for the update card; null when it can replace itself or simply was unpacked somewhere.</summary>
+    public static string? HowToUpdate => Current switch
+    {
+        Form.Deb => L.T("This copy is a .deb package: download the new one and install it over this one"),
+        Form.AppImage => L.T("This copy is an AppImage: download the new file and put it in place of this one"),
+        Form.Flatpak => L.T("This copy is a Flatpak: “flatpak update” or your app store brings the new version"),
+        Form.System => L.T("Your package manager installed this copy and updates it"),
+        _ => null,
+    };
+}

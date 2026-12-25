@@ -15,8 +15,8 @@ namespace Convertino.Overlay;
 /// <summary>
 /// "Capture an area" on Linux. X11: the whole root window is frozen first (XGetImage), then shown dimmed in one
 /// override-redirect window across all monitors; drag a rectangle (live W × H), click for the whole screen, Esc or
-/// right-click cancels. Wayland can't be read that way, so the desktop's own picker does it: grim + slurp,
-/// gnome-screenshot, Spectacle or Flameshot, whichever is installed.
+/// right-click cancels. Wayland can't be read that way, so the desktop's own picker does it: grim + slurp on wlroots
+/// compositors, elsewhere its Screenshot portal, else gnome-screenshot, Spectacle or Flameshot, whichever is installed.
 /// </summary>
 public sealed class RegionCapture
 {
@@ -39,7 +39,7 @@ public sealed class RegionCapture
     internal PixelRect Virtual => _virt;
     internal IReadOnlyList<PixelRect> Screens => _screens;
 
-    public static bool Wayland => Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland"
+    public static bool Wayland => Convertino.Wayland.Session.Wayland || Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland"
         || (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")) && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")));
 
     /// <summary>Pick an area; the saved PNG (Pictures/Convertino) and where the pick ended, null when cancelled.</summary>
@@ -211,13 +211,30 @@ public sealed class RegionCapture
         }
 
         var order = new List<(string Name, Func<bool?> Run)>();
+        // the desktop's own window; it can't fail for want of a program, but wlroots' one takes the whole screen without asking
+        bool? Portal()
+        {
+            var t0 = Stopwatch.StartNew();
+            try
+            {
+                if (Convertino.Wayland.Portal.Version("org.freedesktop.portal.Screenshot").GetAwaiter().GetResult() == 0) return null;
+                if (Convertino.Wayland.Portal.Screenshot().GetAwaiter().GetResult() is not { } shot) return t0.Elapsed.TotalSeconds < 1.5 ? null : false;
+                if (new FileInfo(shot) is not { Exists: true, Length: > 0 and < 1L << 29 }) return null;
+                File.Copy(shot, path, true); // a copy: some desktops keep theirs in Pictures/Screenshots, and that one is the user's
+                return true;
+            }
+            catch (Exception ex) { Log.Info($"screenshot portal: {ex.Message}"); return null; }
+        }
+
         if (wlroots) order.Add(("grim", GrimSlurp));
+        if (!wlroots) order.Add(("portal", Portal));
         if (desktop.Contains("KDE")) order.Add(("spectacle", () => Picker("spectacle", "-r", "-b", "-n", "-o", path)));
         if (desktop.Contains("GNOME")) order.Add(("gnome-screenshot", () => Picker("gnome-screenshot", "-a", "-f", path)));
         order.Add(("spectacle", () => Picker("spectacle", "-r", "-b", "-n", "-o", path)));
         order.Add(("gnome-screenshot", () => Picker("gnome-screenshot", "-a", "-f", path)));
         order.Add(("flameshot", Flameshot));
         order.Add(("grim", GrimSlurp));
+        order.Add(("portal", Portal));
         var tried = new HashSet<string>();
         foreach (var (name, run) in order)
         {

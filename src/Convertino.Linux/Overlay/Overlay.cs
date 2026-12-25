@@ -65,6 +65,9 @@ public sealed class OverlayController
 
     public TopLevel Host => _win;
 
+    /// <summary>Wayland: asks the compositor where the pointer is, and catches a click beside the flower.</summary>
+    public Wayland.Underlay? Under { get; init { field = value; if (value != null) value.Dismissed += () => { if (_state == State.Click) Hide(); }; } }
+
     public OverlayController(X11Input? input)
     {
         _input = input;
@@ -137,12 +140,12 @@ public sealed class OverlayController
     }
 
     /// <summary>Open the flower for files (file-manager integration / CLI).</summary>
-    public void Menu(IReadOnlyList<string> files)
+    public async void Menu(IReadOnlyList<string> files)
     {
         if (files.Count == 0) return;
+        if (Under != null) await Under.Open(focus: false);
         if (_state != State.Hidden) { _state = State.Leaving; FinishHide(); _offer?.Closed(used: false); _offer = null; }
-        var pt = _input?.Pointer ?? CenterOfPrimary();
-        ShowAt(pt, State.Click);
+        ShowAt(AtPointer(), State.Click);
         Bloom(files);
         _win.Activate();
     }
@@ -156,7 +159,7 @@ public sealed class OverlayController
             offer.Closed(used: false);
             return;
         }
-        ShowAt(at ?? _input?.Pointer ?? CenterOfPrimary(), State.Click);
+        ShowAt(at ?? AtPointer(), State.Click);
         _offer = offer;
         Bloom(offer.Files, offer: offer);
         _win.Activate();
@@ -169,6 +172,9 @@ public sealed class OverlayController
         Hide();
         return true;
     }
+
+    /// <summary>On Wayland what X11 remembers may be hours old: only the underlay's word counts.</summary>
+    ScreenPoint AtPointer() => (Under != null ? Under.Pointer : _input?.Pointer) ?? CenterOfPrimary();
 
     ScreenPoint CenterOfPrimary()
     {
@@ -195,8 +201,14 @@ public sealed class OverlayController
         v.Backdrop = CaptureBackdrop(_rect);
         _win.Position = new PixelPoint(x, y);
         _state = state;
-        if (_input != null) _input.Hot = true;
+        if (_input != null)
+        {
+            _input.Hot = true;
+            if (Under != null && !_win.IsVisible) X11.OverrideRedirect(_input.Display, _win.XWindow, Wayland.Session.Unmanaged(drag: state == State.Seed));
+        }
+        if (state == State.Click) Under?.Keep();
         _win.Show();
+        if (Under != null) _win.Position = new PixelPoint(x, y); // a window manager may have had its own idea
         if (Diag) Log.Info($"show at {x},{y} size={size} transparency={_win.ActualTransparencyLevel} backdrop={v.Backdrop != null}");
         ShapeInput(size, scale);
         v.Appear();
@@ -346,6 +358,7 @@ public sealed class OverlayController
         await Task.Delay(34);
         if (_state != State.Leaving) return;
         _win.Hide();
+        Under?.Close();
         if (_shaped && _input != null && _win.XWindow != IntPtr.Zero) { X11.Unshape(_input.Display, _win.XWindow); _shaped = false; }
         _state = State.Hidden;
         if (_input != null) _input.Hot = false;
@@ -370,6 +383,50 @@ public sealed class OverlayController
         catch { return null; }
     }
 
+    // ---------- the drop tab (Wayland) ----------
+
+    /// <summary>The tab's drag has something for us.</summary>
+    public bool TabHolds { get; private set; }
+
+    /// <summary>A drag came onto the tab: bloom beside it. False when it carries nothing we can use.</summary>
+    public bool FromTab(DragEventArgs e, ScreenPoint beside)
+    {
+        TabHolds = false;
+        if (!Settings.Current.Enabled) return false;
+        if (_state == State.Drag) { _leaveTimer.Stop(); return TabHolds = true; } // back from the flower
+        if (_state != State.Hidden) return false;
+        var files = FilesOf(e);
+        var web = AvaloniaDrag.Read(e.DataTransfer, files);
+        if (web == null && files is not { Count: > 0 }) { Wayland.Reach.Explain(e.DataTransfer); return false; }
+        ShowAt(beside, State.Seed);
+        _web = web;
+        Bloom(web?.Files ?? files!, web);
+        return TabHolds = true;
+    }
+
+    /// <summary>On its way to the flower, or gone: the flower waits a moment for it.</summary>
+    public void LeftTab()
+    {
+        if (!TabHolds) return;
+        TabHolds = false;
+        if (_state != State.Drag) return;
+        _leaveTimer.Interval = TimeSpan.FromMilliseconds(2000);
+        _leaveTimer.Start();
+    }
+
+    /// <summary>Dropped on the tab itself: the same flower, to click. A web picture has to be taken out of the drag now.</summary>
+    public bool DroppedOnTab(DragEventArgs e)
+    {
+        if (!TabHolds || _state != State.Drag) return false;
+        TabHolds = false;
+        _web?.Grab(new AvaloniaDrag(e.DataTransfer));
+        _state = State.Click;
+        _releaseTimer.Stop();
+        _leaveTimer.Stop();
+        _win.Activate();
+        return true;
+    }
+
     public static bool Diag = Environment.GetEnvironmentVariable("CONVERTINO_DEBUG") == "1";
 
     void OnDragEnter(object? sender, DragEventArgs e)
@@ -383,7 +440,7 @@ public sealed class OverlayController
             var files = FilesOf(e);
             _web = AvaloniaDrag.Read(e.DataTransfer, files); // null for an ordinary file drag
             if (_web != null) Bloom(_web.Files, _web);
-            else if (files == null || files.Count == 0) { e.DragEffects = DragDropEffects.None; Hide(); return; }
+            else if (files == null || files.Count == 0) { Wayland.Reach.Explain(e.DataTransfer); e.DragEffects = DragDropEffects.None; Hide(); return; }
             else Bloom(files);
         }
         Feedback(e);
@@ -408,7 +465,9 @@ public sealed class OverlayController
     {
         _win.View.SetHover(-1);
         SyncAhead();
-        if (_state == State.Drag) _leaveTimer.Start();
+        if (_state != State.Drag) return;
+        _leaveTimer.Interval = TimeSpan.FromMilliseconds(520);
+        _leaveTimer.Start();
     }
 
     void OnDrop(object? sender, DragEventArgs e)
@@ -448,6 +507,7 @@ public sealed class OverlayController
         // a pasted picture moves from temp into Pictures/Convertino only now, when a petal uses it
         var files = offer?.Use() ?? _files;
         var where = new ScreenPoint(_rect.X + _rect.Width / 2, _rect.Y + _rect.Height / 2);
+        Under?.Close();
         _state = State.Leaving;
         _seedTimeout.Stop();
         int session = _session;
