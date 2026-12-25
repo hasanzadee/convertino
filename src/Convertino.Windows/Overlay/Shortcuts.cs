@@ -22,7 +22,7 @@ public sealed class Shortcuts : IDisposable
     {
         _overlay = overlay;
         Current = this;
-        input.Escape += () => RegionCapture.Active?.Cancel();
+        input.Escape += () => { RegionCapture.Active?.Cancel(); RecordSession.Active?.Escape(); };
         Hotkey.SettingsChanged += () => Apply(announce: true);
         Apply(announce: true);
     }
@@ -35,8 +35,9 @@ public sealed class Shortcuts : IDisposable
         // paused: the keys go back to the other apps
         Hotkey.ClipboardProblem = s.Enabled && s.ClipboardHotkeyOn ? _keys.Register(s.ClipboardKey, Clipboard) : null;
         Hotkey.CaptureProblem = s.Enabled && s.CaptureHotkeyOn ? _keys.Register(s.CaptureKey, Capture) : null;
+        Hotkey.RecordProblem = s.Enabled && s.RecordHotkeyOn && Recorder.CanRecord ? _keys.Register(s.RecordKey, () => Record()) : null;
         if (!announce) return;
-        foreach (var (key, problem) in new[] { (s.ClipboardKey, Hotkey.ClipboardProblem), (s.CaptureKey, Hotkey.CaptureProblem) })
+        foreach (var (key, problem) in new[] { (s.ClipboardKey, Hotkey.ClipboardProblem), (s.CaptureKey, Hotkey.CaptureProblem), (s.RecordKey, Hotkey.RecordProblem) })
             if (problem != null) Card(L.T("{0} isn't free", key.Label), L.T("{0} — pick another in the Convertino panel", Upper(L.Saved(problem))), "clipboard");
     }
 
@@ -88,6 +89,9 @@ public sealed class Shortcuts : IDisposable
         }
         finally { _capturing = false; }
     }
+
+    /// <summary>Pick an area and record it; the same again stops it, then the flower opens for the video.</summary>
+    public void Record(int delayMs = 0) => ScreenRecording.Toggle(delayMs, _overlay.CloseIfOpen, (offer, at) => _overlay.Open(offer, at), (title, text) => Card(title, text, "record"));
 
     static string Describe(ClipContent? c) => c switch
     {

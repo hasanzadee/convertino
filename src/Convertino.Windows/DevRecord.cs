@@ -12,6 +12,49 @@ static class DevRecord
     [StructLayout(LayoutKind.Sequential)] struct QueueOptions { public int Size, Thread, Apartment; }
     [DllImport("CoreMessaging.dll")] static extern int CreateDispatcherQueueController(QueueOptions options, out IntPtr controller);
 
+    /// <summary>Convertino.exe --record-snapshot outDir [theme]: the bar at every step as a PNG; its window exists but is never shown.</summary>
+    public static async Task Snapshot(string dir, string theme)
+    {
+        Directory.CreateDirectory(dir);
+        Recordings.FolderOverride = Path.Combine(dir, "videos");
+        Ui.Theme.Apply(theme);
+        async Task Shot(Overlay.RecordBar bar, string name)
+        {
+            var view = bar.View();
+            System.Windows.Documents.TextElement.SetFontFamily(view, bar.FontFamily);
+            view.Measure(new(bar.MaxWidth, double.PositiveInfinity));
+            view.Arrange(new(view.DesiredSize));
+            view.UpdateLayout();
+            await Task.Delay(300);
+            var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth * 1.5), (int)Math.Ceiling(view.ActualHeight * 1.5), 144, 144, System.Windows.Media.PixelFormats.Pbgra32);
+            bmp.Render(view);
+            var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+            using var f = File.Create(Path.Combine(dir, name + ".png"));
+            png.Save(f);
+        }
+        var session = RecordTest.Session(new Spot(0, 0, 1280, 720));
+        var bar = new Overlay.RecordBar(session);
+        session.Set(gif: false, sound: false);
+        await Shot(bar, "1-ready");
+        session.Set(gif: true);
+        await Shot(bar, "2-gif");
+        session.Set(gif: false, mic: true);
+        await Shot(bar, "3-mic");
+        session.Start();
+        await Task.Delay(300);
+        await Shot(bar, "4-countdown");
+        while (session.Stage == RecordStage.Countdown) await Task.Delay(50);
+        await Task.Delay(1500);
+        await Shot(bar, "5-recording");
+        session.PauseOrResume();
+        await Shot(bar, "6-paused");
+        session.Stop();
+        await Shot(bar, "7-saving");
+        await session.Done;
+        bar.Close();
+    }
+
     /// <summary>
     /// Convertino.exe --record-selftest outDir: the real capture path (Direct3D, Windows.Graphics.Capture, recorder, both
     /// encoders) over a drawing that is on no screen, in ordinary and in HDR form; sound devices are opened but not listened to.

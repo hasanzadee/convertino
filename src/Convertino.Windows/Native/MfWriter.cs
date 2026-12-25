@@ -42,7 +42,8 @@ sealed unsafe class MfWriter : IVideoWriter
     public MfWriter(string path, int w, int h, bool sound)
     {
         _size = w * h * 3 / 2;
-        ComPtr.Check(MFStartup(Version, 0));
+        try { ComPtr.Check(MFStartup(Version, 0)); }
+        catch (DllNotFoundException) { throw new InvalidOperationException(L.En("This Windows comes without video encoders. Install the Media Feature Pack from its optional features, or ffmpeg")); }
         _started = true;
         try
         {

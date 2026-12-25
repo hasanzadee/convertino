@@ -95,6 +95,14 @@ public partial class App : Application
         }
 
         // the setup's uninstaller takes the right-click menu out with this
+        if (e.Args.Length >= 2 && e.Args[0] == "--record-snapshot")
+        {
+            Settings.Load();
+            await DevRecord.Snapshot(System.IO.Path.GetFullPath(e.Args[1]), e.Args.Length > 2 ? e.Args[2] : "Mocha");
+            Shutdown();
+            return;
+        }
+
         if (e.Args.Length == 2 && e.Args[0] == "--record-selftest")
         {
             AttachConsole(-1);
@@ -232,7 +240,7 @@ public partial class App : Application
             ? e.Args.Skip(1).Select(System.IO.Path.GetFullPath).Where(p => System.IO.File.Exists(p) || System.IO.Directory.Exists(p)).ToArray()
             : [];
         // "Convertino.exe menu --clipboard" / "--capture": the same as the shortcuts, for launchers and mouse buttons
-        if (e.Args is ["menu", "--clipboard" or "--capture"]) menuFiles = [e.Args[1]];
+        if (e.Args is ["menu", "--clipboard" or "--capture" or "--record"]) menuFiles = [e.Args[1]];
         // "menu --shelf [files]" and, from Explorer's right-click menu, "menu --do <petal> <file>"
         else if (e.Args is ["menu", "--shelf", ..]) menuFiles = ["--shelf", .. menuFiles];
         else if (e.Args is ["menu", "--do", var petal, ..]) menuFiles = menuFiles.Length > 0 ? ["--do", petal, .. menuFiles] : [];
@@ -262,6 +270,7 @@ public partial class App : Application
         Log.Info($"Convertino {Cli.Version} starting");
         Images.WarmUp();
         Task.Run(Renames.Recover); // a rename the power cut in half
+        Task.Run(Recordings.Recover); // a recording it cut short
 
         _input = new GlobalInput(Dispatcher);
         _input.Start();
@@ -302,6 +311,7 @@ public partial class App : Application
     {
         if (files is ["--clipboard"]) _shortcuts?.Clipboard();
         else if (files is ["--capture"]) _shortcuts?.Capture(delayMs: 0);
+        else if (files is ["--record"]) _shortcuts?.Record();
         else if (files is ["--shelf", ..]) { Shelf.Add(files.Skip(1)); ShelfWindow.Open(); }
         else if (files is ["--do", var id, ..]) Gather(id, files.Skip(2));
         else _overlay?.Menu(files);
@@ -330,6 +340,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        RecordSession.FinishNow();
         _shortcuts?.Dispose();
         _input?.Dispose();
         _tray?.Dispose();

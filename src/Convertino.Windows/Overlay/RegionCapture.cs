@@ -49,14 +49,16 @@ public sealed class RegionCapture
     internal RECT? Selection => _start is { } s ? Norm(s, _cursor) : null;
     internal POINT Cursor => _cursor;
     internal bool Dragging => _start != null;
+    internal bool Recording { get; init; }
 
     /// <summary>Freeze the screens and let the user pick an area; null when cancelled.</summary>
-    public static Task<Result?> Run()
+    /// <param name="record">For a recording: other words at the top, and Ctrl+click takes the window under the pointer.</param>
+    public static Task<Result?> Run(bool record = false)
     {
         var virt = VirtualScreen();
         var px = Grab(virt);
         if (px == null) return Task.FromResult<Result?>(null);
-        var rc = new RegionCapture(virt, px, Monitors());
+        var rc = new RegionCapture(virt, px, Monitors()) { Recording = record };
         Active = rc;
         rc.Show();
         return rc._done.Task;
@@ -97,7 +99,7 @@ public sealed class RegionCapture
         _cursor = Win32.Cursor;
         var area = Norm(s, _cursor);
         // a click without a drag takes the whole screen it is on
-        if (area.Width < 4 && area.Height < 4) area = _monitors.FirstOrDefault(m => m.Contains(_cursor), _monitors[0]);
+        if (area.Width < 4 && area.Height < 4) area = (Recording && Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ? Displays.WindowAt(_cursor) : null) ?? _monitors.FirstOrDefault(m => m.Contains(_cursor), _monitors[0]);
         var (px, w, h) = Crop(_px, _virt, area);
         Finish(new Result(px, w, h, _cursor, area));
     }
@@ -318,7 +320,7 @@ sealed class RegionView(RegionCapture owner, RECT monitor, BitmapSource frozen) 
                 dc.DrawLine(GuideDark, new Point(c.X + 1.5, 0), new Point(c.X + 1.5, h));
                 dc.DrawLine(GuideLight, new Point(0, c.Y + 0.5), new Point(w, c.Y + 0.5));
                 dc.DrawLine(GuideLight, new Point(c.X + 0.5, 0), new Point(c.X + 0.5, h));
-                Pill(dc, L.T("Drag to capture  ·  click: whole screen  ·  Esc: cancel"), new Point(w / 2, 28), full, ppd, t, centre: true);
+                Pill(dc, owner.Recording ? L.T("Drag over what to record  ·  click: whole screen  ·  Ctrl+click: a window  ·  Esc: cancel") : L.T("Drag to capture  ·  click: whole screen  ·  Esc: cancel"), new Point(w / 2, 28), full, ppd, t, centre: true);
             }
         }
     }

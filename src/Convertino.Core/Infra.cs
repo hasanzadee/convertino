@@ -161,6 +161,10 @@ public sealed class Settings
     /// <summary>Global shortcut for "capture an area of the screen, then its flower".</summary>
     public string CaptureHotkey { get; set; } = Hotkey.Capture.ToString();
     public bool CaptureHotkeyOn { get; set; } = true;
+    /// <summary>Global shortcut for "record an area of the screen", and to stop it.</summary>
+    public string RecordHotkey { get; set; } = Hotkey.Record.ToString();
+    public bool RecordHotkeyOn { get; set; } = true;
+    [JsonIgnore] public Hotkey RecordKey => Hotkey.Parse(RecordHotkey) ?? Hotkey.Record;
     [JsonIgnore] public Hotkey ClipboardKey => Hotkey.Parse(ClipboardHotkey) ?? Hotkey.Clipboard;
     [JsonIgnore] public Hotkey CaptureKey => Hotkey.Parse(CaptureHotkey) ?? Hotkey.Capture;
     public bool LaunchAtStartup { get; set; } = true;
@@ -188,6 +192,7 @@ public sealed class Settings
     public Services.TranslatePrefs Translate { get; set; } = new();
     /// <summary>The Read aloud window: voices, speed, format.</summary>
     public Services.SpeakPrefs Speak { get; set; } = new();
+    public Services.RecordPrefs Record { get; set; } = new();
     /// <summary>The user's own order, hidden and favourite petals, by kind of file ("image", "pdf", "mixed"): <see cref="Layouts"/>.</summary>
     public Dictionary<string, PetalLayout> Petals { get; set; } = [];
     /// <summary>Windows: "Convertino" in Explorer's right-click menu.</summary>

@@ -309,6 +309,35 @@ static class Displays
         return list;
     }
 
+    delegate bool WindowEnum(IntPtr hwnd, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(WindowEnum callback, IntPtr data);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int process);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT value, int size);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+
+    /// <summary>The part on the screens of another program's window at this point, without its shadow.</summary>
+    public static RECT? WindowAt(POINT p)
+    {
+        RECT? found = null;
+        // from the top one down
+        EnumWindows((h, _) =>
+        {
+            if (!IsWindowVisible(h) || IsIconic(h)) return true;
+            GetWindowThreadProcessId(h, out int process);
+            if (process == Environment.ProcessId) return true;
+            const int cloaked = 14, bounds = 9;
+            if (DwmGetWindowAttribute(h, cloaked, out int hidden, 4) == 0 && hidden != 0) return true;
+            if (DwmGetWindowAttribute(h, bounds, out RECT r, 16) != 0 || !r.Contains(p)) return true;
+            found = r;
+            return false;
+        }, IntPtr.Zero);
+        if (found is not { } w) return null;
+        var all = All().Select(d => d.Rect).ToList();
+        return new RECT { Left = Math.Max(w.Left, all.Min(a => a.Left)), Top = Math.Max(w.Top, all.Min(a => a.Top)), Right = Math.Min(w.Right, all.Max(a => a.Right)), Bottom = Math.Min(w.Bottom, all.Max(a => a.Bottom)) };
+    }
+
     /// <summary>White of ordinary windows on this monitor in units of 80 nits, when it is in HDR; null when it isn't or Windows won't say.</summary>
     public static double? HdrWhite(string name) => White(name) is (true, var white) ? white : null;
 

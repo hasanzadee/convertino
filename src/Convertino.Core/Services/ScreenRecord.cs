@@ -31,7 +31,7 @@ public sealed record RecordOptions(bool Gif = false, bool Pointer = true, bool S
 /// writes it: on a slow moment the last one is written again, so the video never runs fast or slow. A pause stops the
 /// clock, and nothing is kept in memory but the picture at hand and a few seconds of sound.
 /// </summary>
-public sealed class Recorder
+public sealed class Recorder : IRecording
 {
     public const int Fps = 30, SoundRate = 48000;
     public static readonly TimeSpan MostVideo = TimeSpan.FromHours(3), MostGif = TimeSpan.FromMinutes(2);
@@ -61,6 +61,7 @@ public sealed class Recorder
     /// <summary>Why it stopped by itself, for the card at the end; null when the user stopped it.</summary>
     public string? Note { get; private set; }
     public bool Paused { get; private set; }
+    public bool CanPause => true;
     /// <summary>What the computer slept through (or a stuck disk) isn't part of the recording.</summary>
     TimeSpan _lost;
     public TimeSpan Elapsed => _clock.Elapsed - _lost;
@@ -85,6 +86,22 @@ public sealed class Recorder
             ? (BuiltIn ?? throw new InvalidOperationException(L.En("Recording the screen needs ffmpeg")))(_part, _vw, _vh, _sounds.Count > 0)
             : new FfmpegWriter(_part, _vw, _vh, _sounds.Count > 0);
         _thread = new Thread(Work) { IsBackground = true, Name = "Convertino recorder", Priority = ThreadPriority.AboveNormal };
+    }
+
+    /// <summary>Opens what is to be recorded; if one thing can't be, none stays open.</summary>
+    public static Recorder Open(int width, int height, RecordOptions options, Func<IScreenSource> screen, Func<bool, ISoundSource> sound)
+    {
+        var opened = new List<IDisposable>();
+        try
+        {
+            var sounds = new List<ISoundSource>();
+            foreach (var mic in new[] { false, true })
+                if (mic ? options.Mic : options.Sound) { sounds.Add(sound(mic)); opened.Add(sounds[^1]); }
+            var picture = screen();
+            opened.Add(picture);
+            return new Recorder(picture, width, height, options, sounds);
+        }
+        catch { foreach (var o in opened) o.Dispose(); throw; }
     }
 
     /// <summary>H.264 stores colour for every second pixel, so an odd edge loses its last row.</summary>
@@ -119,6 +136,15 @@ public sealed class Recorder
         _clock.Stop();
         _stop = true;
         _go.Set();
+        // never started: there is no thread to clean up behind it
+        if (_thread.ThreadState.HasFlag(System.Threading.ThreadState.Unstarted)) Close();
+    }
+
+    void Close()
+    {
+        foreach (var (source, _) in _sounds) try { source.Dispose(); } catch (Exception ex) { Log.Error("recording: sound", ex); }
+        try { _screen.Dispose(); } catch (Exception ex) { Log.Error("recording: screen", ex); }
+        _stopped.TrySetResult();
     }
 
     void Work()
@@ -171,9 +197,7 @@ public sealed class Recorder
         finally
         {
             Stop();
-            foreach (var (source, _) in _sounds) try { source.Dispose(); } catch (Exception ex) { Log.Error("recording: sound", ex); }
-            try { _screen.Dispose(); } catch (Exception ex) { Log.Error("recording: screen", ex); }
-            _stopped.TrySetResult();
+            Close();
         }
     }
 
@@ -429,7 +453,10 @@ public static class Recordings
     /// <summary>Self-tests point this at their own folder (or CONVERTINO_VIDEOS).</summary>
     public static string? FolderOverride { get; set; } = Environment.GetEnvironmentVariable("CONVERTINO_VIDEOS") is { Length: > 0 } dir ? dir : null;
 
-    public static string Folder
+    public static string Folder { get { var dir = Place; Directory.CreateDirectory(dir); return dir; } }
+
+    /// <summary>The same without making it.</summary>
+    internal static string Place
     {
         get
         {
@@ -440,7 +467,6 @@ public static class Recordings
                 if (string.IsNullOrEmpty(videos)) videos = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), OperatingSystem.IsMacOS() ? "Movies" : "Videos");
                 dir = Path.Combine(videos, "Convertino");
             }
-            Directory.CreateDirectory(dir);
             return dir;
         }
     }
@@ -481,6 +507,9 @@ public static class Recordings
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("sweep recordings", ex); }
     }
+
+    /// <summary>At the start of the app: <see cref="Sweep"/>, without making the folder for people who never record.</summary>
+    public static void Recover() { if (Directory.Exists(Place)) Sweep(); }
 
     /// <summary>An MP4 with its table of contents and some pictures: without the first, nothing can play it.</summary>
     internal static bool Whole(string mp4)
