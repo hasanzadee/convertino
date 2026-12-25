@@ -50,6 +50,12 @@ public static class SpeakVoices
     public static IReadOnlyList<SpeakVoice> For(string language) =>
         [.. System().Where(v => Languages.Same(v.Language, language)).OrderByDescending(v => v.Language.Equals(language, StringComparison.OrdinalIgnoreCase)).ThenBy(v => v.Rank), .. NeuralVoices.For(language)];
 
+    /// <summary>What can read this language this minute, the best first: nothing that would have to be downloaded.</summary>
+    public static IEnumerable<SpeakVoice> Here(string language) => For(language).Where(v => v.Model == null || Models.Get(v.Model).Installed).OrderByDescending(v => Settings.Current.Speak.Voices.GetValueOrDefault(Languages.Base(language)) == v.Id).ThenByDescending(v => v.Model != null);
+
+    /// <summary>"Qamət · Azərbaycanca, 141 MB from models.silero.ai": what a yes is asked for.</summary>
+    public static string Offer(SpeakVoice v) => Models.Get(v.Model!) is var m ? L.T("{0} from {1}", Paths.HumanSize(m.Size), string.Join(", ", m.Parts.Select(p => new Uri(p.Url).Host).Distinct())) : "";
+
     /// <summary>The languages something here can read, for the window's list.</summary>
     public static IReadOnlyList<string> Spoken() => [.. System().Select(v => Languages.Base(Languages.Norm(v.Language) ?? v.Language)).Concat(NeuralVoices.Languages).Distinct().OrderBy(c => Languages.Name(c), StringComparer.CurrentCulture)];
 

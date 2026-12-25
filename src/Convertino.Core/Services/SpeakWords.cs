@@ -19,6 +19,13 @@ public static partial class SpeakWords
         // the dots of a web address or a file name
         if (language switch { "ru" => "точка", "az" => "nöqtə", "en" => "dot", _ => null } is { } dot)
             text = Sub(text, @"(?<=(?<![\p{L}\d])[a-zA-Z\d-]{2,})\.(?=[a-z]{2,6}(?![\p{L}\d]))|(?<=\bwww)\.(?=[a-z])", $" {dot} ");
+        // letters no accent can be taken off: a voice that doesn't know them would swallow them
+        if (language is "ru" or "az" or "en")
+            text = Sub(text, "[ßẞæÆœŒøØđĐðÐþÞŋŊħĦłŁıİəƏ]", m => m.Value switch
+            {
+                "ı" or "İ" or "ə" or "Ə" when language == "az" => m.Value,
+                "ß" or "ẞ" => "ss", "æ" => "ae", "Æ" => "Ae", "œ" => "oe", "Œ" => "Oe", "ø" => "o", "Ø" => "O", "đ" => "d", "Đ" => "D", "ð" => "th", "Ð" => "Th", "þ" => "th", "Þ" => "Th", "ŋ" => "ng", "Ŋ" => "Ng", "ħ" => "h", "Ħ" => "H", "ł" => "l", "Ł" => "L", "ı" => "i", "İ" => "I", "ə" => "a", _ => "A",
+            });
         return language switch { "ru" => Ru(text), "az" => Az(text), "en" => En(text), _ => text };
     }
 

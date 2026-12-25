@@ -78,6 +78,7 @@ static class SpeakCli
             }
             return 0;
         }
+        HalfMade.Sweep(); // what a killed run left
         to ??= Media.Available ? "mp3" : "wav";
         if (!Speak.Formats.Contains(to)) { o.WriteLine($"no such format here: {to}. There are {string.Join(", ", Speak.Formats)}"); return 2; }
         return await Cli.RunJob(Speak.Petal(new(voice, speed, to, language, split)), files, o, outPlace);

@@ -52,6 +52,19 @@ public static class Paths
         return p;
     }
 
+    /// <summary>A folder only its owner can look into; on Windows the profile's own rights already say so.</summary>
+    public static string Private(string dir)
+    {
+        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(dir);
+        else
+        {
+            const UnixFileMode Owner = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            Directory.CreateDirectory(dir, Owner);
+            if (File.GetUnixFileMode(dir) != Owner) File.SetUnixFileMode(dir, Owner);
+        }
+        return dir;
+    }
+
     public static string UniqueDir(string dir, string name)
     {
         var p = Path.Combine(dir, name);

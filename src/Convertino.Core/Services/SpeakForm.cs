@@ -64,7 +64,8 @@ public sealed class SpeakForm(IReadOnlyList<string> files) : IDisposable
             var t = TimeSpan.FromSeconds(_letters / 14.5 / Speed);
             var long_ = t.TotalMinutes < 1 ? L.T("under a minute") : t.TotalHours < 1 ? L.N((int)Math.Round(t.TotalMinutes), "about {0} minute", "about {0} minutes") : L.T("about {0} h {1} min", (int)t.TotalHours, t.Minutes);
             var s = files.Count > 1 ? L.T("The first file: {0} to listen to.", long_) : _chapters.Count > 1 ? L.N(_chapters.Count, "{0} chapter, {1} to listen to.", "{0} chapters, {1} to listen to.", long_) : L.T("To listen to: {0}.", long_);
-            return Voice.Model is { } m && !Models.Get(m).Installed ? s + " " + L.T("This voice is downloaded once, then works offline.") : s;
+            if (Voice.Model is { } m && !Models.Get(m).Installed) s += " " + L.T("This voice is downloaded once ({0}), then works offline.", SpeakVoices.Offer(Voice));
+            return _left.Any ? $"{s} {_left}." : s;
         }
     }
 
@@ -97,7 +98,7 @@ public sealed class SpeakForm(IReadOnlyList<string> files) : IDisposable
         var p = Settings.Current.Speak;
         (p.Speed, p.Format, p.Voices[Services.Languages.Base(Language)]) = (Speed, Format, v.Id);
         Settings.Current.Save();
-        return Speak.Petal(new(v.Id, Speed, Format, Language, Split && CanSplit, Agreed: true));
+        return Speak.Petal(new(v.Id, Speed, Format, Language, Split && CanSplit, Agreed: v.Model ?? ""));
     }
 
     public void Dispose() => Hush();

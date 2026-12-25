@@ -14,8 +14,8 @@ public sealed class SpeakPrefs
 
 /// <param name="Voice">Id or name; null: the one last used for the language, or the best there is.</param>
 /// <param name="Split">A file for every chapter, in a folder.</param>
-/// <param name="Agreed">The window showed the size of the download, no need to ask again.</param>
-public sealed record SpeakChoice(string? Voice = null, double Speed = 1, string Format = "mp3", string? Language = null, bool Split = false, bool Agreed = false);
+/// <param name="Agreed">The model whose size and source the window showed beside the chosen voice: a yes to this one download and no other.</param>
+public sealed record SpeakChoice(string? Voice = null, double Speed = 1, string Format = "mp3", string? Language = null, bool Split = false, string? Agreed = null);
 
 /// <summary>
 /// The Read aloud petal: a document, a book, a page or subtitles as a sound file beside the original, with chapter marks where
@@ -51,23 +51,53 @@ public static class Speak
         int n = job.Inputs.Count;
         double seconds = 0;
         var spoken = new SortedSet<string>(StringComparer.Ordinal);
+        var all = new SpeakLeft();
+        Exception? first = null;
         for (int i = 0; i < n; i++)
         {
             int k = i;
             var src = job.Inputs[i];
-            var (chapters, left) = await SpeakText.Read(src, f => job.Report(k, n, f * .3), job.Token);
-            var language = c.Language ?? Guess(chapters);
-            var voice = SpeakVoices.Pick(c.Voice, language);
-            // the window looked at the first file only: another one in another language gets a voice of its own
-            if (i > 0 && c.Agreed && Guess(chapters) is var own && !Languages.Same(own, voice.Language) && SpeakVoices.For(own).Count > 0) voice = SpeakVoices.Pick(null, own);
-            if (voice.Model != null) await Models.Require(job, voice.Model, c.Agreed);
-            using var speaker = SpeakVoices.Open(voice, speed);
-            seconds += await Task.Run(() => One(job, src, chapters, speaker, format, c.Split && chapters.Count > 1, f => job.Report(k, n, f)), job.Token);
-            spoken.Add(voice.Name);
+            try
+            {
+                var (chapters, left) = await SpeakText.Read(src, f => job.Report(k, n, f * .3), job.Token);
+                var language = c.Language ?? Guess(chapters);
+                var voice = SpeakVoices.Pick(c.Voice, language);
+                // the window looked at the first file only: another one in another language gets a voice of its own
+                if (i > 0 && c.Agreed != null && Guess(chapters) is var own && !Languages.Same(own, voice.Language) && SpeakVoices.For(own).Count > 0) voice = SpeakVoices.Pick(null, own);
+                if (voice.Model is { } m && !Models.Get(m).Installed)
+                {
+                    bool yes = c.Agreed == m;
+                    if (!yes && job.Ask != null)
+                    {
+                        yes = await job.Ask(L.T("Download the voice {0}?", $"{voice.Name} · {Languages.Name(Languages.Base(voice.Language))}"),
+                            L.T("{0} is to be read by it. {1}, once; after that it works offline, on your computer.", Path.GetFileName(src), SpeakVoices.Offer(voice)), L.T("Download"), L.T("No"), Models.Get(m).Name);
+                        if (!yes) throw new Refused(L.En("The voice {0} wasn't downloaded", voice.Name));
+                    }
+                    await Models.Require(job, m, yes); // where nobody can be asked it says how to get it
+                }
+                using var reader = new SpeakReader(voice, speed, chapters, left);
+                seconds += await Task.Run(() => One(job, src, chapters, reader, left, format, c.Split && chapters.Count > 1, f => job.Report(k, n, f)), job.Token);
+                spoken.UnionWith(reader.Names);
+                if (n > 1 && left.Any) all.Say($"{Path.GetFileName(src)}: {left}"); else all.Add(left);
+            }
+            // one file of several that can't be read doesn't take the others with it
+            catch (Exception e) when (n > 1 && e is not (OperationCanceledException or OutOfMemoryException) && !job.Token.IsCancellationRequested)
+            {
+                first ??= e;
+                Log.Error("read aloud", e);
+                all.Say(e is Refused ? L.T("{0} wasn't read: {1}", Path.GetFileName(src), L.Saved(e.Message)) : L.T("{0} wasn't read: {1}", Path.GetFileName(src), Jobs.Friendly(e)));
+            }
+            catch (Refused) { throw new OperationCanceledException(); }
         }
-        job.Summary = $"{string.Join(", ", spoken)} · {TimeSpan.FromSeconds(seconds).ToString(seconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss", CultureInfo.InvariantCulture)}";
+        if (job.Outputs.Count == 0) throw first is null or Refused ? new OperationCanceledException() : first;
+        job.Summary = $"{string.Join(", ", spoken)} · {TimeSpan.FromSeconds(seconds).ToString(seconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss", CultureInfo.InvariantCulture)}" + (all.Any ? $". {all}" : "");
         job.Saved = 0;
+        // a script has to learn of it, too
+        if (first != null && job.Ask == null) throw new InvalidDataException(all.ToString());
     }
+
+    /// <summary>"No" to a download: this file is left out, nothing went wrong.</summary>
+    sealed class Refused(string message) : Exception(message);
 
     /// <summary>The language of the text, or of the computer when there's too little to tell.</summary>
     public static string Guess(IReadOnlyList<SpeakChapter> chapters)
@@ -83,24 +113,34 @@ public static class Speak
     /// <summary>The beginning, about fifteen seconds of it, for "Listen" in the window.</summary>
     public static async Task<double> Preview(IReadOnlyList<SpeakChapter> chapters, SpeakVoice voice, double speed, string wav, CancellationToken ct)
     {
-        using var speaker = SpeakVoices.Open(voice, speed);
+        var left = new SpeakLeft();
+        using var reader = new SpeakReader(voice, speed, chapters, left);
         var text = chapters.SelectMany(c => c.Paragraphs).FirstOrDefault(p => p.Length > 60) ?? chapters[0].Paragraphs[0];
-        var (s, rate) = await Task.Run(() => speaker.Say(SpeakCuts.Of(text, Math.Min(speaker.Most, 220)).First(), ct), ct);
-        using var w = new Wav.Writer(wav, rate);
-        w.Write(Trimmed(s, rate));
-        w.Finish();
-        return (double)s.Length / rate;
+        return await Task.Run(async () =>
+        {
+            await foreach (var (s, rate, _) in reader.Say(SpeakCuts.Of(text, 220).First(), ct))
+            {
+                if (s.Length == 0) continue;
+                using var w = new Wav.Writer(wav, rate);
+                w.Write(s);
+                w.Finish();
+                return (double)s.Length / rate;
+            }
+            throw new InvalidDataException(L.En("The voice {0} can't read this text", voice.Name));
+        }, ct);
     }
 
-    static async Task<double> One(Job job, string src, IReadOnlyList<SpeakChapter> chapters, ISpeaker speaker, string format, bool split, Action<double> report)
+    static async Task<double> One(Job job, string src, IReadOnlyList<SpeakChapter> chapters, SpeakReader reader, SpeakLeft left, string format, bool split, Action<double> report)
     {
         var ct = job.Token;
         long all = chapters.Sum(c => c.Paragraphs.Sum(p => (long)p.Length)), done = 0;
-        var made = new List<string>();
-        string? dir = null;
-        if (split) { dir = Paths.UniqueDir(Path.GetDirectoryName(src)!, Path.GetFileNameWithoutExtension(src)); Directory.CreateDirectory(dir); }
+        string home = Path.GetDirectoryName(src)!, name = Path.GetFileNameWithoutExtension(src);
+        // nothing stands under its final name before it's whole
+        using var folder = split ? HalfMade.Folder(home, name) : null;
+        HalfMade? file = null;
         Out? sink = null;
         double total = 0;
+        int files = 0;
         try
         {
             var marks = new List<(double At, string Title)>();
@@ -110,43 +150,46 @@ public static class Speak
                 if (sink != null) marks.Add((sink.Seconds, title));
                 foreach (var p in chapters[c].Paragraphs)
                 {
-                    foreach (var piece in SpeakCuts.Of(p, speaker.Most))
+                    await foreach (var (s, rate, letters) in reader.Say(p, ct))
                     {
-                        ct.ThrowIfCancellationRequested();
-                        if (piece.Any(char.IsLetterOrDigit))
+                        if (s.Length > 0)
                         {
-                            var (s, rate) = await speaker.Say(piece, ct);
                             if (sink == null)
                             {
-                                var path = split ? Paths.Unique(dir!, $"{(c + 1).ToString(new string('0', Math.Max(2, chapters.Count.ToString().Length)))} {Safe(title)}", format) : Paths.Beside(src, format);
-                                sink = new(path, format, rate, split ? title : Path.GetFileNameWithoutExtension(src), split ? $"{c + 1}/{chapters.Count}" : null, ct);
-                                made.Add(path);
+                                file = split ? HalfMade.Of(folder!.Path, $"{(c + 1).ToString(new string('0', Math.Max(2, chapters.Count.ToString().Length)))} {Safe(title)}", format) : HalfMade.Of(home, name, format);
+                                sink = new(file, format, rate, split ? title : name, split ? $"{c + 1}/{chapters.Count}" : null, ct);
                                 marks.Add((0, title));
                             }
                             sink.Write(s, rate);
                             sink.Pause(AfterPiece);
                         }
-                        done += piece.Length;
+                        done += letters;
                         report(done / (double)Math.Max(1, all));
                     }
                     sink?.Pause(AfterParagraph);
                 }
                 if (!split) { sink?.Pause(AfterChapter); continue; }
-                if (sink != null) { total += sink.Seconds; sink.Finish([]); sink.Dispose(); sink = null; }
+                if (sink != null) End([]);
                 marks.Clear();
             }
-            if (sink != null) { total += sink.Seconds; sink.Finish(marks); sink.Dispose(); sink = null; }
-            if (made.Count == 0) throw new InvalidDataException(L.En("There is no text to read in {0}", Path.GetFileName(src)));
-            job.Outputs.Add(dir ?? made[0]);
+            if (sink != null) End(marks);
+            if (files == 0) throw SpeakText.Nothing(src, left);
+            if (split) job.Outputs.Add(folder!.Finish());
             return total;
+
+            void End(List<(double, string)> at)
+            {
+                total += sink!.Seconds;
+                sink.Finish(at, left);
+                sink.Dispose();
+                sink = null;
+                var to = file!.Finish();
+                file = null;
+                files++;
+                if (!split) job.Outputs.Add(to);
+            }
         }
-        catch
-        {
-            sink?.Dispose();
-            foreach (var f in made) Media.TryDelete(f);
-            try { if (dir != null) Directory.Delete(dir); } catch (IOException) { }
-            throw;
-        }
+        finally { sink?.Dispose(); file?.Dispose(); }
     }
 
     /// <summary>A chapter's title as a file name, on any system.</summary>
@@ -159,7 +202,7 @@ public static class Speak
     }
 
     /// <summary>Voices leave silence of their own at both ends, some a whole second: what's kept is the same for all.</summary>
-    static ReadOnlySpan<float> Trimmed(float[] s, int rate)
+    internal static ReadOnlySpan<float> Trimmed(float[] s, int rate)
     {
         const float Quiet = .0025f;
         int a = 0, b = s.Length, keep = rate / 25;
@@ -173,7 +216,8 @@ public static class Speak
     /// <summary>The file being spoken into.</summary>
     sealed class Out : IDisposable
     {
-        readonly string _path, _format, _title;
+        readonly HalfMade _file;
+        readonly string _format, _title;
         readonly string? _track;
         readonly int _rate;
         readonly CancellationToken _ct;
@@ -183,27 +227,26 @@ public static class Speak
 
         public double Seconds => _samples / (double)_rate;
 
-        public Out(string path, string format, int rate, string title, string? track, CancellationToken ct)
+        public Out(HalfMade file, string format, int rate, string title, string? track, CancellationToken ct)
         {
-            (_path, _format, _rate, _title, _track, _ct) = (path, format, rate, title, track, ct);
-            if (format == "wav") { _wav = new(path, rate); return; }
+            (_file, _format, _rate, _title, _track, _ct) = (file, format, rate, title, track, ct);
+            if (format == "wav") { _wav = new(file.Path, rate); return; }
             // mono speech: what audiobooks are sold at
             string[] codec = format switch
             {
                 "mp3" => ["-c:a", "libmp3lame", "-b:a", "64k", "-id3v2_version", "3"],
                 "opus" => ["-c:a", "libopus", "-b:a", "32k", "-application", "voip"],
-                _ => ["-c:a", "aac", "-b:a", "64k", "-f", "ipod", "-movflags", "+faststart"],
+                _ => ["-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart"],
             };
             // rates below 16 kHz aren't for every encoder and player
             string[] resample = rate < 22050 && format != "opus" ? ["-ar", "22050"] : [];
-            _ff = new(rate, 1, [.. resample, .. codec, "-metadata", "title=" + title, .. track == null ? Array.Empty<string>() : ["-metadata", "track=" + track], path], ct);
+            _ff = new(rate, 1, [.. resample, .. codec, "-metadata", "title=" + title, .. track == null ? Array.Empty<string>() : ["-metadata", "track=" + track], "-f", Container, file.Path], ct);
         }
 
-        public void Write(float[] s, int rate)
-        {
-            if (rate != _rate) throw new InvalidDataException(L.En("The voice changed its sound half-way"));
-            Put(Trimmed(s, rate));
-        }
+        string Container => _format switch { "mp3" => "mp3", "opus" => "opus", _ => "ipod" };
+
+        // a second voice may have a rate of its own
+        public void Write(float[] s, int rate) => Put(SpeakReader.Resample(s, rate, _rate));
 
         public void Pause(double seconds) => Put(new float[(int)(seconds * _rate)]);
 
@@ -214,26 +257,48 @@ public static class Speak
             _samples += s.Length;
         }
 
-        public void Finish(List<(double At, string Title)> marks)
+        public void Finish(List<(double At, string Title)> marks, SpeakLeft left)
         {
             _wav?.Finish();
             _ff?.Finish();
+            _wav?.Dispose();
+            _ff?.Dispose();
             if (_ff == null || marks.Count < 2) return;
-            // where a chapter begins is only known now: the marks go in without encoding again
+            // where a chapter begins is only known now: the marks go into a copy, without encoding again. The sound itself is
+            // finished and stays, whatever becomes of the copy
+            try { Mark(marks); }
+            catch (Exception e) when (e is not (OperationCanceledException or OutOfMemoryException))
+            {
+                Log.Error("read aloud: chapter marks", e);
+                left.Say(L.T("The chapter marks couldn't be written; the sound is complete without them"));
+            }
+        }
+
+        void Mark(List<(double At, string Title)> marks)
+        {
             var meta = Path.Combine(Paths.Temp, "chapters-" + Guid.NewGuid().ToString("N") + ".txt");
-            var plain = _path + ".part";
+            using var copy = HalfMade.Of(Path.GetDirectoryName(_file.Path)!, "marks", _format);
             try
             {
                 static string Esc(string s) => string.Concat(s.Select(c => c is '=' or ';' or '#' or '\\' ? "\\" + c : c is '\n' or '\r' ? " " : c.ToString()));
+                bool opus = _format == "opus";
                 var sb = new StringBuilder(";FFMETADATA1\ntitle=").Append(Esc(_title)).Append('\n');
                 for (int i = 0; i < marks.Count; i++)
-                    sb.Append("[CHAPTER]\nTIMEBASE=1/1000\nSTART=").Append((long)(marks[i].At * 1000)).Append("\nEND=").Append((long)((i + 1 < marks.Count ? marks[i + 1].At : Seconds) * 1000)).Append("\ntitle=").Append(Esc(marks[i].Title)).Append('\n');
+                {
+                    long ms = (long)Math.Round(marks[i].At * 1000), end = (long)Math.Round((i + 1 < marks.Count ? marks[i + 1].At : Seconds) * 1000);
+                    // ffmpeg rounds the seconds of these up from .500 and keeps the .500 as well: a second late. So they are written here
+                    if (opus) sb.Append(CultureInfo.InvariantCulture, $"CHAPTER{i:000}={ms / 3600000:00}:{ms / 60000 % 60:00}:{ms / 1000 % 60:00}.{ms % 1000:000}\nCHAPTER{i:000}NAME={Esc(marks[i].Title)}\n");
+                    else sb.Append(CultureInfo.InvariantCulture, $"[CHAPTER]\nTIMEBASE=1/1000\nSTART={ms}\nEND={end}\ntitle={Esc(marks[i].Title)}\n");
+                }
                 File.WriteAllText(meta, sb.ToString(), new UTF8Encoding(false));
-                File.Move(_path, plain);
-                string[] form = _format switch { "mp3" => ["-id3v2_version", "3", "-f", "mp3"], "opus" => ["-f", "opus"], _ => ["-movflags", "+faststart", "-f", "ipod"] };
-                Media.Run(["-i", plain, "-f", "ffmetadata", "-i", meta, "-map", "0:a", "-map_metadata", "1", "-map_chapters", "1", "-c", "copy", .. form, _path], 0, null, _ct).GetAwaiter().GetResult();
+                Fault.At("marks");
+                string[] form = _format switch { "mp3" => ["-id3v2_version", "3"], "opus" => [], _ => ["-movflags", "+faststart"] };
+                Media.Run(["-i", _file.Path, "-f", "ffmetadata", "-i", meta, "-map", "0:a", "-map_metadata", "1", "-map_chapters", opus ? "-1" : "1", "-c", "copy", .. form, "-f", Container, copy.Path], 0, null, _ct).GetAwaiter().GetResult();
+                // all of the sound has to be in the copy before it takes the place of the first
+                if (new FileInfo(copy.Path) is not { Exists: true, Length: > 0 } || Media.FFprobe != null && Math.Abs(Media.Duration(copy.Path) - Seconds) > 1 + Seconds * .01) throw new IOException("the copy with the marks is shorter than the sound");
+                _file.Take(copy);
             }
-            finally { Media.TryDelete(meta); Media.TryDelete(plain); }
+            finally { Media.TryDelete(meta); }
         }
 
         public void Dispose() { _wav?.Dispose(); _ff?.Dispose(); }
