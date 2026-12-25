@@ -13,6 +13,9 @@ public static partial class SpeakWords
     public static string Of(string text, string language)
     {
         text = Clean(text);
+        // the dots of a web address or a file name
+        if (language switch { "ru" => "точка", "az" => "nöqtə", "tr" => "nokta", "en" => "dot", _ => null } is { } dot)
+            text = Sub(text, @"(?<=(?<![\p{L}\d])[a-zA-Z\d-]{2,})\.(?=[a-z]{2,6}(?![\p{L}\d]))|(?<=\bwww)\.(?=[a-z])", $" {dot} ");
         return language switch { "ru" => Ru(text), "az" => Az(text), "tr" => Tr(text), "en" => En(text), _ => text };
     }
 

@@ -113,7 +113,7 @@ grep -qi "nineteen eighty.seven" n.said && grep -qi "doctor smith" n.said && ! g
 echo "ok   $(tail -1 n.said)"
 
 DUR() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1" | tr -d '\r' | cut -d. -f1; }
-if ! "$BIN" speak --voices --lang en > voices.log 2>&1 || ! grep . voices.log | grep -v "to download" > own.log; then
+if ! "$BIN" speak --voices --lang en > voices.log 2>&1 || ! tr -d '\r' < voices.log | grep . | grep -v "to download" > own.log; then
   echo "skip the sound files: no voice here"; refused speak short.txt
 else
   echo "== sound files"
@@ -130,6 +130,19 @@ E
   "$PY" -c 'import wave,glob; w=wave.open(glob.glob("*odd*.wav")[0]); s=w.getnframes()/w.getframerate(); print("ok   text that looks like orders: %.1f s" % s); assert s < 30'
   refused speak short.txt --voice nobody
   cmp -s short.txt before || fail "the original changed"
+  case "$(uname -s)" in MINGW*|MSYS*) ;; *)
+    cp long.txt stop.txt
+    "$PY" - "$BIN" "$V" <<'E' || fail "stopping half-way"
+import os, signal, subprocess, sys, time
+was = set(os.listdir('.')) | {'stop.log'}
+p = subprocess.Popen([sys.argv[1], 'speak', 'stop.txt', '--lang', 'en', '--voice', sys.argv[2], '--to', 'wav'], stdout=open('stop.log', 'w'), stderr=subprocess.STDOUT, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+for _ in range(60):
+    time.sleep(.5)
+    if os.path.exists('stop.wav') or p.poll() is not None: break
+p.send_signal(signal.SIGINT); code = p.wait(30); left = set(os.listdir('.')) - was
+print('ok   stopped half-way, nothing left' if code == 130 and not left else f'exit {code}, left {left}'); sys.exit(0 if code == 130 and not left else 1)
+E
+  esac
   if command -v ffmpeg > /dev/null && command -v ffprobe > /dev/null; then
     for f in mp3 m4a opus; do run speak short.txt --lang en --voice "$V" --to $f; there short.$f; d="$(DUR short.$f)"; [ "$d" -ge 3 ] && [ "$d" -le 15 ] || fail "$f lasts $d"; done
     run speak short.txt --lang en --voice "$V" --to mp3 --speed 2; there "short (2).mp3"
