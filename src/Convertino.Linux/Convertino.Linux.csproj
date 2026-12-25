@@ -34,6 +34,10 @@
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
 
+  <Target Name="CheckArch" BeforeTargets="PrepareForBuild" Condition="'$(RuntimeIdentifier)' == 'linux-arm64' and '$(ConvertinoArch)' != 'arm64'">
+    <Error Text="Add -p:ConvertinoArch=arm64: the picture library has one package per processor." />
+  </Target>
+
   <!-- ONNX Runtime's build targets also copy its Windows DLLs (~14 MB); dead weight on Linux -->
   <Target Name="DropWindowsNatives" AfterTargets="Publish">
     <Delete Files="$(PublishDir)onnxruntime.dll;$(PublishDir)onnxruntime_providers_shared.dll" />

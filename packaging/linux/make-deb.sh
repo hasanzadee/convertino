@@ -42,8 +42,8 @@ Installed-Size: $(du -k -s --apparent-size "$R/usr" | cut -f1)
 Section: utils
 Priority: optional
 Homepage: https://hasanzadee.github.io/convertino/
-Depends: libc6 (>= 2.29), libgcc-s1, libstdc++6, zlib1g, libfontconfig1, libx11-6, libxext6, libxi6, libxrandr2, libxcursor1, libice6, libsm6, libicu78 | libicu77 | libicu76 | libicu74 | libicu72 | libicu70 | libicu67 | libicu66, libssl3t64 | libssl3 | libssl1.1, ca-certificates
-Recommends: ffmpeg, poppler-utils, tesseract-ocr, ghostscript, libgomp1, xdg-utils, libglib2.0-bin, xdg-desktop-portal, libsecret-tools
+Depends: libc6 (>= 2.29), libgcc-s1, libgomp1, libstdc++6, zlib1g, libfontconfig1, libx11-6, libxext6, libxi6, libxrandr2, libxcursor1, libice6, libsm6, libicu78 | libicu77 | libicu76 | libicu74 | libicu72 | libicu70 | libicu67 | libicu66, libssl3t64 | libssl3 | libssl1.1, ca-certificates
+Recommends: ffmpeg, poppler-utils, tesseract-ocr, ghostscript, xdg-utils, libglib2.0-bin, xdg-desktop-portal, libsecret-tools
 Suggests: libreoffice, python3-nautilus, python3-caja, xclip, wl-clipboard
 Description: convert and edit files from a radial menu
  Drag a file and a flower opens under the pointer. Each petal is something you
