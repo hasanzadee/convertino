@@ -157,6 +157,11 @@ abstract class ZipText : Translatable
         return x == null ? null : Parts[name] = x;
     }
 
+    /// <summary>A part that was read as a stream and is written as one; null: it's copied.</summary>
+    protected virtual Action<Stream>? Streamed(string name, CancellationToken ct) => null;
+
+    protected void Spend(long bytes) { if ((_room -= bytes) < 0) throw TooMuch(); }
+
     protected static byte[] Bytes(XElement root)
     {
         using var ms = new MemoryStream();
@@ -181,6 +186,7 @@ abstract class ZipText : Translatable
             var n = z.CreateEntry(e.FullName, plain ? CompressionLevel.NoCompression : CompressionLevel.Optimal);
             n.LastWriteTime = e.LastWriteTime;
             using var o = n.Open();
+            if (data == null && Streamed(e.FullName, ct) is { } write) { write(o); continue; }
             if (data != null) { o.Write(data); continue; }
             using var s = e.Open(); // measured in Verify
             s.CopyTo(o);
@@ -546,7 +552,7 @@ sealed class SlidesText : ZipText
 }
 
 /// <summary>Excel: text cells, comments, text in shapes and charts. Never a formula, a number, or a text a formula looks for.</summary>
-sealed class SheetsText : ZipText
+sealed partial class SheetsText : ZipText
 {
     readonly HashSet<string> _fixed = new(StringComparer.CurrentCultureIgnoreCase);
     // several cells may say the same, each with a text of its own or in another look
@@ -558,8 +564,8 @@ sealed class SheetsText : ZipText
     {
         var book = Xml("xl/workbook.xml") ?? throw new InvalidDataException(L.En("This Excel workbook is damaged"));
         foreach (var d in book.Descendants().Where(e => e.Name.LocalName == "definedName")) Formula(d.Value);
-        var inline = new List<string>();
-        foreach (var n in Names(@"^xl/worksheets/[^/]+\.xml$").ToList()) if (Scan(n)) inline.Add(n);
+        var inline = new List<(string, List<(int, int, int, int)>)>();
+        foreach (var n in Names(@"^xl/worksheets/[^/]+\.xml$").ToList()) if (Scan(n, out var spills)) inline.Add((n, spills));
         foreach (var n in Names(@"^xl/(pivotCache/pivotCacheDefinition|tables/table)[^/]*\.xml$").ToList())
             if (Xml(n) is { } x)
                 foreach (var e in x.Descendants())
@@ -569,20 +575,7 @@ sealed class SheetsText : ZipText
                     else if (Is(e, "filter", "customFilter") && e.A("val") is { Length: > 0 } shown) _fixed.Add(shown.Trim('*'));
 
         if (Names("^xl/sharedStrings\\.xml$").FirstOrDefault() is { } shared && Part(shared) is { } all) foreach (var si in all.K("si").ToList()) Cell(si);
-        foreach (var n in inline)
-        {
-            // t="str" without a formula is typed text too, the way some programs write it: made an inline string, which it is
-            // (not where an array formula puts its answers: only its first cell carries the formula)
-            var spills = Part(n)!.Descendants().Where(e => Is(e, "f") && e.A("ref").Length > 0 && e.A("t") is "array" or "dataTable").Select(e => Area(e.A("ref"))).Distinct().ToList();
-            foreach (var c in Part(n)!.Descendants().Where(e => Is(e, "c") && e.A("t") == "str" && e.One("f") == null).ToList())
-                if (spills.Count <= 2000 && c.One("v") is { } v && Area(c.A("r")) is var at && !spills.Any(s => at.Left >= s.Left && at.Left <= s.Right && at.Top >= s.Top && at.Top <= s.Bottom))
-                {
-                    var ns = c.Name.Namespace;
-                    c.SetAttributeValue("t", "inlineStr");
-                    v.ReplaceWith(new XElement(ns + "is", new XElement(ns + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), v.Value)));
-                }
-            foreach (var s in Part(n)!.Descendants().Where(e => e.Name.LocalName == "is").ToList()) Cell(s);
-        }
+        foreach (var (n, spills) in inline) Inline(n, spills, ct);
         foreach (var n in Names(@"^xl/comments[^/]*\.xml$|^xl/comments/[^/]+\.xml$").ToList()) if (Part(n) is { } x) foreach (var t in x.Descendants().Where(e => Is(e, "text")).ToList()) Cell(t);
         foreach (var n in Names(@"^xl/threadedComments/[^/]+\.xml$").ToList()) if (Part(n) is { } x) foreach (var t in x.Descendants().Where(e => Is(e, "text")).ToList()) Segments.Add(Segment.Plain(t.Value, v => t.Value = v));
         foreach (var n in Names(@"^xl/drawings/[^/]+\.xml$").ToList()) if (Part(n) is { } x) Drawing(x);
@@ -607,8 +600,9 @@ sealed class SheetsText : ZipText
     }
 
     /// <summary>Formulas and filters of a sheet, read as a stream: sheets get big. True when it has texts of its own.</summary>
-    bool Scan(string name)
+    bool Scan(string name, out List<(int, int, int, int)> spills)
     {
+        spills = [];
         using var r = XmlReader.Create(Open(name)!, new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null });
         bool own = false, inside = false, typed = false;
         while (r.Read())
@@ -617,6 +611,7 @@ sealed class SheetsText : ZipText
             if (r.NodeType == XmlNodeType.Element)
             {
                 inside = r.LocalName is "f" or "formula" or "formula1" or "formula2" && !r.IsEmptyElement;
+                if (r.LocalName == "f" && r.GetAttribute("t") is "array" or "dataTable" && r.GetAttribute("ref") is { Length: > 0 } a && Area(a) is var area && !spills.Contains(area)) spills.Add(area);
                 if (r.LocalName == "c") typed = r.GetAttribute("t") == "str";
                 else if (r.LocalName == "f") typed = false;
                 if (r.LocalName == "is" || typed && r.LocalName == "v") own = true;
