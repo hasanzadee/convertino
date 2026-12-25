@@ -3,7 +3,8 @@ using System.Text;
 namespace Convertino.Services;
 
 /// <summary>What of a document isn't read aloud.</summary>
-public enum LeftOut { Notes, Marks, Edges, Menus, Around, Hidden, Fields, Pictures, Sounds, Sideways, Comments, SpeakerNotes, Addresses, Pages, PartPages }
+/// <remarks>In the order it is told: first what nobody could read, last what a reader leaves out on purpose.</remarks>
+public enum LeftOut { Pages, PartPages, Images, Slides, Objects, Fields, Hidden, Around, Pictures, Comments, SpeakerNotes, Notes, Sideways, Menus, Edges, Sounds, Marks, Addresses }
 
 /// <summary>
 /// The account of what was left out and how much of it, kept while a document is read and while it is spoken: the window, the
@@ -52,8 +53,11 @@ public sealed class SpeakLeft
         get
         {
             static string Of(string what, int n) => $"{what} ({L.N(n, "{0} word", "{0} words")})";
-            var r = _parts.Select(p => p.Key switch
+            string Part(KeyValuePair<LeftOut, int> p) => p.Key switch
             {
+                LeftOut.Images => L.N(p.Value, "{0} picture without readable text", "{0} pictures without readable text"),
+                LeftOut.Slides => L.N(p.Value, "{0} hidden slide", "{0} hidden slides"),
+                LeftOut.Objects => L.N(p.Value, "{0} video or other object", "{0} videos or other objects"),
                 LeftOut.Notes => Of(L.T("notes"), p.Value),
                 LeftOut.Marks => L.N(p.Value, "{0} mark of a note", "{0} marks of notes"),
                 LeftOut.Edges => Of(L.T("page headers and page numbers"), p.Value),
@@ -69,13 +73,15 @@ public sealed class SpeakLeft
                 LeftOut.Addresses => L.N(p.Value, "the end of {0} web address", "the ends of {0} web addresses"),
                 LeftOut.Pages => L.N(p.Value, "{0} page without readable text", "{0} pages without readable text"),
                 _ => L.N(p.Value, "part of {0} page", "parts of {0} pages"),
-            }).Concat(_unread.Select(u => u.Key == "" ? L.N(u.Value, "{0} word in letters no voice here can read", "{0} words in letters no voice here can read") : L.T("{0} text, no voice here can read it: {1}", Languages.Name(u.Key), L.N(u.Value, "{0} word", "{0} words"))));
+            };
+            var r = _unread.Select(u => u.Key == "" ? L.N(u.Value, "{0} word in letters no voice here can read", "{0} words in letters no voice here can read") : L.T("{0} text, no voice here can read it: {1}", Languages.Name(u.Key), L.N(u.Value, "{0} word", "{0} words")));
+            r = _parts.Where(p => p.Key <= LeftOut.Objects).Select(Part).Concat(r).Concat(_parts.Where(p => p.Key > LeftOut.Objects).Select(Part));
             return string.Join(", ", r);
         }
     }
 
-    /// <summary>"Left out: …" and whatever else there is to say.</summary>
-    public override string ToString() => string.Join(". ", (List is { Length: > 0 } l ? new[] { L.T("Left out: {0}", l) } : []).Concat(_more));
+    /// <summary>Whatever went wrong, then "Left out: …".</summary>
+    public override string ToString() => string.Join(". ", _more.Concat(List is { Length: > 0 } l ? new[] { L.T("Left out: {0}", l) } : []));
 }
 
 /// <summary>A document ready to be spoken.</summary>

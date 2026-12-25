@@ -266,6 +266,8 @@ public static class Docs
             XElement e => e.Name.LocalName switch
             {
                 "section" => "<section>" + Many(e, level + 1) + "</section>",
+                // the title of the whole text says the book's name again: no chapter
+                "title" when e.Parent?.Name.LocalName == "body" && e.Parent.K("section").Any() => "<h1 class=\"body\">" + string.Join("<br>", e.K("p").Select(p => Many(p, level))) + "</h1>",
                 "title" => $"<h{Math.Clamp(level, 1, 6)}>" + string.Join("<br>", e.K("p").Select(p => Many(p, level))) + $"</h{Math.Clamp(level, 1, 6)}>",
                 "subtitle" => "<h4>" + Many(e, level) + "</h4>",
                 "p" or "v" or "text-author" => "<p>" + Many(e, level) + "</p>",
@@ -708,7 +710,7 @@ public static class Docs
     }
 
     /// <summary>A picture beside the page (not somewhere else on the disk, not on a server).</summary>
-    static string? Local(string dir, string a)
+    internal static string? Local(string dir, string a)
     {
         if (a.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase)) return a;
         if (a.Contains(':') || a.StartsWith("//", StringComparison.Ordinal) || a.StartsWith(@"\\", StringComparison.Ordinal)) return null;

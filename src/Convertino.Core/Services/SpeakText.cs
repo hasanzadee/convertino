@@ -31,7 +31,18 @@ public static partial class SpeakText
         List<Block> blocks;
         if (ext == "pdf") blocks = await Pdf(path, left, progress, ct);
         else if (Kinds.Of(path) == Kind.Subtitles) blocks = await Task.Run(() => Subtitle(path, ext, left), ct);
-        else blocks = await Task.Run(() => { Unseen(path, ext, left); return ext is "txt" or "log" ? Plain(TextFiles.Decode(File.ReadAllBytes(path))) : FromHtml(Html.Parse(Docs.ToHtml(path)), Docs.IsPage(path), left); }, ct);
+        else if (ext is "txt" or "log") blocks = await Task.Run(() => Plain(TextFiles.Decode(File.ReadAllBytes(path))), ct);
+        else
+        {
+            await Task.Run(() => Unseen(path, ext, left), ct);
+            // a presentation of hidden slides only: said to be empty otherwise
+            var page = await Task.Run(() => { try { return Html.Parse(Docs.ToHtml(path)); } catch (IOException) when (left.Any) { return new Html { Tag = "root" }; } }, ct);
+            // first through the text for the pictures that stand in it, not in a menu or a hidden part
+            var pictures = new List<Html>();
+            blocks = await Task.Run(() => FromHtml(page, Docs.IsPage(path), new(), i => { pictures.Add(i); return null; }), ct);
+            var said = await Pictures(pictures, Path.GetDirectoryName(Path.GetFullPath(path))!, progress, ct);
+            blocks = await Task.Run(() => FromHtml(page, Docs.IsPage(path), left, i => said.Remove(i["src"], out var t) ? t : null), ct);
+        }
         var r = Chapters(blocks, left);
         if (r.Count == 0) throw Nothing(path, left);
         return new(r, left);
@@ -47,6 +58,8 @@ public static partial class SpeakText
         try
         {
             using var z = System.IO.Compression.ZipFile.OpenRead(path);
+            if (ext is "pptx" or "pptm" or "ppsx")
+                left.Add(LeftOut.Slides, z.Entries.Count(e => Regex.IsMatch(e.FullName, @"^ppt/slides/slide\d+\.xml$") && Docs.Xml(Docs.Entry(z, e.FullName)) is { } s && s.A("show") is "0" or "false"));
             string Text(string name, Func<System.Xml.Linq.XElement, bool>? within = null) => Docs.Xml(Docs.Entry(z, name)) is not { } x ? "" :
                 string.Join(' ', x.Descendants().Where(e => e.Name.LocalName == "p" && (within == null || e.Ancestors().Any(within))).Select(e => string.Concat(e.DescendantNodes().OfType<System.Xml.Linq.XText>().Where(t => t.Parent!.Name.LocalName is not ("instrText" or "delText" or "fld")).Select(t => t.Value))));
             foreach (var n in z.Entries.Select(e => e.FullName).ToList())
@@ -69,19 +82,21 @@ public static partial class SpeakText
         var r = new List<SpeakChapter>();
         var now = new List<string>();
         string? title = null;
+        // nothing but the titles of the book itself so far: they go with the first chapter, which has its own name
+        bool heads = true;
         void Close()
         {
             if (now.Count > 0) r.Add(new(title, now));
-            (now, title) = ([], null);
+            (now, title, heads) = ([], null, true);
         }
         foreach (var b in blocks)
         {
             // a part's title page goes with the first chapter of it, a heading right under another with that one
-            if (level != 0 && (level < 0 ? b.Level < 0 : b.Level > 0 && b.Level <= level) && now.Any(p => p != title)) Close();
+            if (level != 0 && (level < 0 ? b.Level < 0 : b.Level > 0 && b.Level <= level) && now.Any(p => p != title) && !(heads && level > 0)) Close();
             if (b.Level < 0) continue;
             if (b.Level > 0 && title == null && now.Count == 0) title = b.Text;
-            // the title of the book right above the first chapter: the chapter has its own name
-            else if (b.Level > 0 && b.Level == level && now is [var only] && only == title) title = b.Text;
+            else if (b.Level > 0 && b.Level == level && heads) title = b.Text;
+            heads &= b.Level > 0 && b.Level != level;
             now.Add(b.Text);
         }
         Close();
@@ -95,7 +110,7 @@ public static partial class SpeakText
     static string Clean(string s, SpeakLeft left)
     {
         // letters of formulas and of "fancy" headings are ordinary ones in another dress
-        if (s.Contains('\uD835')) s = s.Normalize(NormalizationForm.FormKC);
+        if (s.Contains('\uD835')) s = DressedRx().Replace(s, m => m.Value.Normalize(NormalizationForm.FormKC));
         var sb = new StringBuilder(s.Length);
         int lost = 0;
         foreach (var c in s)
@@ -111,7 +126,7 @@ public static partial class SpeakText
                 if (!char.IsWhiteSpace(c) && !char.IsControl(c)) sb.Append(c);
                 else if (sb.Length > 0 && sb[^1] != ' ') sb.Append(' ');
             }
-        s = sb.ToString().Trim();
+        s = Fractions(sb.ToString().Trim());
         if (s.Contains("://", StringComparison.Ordinal)) s = UrlRx().Replace(s, m => { if (m.Value.TrimEnd('/').Length > m.Groups[1].Index - m.Index + m.Groups[1].Length) left.Add(LeftOut.Addresses, 1); return m.Groups[1].Value; });
         if (s.Contains('[')) s = MarkRx().Replace(s, _ => { left.Add(LeftOut.Marks, 1); return ""; });
         if (s.Contains("..", StringComparison.Ordinal) || s.Contains(". .", StringComparison.Ordinal)) s = LeaderRx().Replace(s, " ");
@@ -201,7 +216,8 @@ public static partial class SpeakText
     static readonly HashSet<string> Field = ["button", "select", "input", "textarea", "datalist"];
     static readonly HashSet<string> Inline = ["a", "abbr", "acronym", "b", "bdi", "bdo", "big", "cite", "code", "del", "dfn", "em", "font", "i", "ins", "kbd", "label", "mark", "math", "q", "rp", "rt", "ruby", "s", "samp", "small", "span", "strike", "strong", "sub", "sup", "time", "tt", "u", "var", "wbr", "img"];
 
-    static List<Block> FromHtml(Html root, bool web, SpeakLeft left)
+    /// <param name="picture">What stands on a picture: no lines if nothing could be read, null if it doesn't count or was read before.</param>
+    static List<Block> FromHtml(Html root, bool web, SpeakLeft left, Func<Html, List<string>?> picture)
     {
         var body = root.Body;
         var from = new List<Html> { body };
@@ -220,7 +236,18 @@ public static partial class SpeakText
         }
         var r = new List<Block>();
         var sb = new StringBuilder();
-        void Close() { if (sb.Length > 0 && !string.IsNullOrWhiteSpace(sb.ToString())) r.Add(new(0, sb.ToString())); sb.Clear(); }
+        var row = new NoteRow();
+        // where a lowered figure ended: the next one is another number
+        int low = -1;
+        // what stands on pictures follows the paragraph they are in
+        var passed = new List<string>();
+        void Close()
+        {
+            if (sb.Length > 0 && !string.IsNullOrWhiteSpace(sb.ToString())) r.Add(new(0, sb.ToString()));
+            sb.Clear();
+            r.AddRange(passed.Select(t => new Block(0, t)));
+            passed.Clear();
+        }
         // the text of a table's cell, by the same rules as everything else
         string Cell(Html c)
         {
@@ -235,26 +262,36 @@ public static partial class SpeakText
         }
         void Walk(Html n, bool pre)
         {
-            if (n.Tag == "") { sb.Append(pre ? n.Text : n.Text.Replace('\n', ' ')); return; }
+            if (n.Tag == "") { if (sb.Length > 0 && sb.Length == low && n.Text is [>= '0' and <= '9', ..]) sb.Append(' '); sb.Append(pre ? n.Text : n.Text.Replace('\n', ' ')); return; }
+            if (n.Tag is "iframe" or "object" or "embed" or "video" or "audio" or "canvas") { if (Unread(n, web) == null && Counts(n)) left.Add(LeftOut.Objects, 1); return; }
             if (Silent.Contains(n.Tag)) return;
             if (Field.Contains(n.Tag)) { left.Add(LeftOut.Fields, n.Tag == "input" ? n["type"].ToLowerInvariant() is "hidden" ? "" : n["value"] is { Length: > 0 } v ? v : n["placeholder"] : All(n)); return; }
-            if (n.Tag is "sup" or "a" or "span" && NoteMark(n, sb)) { left.Add(LeftOut.Marks, 1); return; }
+            if (Raised(n, sb, row, left)) return;
+            if (n.Tag is "a" or "span" && NoteMark(n, sb)) { left.Add(LeftOut.Marks, 1); return; }
             if (Unread(n, web) is { } why) { left.Add(why, All(n)); return; }
             if (web && !article && (n.Tag is "footer" or "aside" || n.Tag == "header" && n.Find("h1") == null)) { left.Add(LeftOut.Around, All(n)); return; }
             switch (n.Tag)
             {
                 case "br": if (pre) sb.Append('\n'); else if (Ends(sb.Length > 0 ? sb[^1] : ' ')) Close(); else sb.Append(' '); return;
                 case "hr": Close(); return;
-                case "img": left.Add(LeftOut.Pictures, n["alt"]); return;
-                case "svg": left.Add(LeftOut.Pictures, All(n)); return;
+                case "img":
+                    left.Add(LeftOut.Pictures, n["alt"]);
+                    if (picture(n) is { } seen) { if (seen.Count > 0) passed.AddRange(seen); else left.Add(LeftOut.Images, 1); }
+                    return;
+                case "svg":
+                    left.Add(LeftOut.Pictures, All(n));
+                    if (Counts(n)) left.Add(LeftOut.Images, 1);
+                    return;
                 case "math": sb.Append(' ').Append(All(n)).Append(' '); return;
                 case "span" when n["class"] == "num" && !All(n).Any(char.IsLetterOrDigit): return;
                 case "h1" or "h2" or "h3" or "h4" or "h5" or "h6":
                 {
                     Close();
                     foreach (var k in n.Kids) Walk(k, false);
-                    if (sb.ToString() is var t && Said(t)) r.Add(new(n.Tag[1] - '0', t));
+                    bool again = n.Tag == "h1" && n["class"] == "body";
+                    if (sb.ToString() is var t && Said(t) && !(again && r.Any(b => b.Text.Trim() == t.Trim()))) r.Add(new(again ? 4 : n.Tag[1] - '0', t));
                     sb.Clear();
+                    Close();
                     return;
                 }
                 case "section" when !web: Close(); r.Add(new(-1, "")); break;
@@ -308,6 +345,7 @@ public static partial class SpeakText
             bool block = !Inline.Contains(n.Tag);
             if (block) Close();
             foreach (var k in n.Kids) Walk(k, pre);
+            if (Height(n) < 0) low = sb.Length;
             if (block) Close();
         }
         foreach (var f in from) { Walk(f, false); Close(); }
@@ -336,9 +374,11 @@ public static partial class SpeakText
         var t = All(n).Trim();
         if (t.Length is 0 or > 8 || !NoteRx().IsMatch(t)) return false;
         if (Called(n)) return true;
-        if (n.Tag == "span") return false;
+        if (n.Tag == "span" && Height(n) <= 0) return false;
         if (n.Tag == "a") return n["href"].Contains('#') && (n.Find("sup") != null || t[0] is '[' or '*' or '†' or '‡');
         if (n["class"] == "fn" || n.Find("a") != null || !char.IsLetterOrDigit(t[^1]) || t[0] == '[') return true;
+        // a bare number can be a power: NoteRow looks at it
+        if (WholeRx().IsMatch(t)) return false;
         int word = 0;
         for (int i = before.Length - 1; i >= 0 && char.IsLetter(before[i]); i--) word++;
         return word >= 3 || before.Length > 0 && Ends(before[^1]) || before.Length > 0 && before[^1] == ',';
@@ -357,6 +397,15 @@ public static partial class SpeakText
         {
             if (x.Tag == "") { sb.Append(x.Text); return; }
             if (Silent.Contains(x.Tag)) return;
+            // powers and fractions of formulas
+            if (x.Tag is "msup" or "msub" or "mfrac" && x.Kids.Where(k => k.Tag != "").ToList() is [var a, var b])
+            {
+                sb.Append(All(a).Trim());
+                var t = All(b).Trim();
+                sb.Append(x.Tag == "mfrac" ? "/" : x.Tag == "msub" ? "" : WholeRx().IsMatch(t) ? Raise(t) : "^");
+                if (x.Tag != "msup" || !WholeRx().IsMatch(t)) sb.Append(t);
+                return;
+            }
             bool apart = x.Tag is not "math" && !Inline.Contains(x.Tag);
             if (apart) sb.Append(' ');
             foreach (var k in x.Kids) Go(k);

@@ -198,10 +198,18 @@ public static class Ooxml
                     }
                     case "ins" or "smartTag" or "fldSimple" or "moveTo" or "customXml": sb.Append(Runs(e, basis, rels, depth)); break;
                     case "sdt": if (e.One("sdtContent") is { } sc) sb.Append(Runs(sc, basis, rels, depth)); break;
-                    case "oMath" or "oMathPara": sb.Append("<i>" + Html.Esc(string.Concat(e.Descendants().Where(x => x.Name.LocalName == "t").Select(x => x.Value))) + "</i>"); break;
+                    case "oMath" or "oMathPara": sb.Append("<i>" + Formula(e) + "</i>"); break;
                 }
             return sb.ToString();
         }
+
+        // raised, lowered and divided parts stay apart: 10⁶ isn't 106
+        static string Formula(XElement e) => e.Name.LocalName switch
+        {
+            "t" => Html.Esc(e.Value), "sup" when e.Parent!.Name.LocalName is "sSup" or "sSubSup" => "<sup>" + Inner(e) + "</sup>", "sub" when e.Parent!.Name.LocalName is "sSub" or "sSubSup" => "<sub>" + Inner(e) + "</sub>",
+            "den" => "/" + Inner(e), _ => Inner(e),
+        };
+        static string Inner(XElement e) => string.Concat(e.Elements().Select(Formula));
 
         string Drawing(XElement c, Dictionary<string, (string Target, string Type, bool External)> rels, int depth)
         {
@@ -210,6 +218,9 @@ public static class Ooxml
             if (depth < 4)
                 foreach (var box in c.Descendants().Where(e => e.Name.LocalName == "txbxContent" && !e.Ancestors().Any(a => a.Name.LocalName == "Fallback")))
                     pic += $"<span class=\"box\">{Blocks(box, rels, depth + 1)}</span>";
+            // SmartArt: its words, in the order they were typed
+            if (c.Descendants().FirstOrDefault(e => e.Name.LocalName == "relIds").A("dm") is { Length: > 0 } dm && rels.TryGetValue(dm, out var art) && Docs.Xml(Docs.Entry(z, art.Target)) is { } data)
+                pic += "<span class=\"box\">" + string.Concat(data.One("ptLst").K("pt").Where(p => p.A("type") is "" or "node" or "asst").SelectMany(p => p.One("t").K("p")).Select(p => string.Concat(p.Descendants().Where(t => t.Name.LocalName == "t").Select(t => t.Value))).Where(t => t.Trim().Length > 0).Select(t => $"<p>{Html.Esc(t)}</p>")) + "</span>";
             if (c.Descendants().FirstOrDefault(e => e.Name.LocalName == "chart" && e.A("id").Length > 0) is { } ch && rels.TryGetValue(ch.A("id"), out var r))
             {
                 var ext = c.Descendants().FirstOrDefault(e => e.Name.LocalName == "extent");

@@ -31,6 +31,8 @@ public static partial class SpeakWords
     {
         s = Phones(s, t);
         s = Dates(s, t);
+        // "$.50" is fifty cents, not a dollar sign and a point
+        s = Sub(s, $@"({Sign})\s?\.(\d{{1,2}})(?![\d.])", $"${{1}}0{D}${{2}}");
         // half, a quarter
         s = Sub(s, @"(?<![\d/])([123])/([234])(?![\d/]|\s*[-–])", m => m.Value switch { "1/2" => "½", "1/3" => "⅓", "2/3" => "⅔", "1/4" => "¼", "3/4" => "¾", _ => m.Value });
         // 978-3-16: a code, not a range
@@ -41,7 +43,7 @@ public static partial class SpeakWords
         // "$1,250" where a comma is the decimal sign can be either: the figures as they stand, then the money
         if (!t.CommaGroups) s = Sub(s, $@"({Sign})\s?(\d{{1,3}}[.,]\d{{3}})(?!\d|[.,]\d)", "$2 $1");
         s = Sub(s, @"(?<!\d)\d+(?:[ \u00A0.,']\d+)*", m => Chain(m, s, t));
-        return s.Replace('\u00A0', ' ');
+        return Sums(s.Replace('\u00A0', ' '));
     }
 
     /// <summary>Figures with separators between them: the longest stretch that is one number, then the next.</summary>
@@ -53,19 +55,33 @@ public static partial class SpeakWords
         int stop = m.Index + m.Length;
         string left = all[Math.Max(0, m.Index - 6)..m.Index], right = all[stop..Math.Min(all.Length, stop + 14)];
         bool money = Regex.IsMatch(left, @"[$€£₽₼₺¥]\s?$"), unit = money || Regex.IsMatch(right, @"^\s?(?:" + t.Units + @")(?![\p{L}\d])", RegexOptions.IgnoreCase);
+        // "chapter 5 100 people": the first figure belongs to the word before it. "2 000" can only be one number
+        bool loose = !money && by[0] == ' ' && g[1][0] != '0' && LabelRx().IsMatch(all[Math.Max(0, m.Index - 24)..m.Index]);
         var sb = new StringBuilder();
         for (int i = 0; i < g.Count;)
         {
             int to = g.Count - 1;
             string? one = null;
-            for (; to > i; to--) if ((one = One(g, by, i, to, i == 0 && money || to == g.Count - 1 && unit, t)) != null) break;
+            for (; to > i; to--) if (!(i == 0 && to == 1 && loose) && (one = One(g, by, i, to, i == 0 && money || to == g.Count - 1 && unit, t)) != null) break;
             // 1,250 is no year
             sb.Append(one is { Length: 4 } && t.Code == "en" && !unit && !Regex.IsMatch(left, @"[-–—]\s?$") && !Regex.IsMatch(right, @"^\s?[-–—]") && !one.Contains(D) ? t.Number(long.Parse(one)) : one ?? g[i]);
             i = to + 1;
-            if (i < g.Count) sb.Append(by[i - 1] switch { '.' => $" {t.Point} ", ',' => unit && g.Count == 2 ? $" {t.Comma} " : ", ", _ => " " });
+            if (i < g.Count) sb.Append(by[i - 1] switch { '.' => $" {t.Point} ", ',' => unit && g.Count == 2 ? $" {t.Comma} " : ", ", _ => i == 1 && loose ? ", " : " " });
         }
         return sb.ToString();
     }
+
+    static string Sums(string s)
+    {
+        // 5 - 3 = 2: in a sum it is a minus, not a range or a score, and a slash divides
+        s = Sub(s, $@"(?<![\p{{L}}\d\uE001])({N}|\p{{L}})(\s*[-−–+*×÷/]\s*({N}|\p{{L}}(?!\p{{L}})))+(?=\s*=\s*[-−]?[\p{{L}}\d])",
+            m => m.Value.Any(char.IsAsciiDigit) ? Sub(Sub(Sub(Sub(m.Value, @"\s*[-−–]\s*", " − "), @"\s*\*\s*", " × "), @"\s*/\s*", " ÷ "), @"\s*\+\s*", " + ") : m.Value);
+        return Sub(s, $@"(?<==\s*)({N}) [-–] ({N})(?![\p{{L}}\d\uE001])", m => Value(m.Groups[1].Value) > Value(m.Groups[2].Value) ? $"{m.Groups[1].Value} − {m.Groups[2].Value}" : m.Value);
+    }
+
+    /// <summary>Words a small number follows: what stands after it is another one.</summary>
+    [GeneratedRegex(@"(?<!\p{L})(chapter|section|part|phase|stage|step|level|type|class|grade|room|table|figure|fig|page|pages|line|day|week|item|question|volume|no|code|pin|version|глав\p{Ll}*|раздел\p{Ll}*|част[ьи]|этап\p{Ll}*|фаз[аеуы]|шаг\p{Ll}*|уров\p{Ll}*|класс\p{Ll}*|рис|рисун\p{Ll}*|таблиц\p{Ll}*|стр|страниц\p{Ll}*|пункт\p{Ll}*|код|кабинет\p{Ll}*|том[аеу]?|вопрос\p{Ll}*|fəsil|bölmə|hissə|mərhələ|addım|səviyyə|sinif|cədvəl|şəkil|səhifə|otaq|kod|sual|cild)\.?\s$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex LabelRx();
 
     /// <summary>Groups i to j as one number, null when they aren't one or could be two things.</summary>
     static string? One(List<string> g, List<char> by, int i, int j, bool unit, Tongue t)
@@ -79,7 +95,7 @@ public static partial class SpeakWords
         if (Groups(i, j))
         {
             bool address = last == '.' && n == 3 && g.Skip(i).Take(4).All(x => int.Parse(x) < 256 && (x == "0" || x[0] != '0'));
-            if (last switch { '\u00A0' or '\'' => true, ' ' => t.Code != "en" || n > 1, ',' => t.CommaGroups || n > 1, _ => n > 1 && !address }) return Whole(i, j);
+            if (last switch { '\u00A0' or '\'' => true, ' ' => true, ',' => t.CommaGroups || n > 1, _ => n > 1 && !address }) return Whole(i, j);
             if (address) return null;
         }
         if (last is not ('.' or ',') || n == 1 && i > 0 && by[i - 1] == last) return null;
@@ -157,13 +173,19 @@ public static partial class SpeakWords
             s = Sub(s, $@"(?<![\p{{L}}$])(?<!\d\s?(?=\p{{L}}))(?:{coin.Before})\s?(?<n>{N})(?:\s?(?<sc>{scale}|{brief}))?(?![\p{{L}}\d\uE001])", One);
             s = Sub(s, $@"(?<![\d\uE001])(?<n>{N})(?:\s?(?<sc>{scale}))?\s?(?:{coin.Before}|{coin.After})(?![\p{{L}}\d])", One);
         }
-        return s;
+        return Sub(s, @"(?<![\d\uE001])(\d{1,9})\s?¢", m => say(0, int.Parse(m.Groups[1].Value), null, null, names(Coins[0]).Split(',')));
     }
+
+    /// <summary>Two figures or a figure and a letter never run into one another: what is put in words between them needs its room.</summary>
+    static string Apart(string s) => Sub(s, "(\\d\uE001\\d+)(?=\\p{L})", "$1 ");
+
+    /// <summary>II, XIV as numbers where nothing told more; one letter alone is a letter.</summary>
+    static string Romans(string s, string after, Func<long, string> say) => Sub(s, after + RomanRx + @"(?![\p{L}\d'’.]\p{L}|[\p{L}\d])", m => m.Length < 2 ? m.Value : say(Roman(m.Value)));
 
     /// <summary>Minus signs and ranges, "$5–10 million" as "5 to 10 million $".</summary>
     static string Spans(string s, Tongue t, string scale)
     {
-        s = Sub(s, $@"(?<=^|[\s(])[-−–](?={Sign}?\d)", t.Minus + " ");
+        s = Sub(s, $@"(?<=^|[\s(=])[-−–](?={Sign}?\d)", t.Minus + " ");
         s = Sub(s, $@"({Sign})\s?({N})\s*[-–—]\s*({N}(?:\s?(?:{scale}))?)(?![\p{{L}}\d\uE001])", $"$2 {t.To} $3$1");
         return Ranges(s, t);
     }
@@ -176,7 +198,7 @@ public static partial class SpeakWords
         ("½", "one half|одна вторая|yarım"), ("⅓", "one third|одна третья|üçdə bir"), ("⅔", "two thirds|две третьих|üçdə iki"), ("¼", "one quarter|одна четвёртая|dörddə bir"), ("¾", "three quarters|три четвёртых|dörddə üç"), ("⅛", "one eighth|одна восьмая|səkkizdə bir"),
         ("≤", "at most|не больше|ən çoxu"), ("≥", "at least|не меньше|ən azı"), ("≈", "about|примерно|təxminən"), ("≠", "is not equal to|не равно|bərabər deyil"), ("±", "plus or minus|плюс-минус|üstəgəl-çıx"), ("×", "times|на|vur"), ("÷", "divided by|разделить на|böl"),
         ("²", "squared|в квадрате|kvadrat"), ("³", "cubed|в кубе|kub"), ("%", "percent|процентов|faiz"), ("‰", "per thousand|промилле|promil"),
-        ("$", "dollars|долларов|dollar"), ("€", "euros|евро|avro"), ("£", "pounds|фунтов|funt"), ("₽", "rubles|рублей|rubl"), ("₼", "manats|манатов|manat"), ("₺", "liras|лир|lirə"), ("¥", "yen|иен|yen"), ("−", "minus|минус|minus"),
+        ("$", "dollars|долларов|dollar"), ("€", "euros|евро|avro"), ("£", "pounds|фунтов|funt"), ("₽", "rubles|рублей|rubl"), ("₼", "manats|манатов|manat"), ("₺", "liras|лир|lirə"), ("¥", "yen|иен|yen"), ("¢", "cents|центов|sent"), ("−", "minus|минус|minus"),
     ];
 
     /// <summary>Last of all: what is left of signs gets its word, and what has none at least keeps two words apart.</summary>
@@ -190,7 +212,6 @@ public static partial class SpeakWords
         s = Sub(s, @"(?<=[\s\d])<(?=[\s\d])", Word("less than|меньше|kiçikdir"));
         s = Sub(s, @"(?<=[\s\d])>(?=[\s\d])", Word("greater than|больше|böyükdür"));
         s = Sub(s, @"(?<=[\p{L}\d]\s?)=(?=\s?[\p{L}\d-])", Word("equals|равно|bərabərdir"));
-        s = Sub(s, @"[⁰¹⁴⁵⁶⁷⁸⁹₀-₉①-⑳]", m => " " + m.Value.Normalize(NormalizationForm.FormKC) + " ");
         s = Sub(s, @"(?<=\p{L}):(?=\p{L})", ", ");
         s = Sub(Sub(s, @"[/\\|_*<>=~^\[\]{}•·→←↔]", " "), " {2,}", " ");
         return Sub(s, @"(?<=\p{L}) (?=[.,;:!?](?:\s|$))", "").Trim();

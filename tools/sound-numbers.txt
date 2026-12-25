@@ -17,10 +17,20 @@ In the 1990s, in 1984, the 21st of 5 items, 100k people.	In the nineteen ninetie
 A 5.000 km road, 1.250 people and .5 mm.	A five point zero zero zero kilometers road, one point two five zero people and point five mm.
 10% off, 3+4=7, 2×3, 5 km/h, AT&T & Co.	ten percent off, three plus four equals seven, two times three, five kilometers per hour, AT and T and Co.
 At 1.250,50 dollars or 3 million dollars, a = b, a ratio of 4:3.	At one thousand two hundred and fifty dollars and fifty cents or three million dollars, a equals b, a ratio of four, three.
-Read/write, foo_bar, C:\temp, 3m, α and Ω, H₂O, x².	Read write, foo bar, C: temp, three meters, alpha and omega, H 2 O, x squared.
+Read/write, foo_bar, C:\temp, 3m, α and Ω, H₂O, x².	Read write, foo bar, C: temp, three meters, alpha and omega, H two O, x squared.
 Room 007, card 1234567890123456789, 5'10", 1,2,3 go.	Room zero zero seven, card one two three four five six seven eight nine zero one two three four five six seven eight nine, five ten", one, two, three go.
 One in 1,250 or 1,25 or 12,345.67 or -1,250.50.	One in one thousand two hundred and fifty or one, twenty five or twelve thousand three hundred and forty five point six seven or minus one thousand two hundred and fifty point five zero.
 It cost 1.250,50 TL and 2 TL and 1 250,50 TL.	It cost one thousand two hundred and fifty liras and fifty kurus and two liras and one thousand two hundred and fifty liras and fifty kurus.
+1 500 men and 2 000 men and 12 500 people.	one thousand five hundred men and two thousand men and twelve thousand five hundred people.
+Chapter 5 100 people, phase 3 200 patients, page 2 000.	Chapter five, one hundred people, phase three, two hundred patients, page two thousand.
+In 2019 500 people came.	In twenty nineteen five hundred people came.
+5 - 3 = 2, 10 - 3 - 2 = 5, 3 - 5 = -2, x - 3 = 4 and 6/2 = 3.	five minus three equals two, ten minus three minus two equals five, three minus five equals minus two, x minus three equals four and six divided by two equals three.
+2 = 5 - 3, a 5 - 3 win, 3 - 5 days, 5 − 3 = 2.	two equals five minus three, a five, three win, three to five days, five minus three equals two.
+1.4bn, £1.4bn, 1.5M people, 2.5kW and 7.5mg.	one point four billion, one point four billion pounds, one point five million people, two point five kW and seven point five mg.
+$.50 and 99¢ and 1¢ and $.5 and $0.05.	fifty cents and ninety nine cents and one cent and zero point five dollars and five cents.
+World War II, Chapter IV, an IV drip, I am.	World War two, Chapter four, an IV drip, I am.
+In his 20s, the '90s, wait 30s, the 2000s.	In his twenties, the nineties, wait thirty s, the two thousands.
+10⁶, 10⁻³, 5², m², 10^6, 10₂ and H₂O.	ten to the power of six, ten to the power of minus three, five squared, m squared, ten to the power of six, ten two and H two O.
 # ru
 Цена $1,250.50 сегодня.	Цена тысяча двести пятьдесят долларов пятьдесят центов сегодня.
 Цена 1 250,50 руб. и 1 250,50 руб. и 1 250,50 ₽.	Цена тысяча двести пятьдесят рублей пятьдесят копеек и тысяча двести пятьдесят рублей пятьдесят копеек и тысяча двести пятьдесят рублей пятьдесят копеек.
@@ -42,6 +52,16 @@ $5-10 млн и 5–10 руб.	пять — десять миллионов до
 Комната 007, 1,2,3 раза, и/или, 12.05.2024, 1,250 кг, $1,250 и $1,250.00.	Комната ноль ноль семь, один, два, три раза, и или, двенадцатого мая две тысячи двадцать четвёртого года, один запятая двести пятьдесят килограммов, один запятая двести пятьдесят долларов и тысяча двести пятьдесят долларов.
 Рост на 12%, 100%, 1%, 2%; в XX веке; 1985–1990 гг.; Петербург, 5-й этаж.	Рост на двенадцать процентов, сто процентов, один процент, два процента; в двадцатом веке; тысяча девятьсот восемьдесят пятый — тысяча девятьсот девяностый годы; Петербург, пятый этаж.
 Цена 1.250,50 TL и 5 TL.	Цена тысяча двести пятьдесят лир пятьдесят курушей и пять лир.
+Рост 180 см. Вес 80 кг. Длина 5 м. Высота 3 м.	Рост сто восемьдесят сантиметров. Вес восемьдесят килограммов. Длина пять метров. Высота три метра.
+См. рис. 5 и см. раздел 3 (см. главу 2).	См. рисунок пять и смотри раздел три (смотри главу два).
+в 90-е годы, 1990-е гг. и 1990-х гг.	в девяностые годы, тысяча девятьсот девяностые годы и тысяча девятьсот девяностых годов
+90-е были трудными, 60-70-е годы, 2000-е.	девяностые были трудными, шестидесятые — семидесятые годы, двухтысячные.
+5-е место, 2-е издание, 20-е место, 30-е сентября, 3-е сутки.	пятое место, второе издание, двадцатое место, тридцатое сентября, третьи сутки.
+250 г. муки, в 100 г. воды, в 1985 г. и 1990 г.р.	двести пятьдесят г. муки, в сто г. воды, в тысяча девятьсот восемьдесят пятом году и тысяча девятьсот девяносто года рождения
+2-3-й этаж, II мировая война, Глава II, Пётр I, III квартал, XIX-XX вв.	второй — третий этаж, вторая мировая война, Глава вторая, Пётр первый, третий квартал, девятнадцатый — двадцатый века
+5 - 3 = 2, 99¢, $.50, 1,5млн рублей и 2,5кВт.	пять минус три равно два, девяносто девять центов, пятьдесят центов, одна целая пять десятых миллиона рублей и две целых пять десятых кВт.
+глава 5 100 человек, 1 500 человек, 2 000.	глава пять, сто человек, тысяча пятьсот человек, две тысячи.
+10⁶, 10⁻³, 5², м² и 10^6.	десять в шестой степени, десять в минус третьей степени, пять в квадрате, м в квадрате и десять в шестой степени.
 # az
 Qiymət $1,250.50 idi.	Qiymət min iki yüz əlli dollar əlli sent idi.
 Qiymət 1 250,50 manat, 1.250,50 AZN, 1 250,50 ₼.	Qiymət min iki yüz əlli manat əlli qəpik, min iki yüz əlli manat əlli qəpik, min iki yüz əlli manat əlli qəpik.
@@ -59,3 +79,10 @@ Versiya 1.2.3, ünvan 192.168.1.1.	Versiya bir nöqtə iki nöqtə üç, ünvan 
 2 AZN 50 qəpik, 1 250,50 avro, -1 250,50 ₼, 0,50 AZN.	iki manat əlli qəpik, min iki yüz əlli avro əlli sent, mənfi min iki yüz əlli manat əlli qəpik, əlli qəpik.
 Otaq 007, 1,2,3 dəfə, və/və ya, 5 km/saat, 10 m², 12%-i.	Otaq sıfır sıfır yeddi, bir, iki, üç dəfə, və və ya, beş kilometr saatda, on kvadratmetr, on iki faizi.
 Qiymət 1.250,50 TL və 5 TL, 3 mln TL.	Qiymət min iki yüz əlli lirə əlli quruş və beş lirə, üç milyon lirə.
+2020-2024-cü illər və 90-cı illər, 5-6-cı siniflər.	iki min iyirmi — iki min iyirmi dördüncü illər və doxsanıncı illər, beş — altıncı siniflər.
+XIX-XX əsrlər, XX əsrin 90-cı illəri, II Dünya müharibəsi.	on doqquzuncu — iyirminci əsrlər, iyirminci əsrin doxsanıncı illəri, ikinci Dünya müharibəsi.
+IV Murad, I Pyotr, III sinif, V fəsil, X şəxs, fəsil II.	dördüncü Murad, birinci Pyotr, üçüncü sinif, beşinci fəsil, X şəxs, fəsil iki.
+2024-dən 2025-ə, 5-də, 3-ü, 10-luq, 12-lər, 5-iki.	iki min iyirmi dörddən iki min iyirmi beşə, beşdə, üçü, onluq, on ikilər, beş-iki.
+5 - 3 = 2, 99¢, $.50, 2,5kVt, 1,5mlrd manat.	beş minus üç bərabərdir iki, doxsan doqquz sent, əlli sent, iki tam onda beş kVt, bir tam onda beş milyard manat.
+2 000 manat, 1 500 nəfər, fəsil 5 100 nəfər.	iki min manat, min beş yüz nəfər, fəsil beş, yüz nəfər.
+10⁶, 10⁻³, 5² və 10^6.	on üstü altı, on üstü mənfi üç, beş kvadratı və on üstü altı.

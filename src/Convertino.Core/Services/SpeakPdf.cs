@@ -19,10 +19,14 @@ public static partial class SpeakText
     sealed class Sheet
     {
         public List<Line> Lines = [];
-        public double Height;
+        public double Height, Width;
+        /// <summary>The pictures that have to be looked at.</summary>
+        public List<Spot> Spots = [];
+        /// <summary>Where its own readable letters stand, from the top left; only kept for a page with pictures.</summary>
+        public List<(double X, double Y)> Own = [];
         /// <summary>The raised numbers taken out of its text: only a line with one of these can be a note.</summary>
         public HashSet<string> Marks = [];
-        /// <summary>It has to be looked at: a scan, outlines instead of letters, letters nobody can read.</summary>
+        /// <summary>Its letters are none anybody can read: the whole page has to be looked at.</summary>
         public bool Look;
         /// <summary>What was seen there, instead of the lines.</summary>
         public List<string>? Seen;
@@ -31,19 +35,19 @@ public static partial class SpeakText
     static async Task<List<Block>> Pdf(string path, SpeakLeft left, Action<double>? progress, CancellationToken ct)
     {
         var (pages, marks) = await Task.Run(() => PdfPages(path, left, ct), ct);
-        int look = pages.Count(p => p.Look), looked = 0;
+        int look = pages.Count(p => p.Look || p.Spots.Count > 0), looked = 0;
         // page by page, so a whole scanned book never sits in memory
         for (int i = 0; i < pages.Count; i++)
         {
-            if (!pages[i].Look) continue;
+            if (!pages[i].Look && pages[i].Spots.Count == 0) continue;
             ct.ThrowIfCancellationRequested();
             progress?.Invoke(looked++ / (double)look);
+            if (!pages[i].Look) { await Look(path, i, pages.Count, pages[i], left, ct); pages[i].Own = []; continue; }
             int has = pages[i].Lines.Sum(l => l.Text.ToString().Count(char.IsLetterOrDigit));
             string seen = "";
             bool failed = false;
             try { seen = (await Platform.Current.Ocr(await Platform.Current.RenderPdfPage(path, i + 1, 220, ct))).Text; }
             catch (Exception e) when (e is not (OperationCanceledException or OutOfMemoryException)) { failed = true; Log.Info($"read aloud: page {i + 1}: {e.Message}"); }
-            // a picture with a few words under it keeps them; a scan with a stamp on it is read from the picture
             if (seen.Count(char.IsLetterOrDigit) is var n && n > 0 && n > has * 1.3) pages[i].Seen = Seen(seen, i, pages.Count, left);
             else if (has == 0) left.Add(LeftOut.Pages, 1);
             else if (failed) left.Add(LeftOut.PartPages, 1);
@@ -76,13 +80,15 @@ public static partial class SpeakText
         PdfSafe.Check(path);
         var pages = new List<Sheet>();
         var marks = new List<(int, string)>();
+        var row = new NoteRow();
+        var known = new HashSet<(int, int, int, int)>();
         try
         {
             using var doc = Pig.PdfDocument.Open(path);
             foreach (var page in doc.GetPages())
             {
                 ct.ThrowIfCancellationRequested();
-                pages.Add(Page(page, left));
+                pages.Add(Page(page, row, known, left));
             }
             // neither is part of the pages' own text
             Extra("form", () => { if (doc.TryGetForm(out var form)) foreach (var f in Pig.AcroForms.AcroFormExtensions.GetFields(form)) if (Pig.AcroForms.AcroFormExtensions.GetFieldValue(f).Value is { Length: > 0 } v && f.FieldType is Pig.AcroForms.Fields.AcroFieldType.Text or Pig.AcroForms.Fields.AcroFieldType.ComboBox or Pig.AcroForms.Fields.AcroFieldType.ListBox) left.Add(LeftOut.Fields, v); });
@@ -103,10 +109,32 @@ public static partial class SpeakText
         try { a(); } catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException)) { Log.Info($"read aloud: {what}: {ex.Message}"); }
     }
 
-    static Sheet Page(Pig.Content.Page page, SpeakLeft left)
+    const char MarkOpen = '\uE010', MarkEnd = '\uE011';
+    [GeneratedRegex("\uE010([^\uE011]*)\uE011")] private static partial Regex HeldRx();
+
+    /// <summary>Raised figures are marks of notes or powers: the notes at the foot of the page, and their order, tell which.</summary>
+    static void Settle(List<Line> lines, double height, HashSet<string> marks, NoteRow row, SpeakLeft left)
     {
-        var sheet = new Sheet { Height = page.Height };
-        sheet.Lines = Lines(page, sheet.Marks, left);
+        if (lines.All(l => !l.Text.ToString().Contains(MarkOpen))) return;
+        double usual = lines.GroupBy(l => Math.Round(l.Size * 2) / 2).OrderByDescending(g => g.Sum(l => l.Text.Length)).First().Key;
+        var listed = lines.Where(l => l.Note || l.Y < height * .6 && l.Size <= usual * .92).Select(l => FootRx().Match(l.Text.ToString())).Where(m => m.Success).Select(m => m.Groups[1].Value).ToHashSet();
+        foreach (var l in lines)
+            while (HeldRx().Match(l.Text.ToString()) is { Success: true } m)
+            {
+                var (t, before) = (m.Groups[1].Value, l.Text.ToString(0, m.Index));
+                int word = 0;
+                while (word < before.Length && char.IsLetter(before[^(word + 1)])) word++;
+                bool note = t[0] is '*' or '†' or '‡' ? word >= 3 || before.Length > 0 && (Ends(before[^1]) || before[^1] == ',')
+                    : WholeRx().IsMatch(t) ? char.IsAsciiDigit(t[0]) && row.Is(before, int.Parse(t), listed.Contains(t)) : SeveralRx().IsMatch(t) && (word >= 3 || before.Length > 0 && (Ends(before[^1]) || before[^1] == ','));
+                if (note) { foreach (var no in t.Split(',')) marks.Add(no.Trim()); left.Add(LeftOut.Marks, 1); }
+                l.Text.Remove(m.Index, m.Length).Insert(m.Index, note ? "" : WholeRx().IsMatch(t) ? Raise(t) : t.Any(char.IsAsciiDigit) && before.Length > 0 && char.IsAsciiDigit(before[^1]) ? " " + t : t);
+            }
+    }
+
+    static Sheet Page(Pig.Content.Page page, NoteRow row, HashSet<(int, int, int, int)> known, SpeakLeft left)
+    {
+        var sheet = new Sheet { Height = page.Height, Width = page.Width };
+        sheet.Lines = Lines(page, sheet.Marks, row, left);
         int letters = 0, odd = 0;
         foreach (var l in page.Letters)
         {
@@ -114,25 +142,27 @@ public static partial class SpeakText
             letters++;
             if (string.IsNullOrEmpty(l.Value) || l.Value.All(c => c == '\uFFFD' || c is >= '\uE000' and <= '\uF8FF' || char.IsControl(c))) odd++;
         }
-        double covered = 0;
-        Extra("pictures", () => { foreach (var i in page.GetImages()) covered = Math.Max(covered, Math.Abs(i.BoundingBox.Width * i.BoundingBox.Height) / Math.Max(1, page.Width * page.Height)); });
         int drawn = 0;
         Extra("drawings", () => drawn = page.Paths.Count);
-        sheet.Look = letters < 25 && (covered > .02 || drawn > 40) || letters < 600 && covered >= .5 || odd * 10 > letters * 3;
+        sheet.Look = odd * 10 > letters * 3;
+        // few letters and many lines: the text may be drawn as outlines
+        if (!sheet.Look) Extra("pictures", () => sheet.Spots = Spots(page, known, letters < 25 && drawn > 40 || letters < 300 && drawn > 300));
+        if (sheet.Spots.Count > 0) sheet.Own = [.. page.Letters.Where(l => !string.IsNullOrWhiteSpace(l.Value)).Select(l => ((l.BoundingBox.Left + l.BoundingBox.Right) / 2, page.Height - (l.BoundingBox.Top + l.BoundingBox.Bottom) / 2))];
         Extra("comments", () => { foreach (var a in page.GetAnnotations()) if (a.Type is not (Pig.Annotations.AnnotationType.Link or Pig.Annotations.AnnotationType.Widget or Pig.Annotations.AnnotationType.Popup) && a.Content is { Length: > 0 } c) left.Add(LeftOut.Comments, c); });
         return sheet;
     }
 
     /// <summary>Letters in the order they were written into the file, which keeps columns apart, put together into lines without the marks of notes.</summary>
-    static List<Line> Lines(Pig.Content.Page page, HashSet<string> marks, SpeakLeft left)
+    static List<Line> Lines(Pig.Content.Page page, HashSet<string> marks, NoteRow row, SpeakLeft left)
     {
         const int Most = 300_000;
         int sideways = 0, wordsAside = 0;
         double asideX = 0, asideY = 0;
         var mark = new StringBuilder();
-        void Marked() { if (mark.Length > 0) { marks.Add(mark.ToString()); left.Add(LeftOut.Marks, 1); mark.Clear(); } }
         var r = new List<Line>();
         Line? now = null;
+        // whether it is one is only known with the whole page: until then it stands between two private signs
+        void Marked() { if (mark.Length > 0) { now!.Text.Append(MarkOpen).Append(mark).Append(MarkEnd); mark.Clear(); } }
         bool space = false, dropping = false;
         (double X, double Y, string S) twin = default;
         foreach (var l in page.Letters.Take(Most))
@@ -158,11 +188,13 @@ public static partial class SpeakText
             {
                 double dv = y - now.Y, gap = x - now.End;
                 bool raised = size < .85 * now.Size && dv > .12 * now.Size && dv < .7 * now.Size;
-                if (raised && gap > -.5 * now.Size && gap < now.Size && (char.IsAsciiDigit(s[0]) || s[0] is '*' or '†' or '‡'))
+                if (raised && gap > -.5 * now.Size && gap < now.Size && (char.IsAsciiDigit(s[0]) || s[0] is '*' or '†' or '‡' or '-' or '−' or ',' && dropping) && now.Text.Length > 0)
                 {
-                    int word = 0;
-                    for (int i = now.Text.Length - 1; i >= 0 && char.IsLetter(now.Text[i]); i--) word++;
-                    if (dropping || word >= 3 || now.Text.Length > 0 && (Ends(now.Text[^1]) || now.Text[^1] == ',')) { dropping = true; mark.Append(s); now.End = Math.Max(now.End, end); space = false; continue; }
+                    dropping = true;
+                    mark.Append(s);
+                    now.End = Math.Max(now.End, end);
+                    space = false;
+                    continue;
                 }
                 else if (dropping)
                 {
@@ -191,6 +223,7 @@ public static partial class SpeakText
             space = false;
         }
         Marked();
+        Settle(r, page.Height, marks, row, left);
         r.RemoveAll(l => string.IsNullOrWhiteSpace(l.Text.ToString()));
         left.Add(LeftOut.Sideways, wordsAside);
         if (page.Letters.Count > Most) left.Add(LeftOut.PartPages, 1);
@@ -296,10 +329,14 @@ public static partial class SpeakText
         var para = new StringBuilder();
         Line? last = null;
         bool head = false;
+        // the text of pictures passed since the paragraph began: it follows it, no sentence is torn apart
+        var passed = new List<string>();
         void Close()
         {
             if (para.Length > 0) r.Add(new(head && para.Length < 200 ? 4 : 0, para.ToString()));
             para.Clear();
+            r.AddRange(passed.Select(t => new Block(0, t)));
+            passed.Clear();
         }
         for (int p = 0; p < pages.Count; p++)
         {
@@ -315,8 +352,14 @@ public static partial class SpeakText
             double left = pages[p].Count > 0 ? pages[p].Select(l => l.X).Order().ElementAt(pages[p].Count / 4) : 0;
             double wide = pages[p].Count > 0 ? pages[p].Max(l => l.End) : 0;
             bool first = true;
+            var pictures = new Queue<Spot>(sheets[p].Spots.OrderBy(s => s.Y));
+            void Pass(double above)
+            {
+                while (pictures.TryPeek(out var s) && (s.Big ? s.Y : s.Y + s.H / 2) <= above) { passed.AddRange(pictures.Dequeue().Text); if (s.Big || para.Length == 0 || Ends(para[^1]) || pages[p].Count == 0) Close(); }
+            }
             foreach (var l in pages[p])
             {
+                Pass(sheets[p].Height - l.Y - (sheets[p].Spots.Any(s => s.Big) ? sheets[p].Height * .15 : 0));
                 var t = l.Text.ToString().Trim();
                 if (last != null)
                 {
@@ -335,6 +378,7 @@ public static partial class SpeakText
                 last = l;
                 first = false;
             }
+            Pass(double.MaxValue);
         }
         Close();
         // a bookmark names what stands on the page anyway: only one of the two is read

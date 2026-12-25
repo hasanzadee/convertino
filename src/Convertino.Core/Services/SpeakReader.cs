@@ -66,7 +66,7 @@ sealed class SpeakReader : IDisposable
                 ct.ThrowIfCancellationRequested();
                 int words = SpeakLeft.Words(piece);
                 if (words == 0) { yield return ([], 0, piece.Length); continue; }
-                var (s, rate) = await speaker.Say(piece, ct);
+                var (s, rate) = await speaker.Say(voice.Model == null ? SpeakWords.Powers(piece, voice.Language) : piece, ct);
                 var heard = Speak.Trimmed(s, rate).ToArray();
                 // it was given words and stayed silent
                 if (heard.Length == 0) _left.Unread(Languages.Base(script == null ? Languages.Guess(piece) ?? voice.Language : _others[script].Language), words);
