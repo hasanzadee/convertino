@@ -11,23 +11,30 @@ public sealed class RecordingNote
 {
     static string Folder => Path.Combine(Paths.AppData, "recordings");
 
-    readonly string _file;
+    readonly HeldNote _file;
     readonly List<string> _parts = [];
+    /// <summary>The program that records a part, by number and path, for when it outlives the app.</summary>
+    readonly List<(int Pid, string Program)> _runs = [];
     public string Id { get; }
     /// <summary>What the finished file will be called, without its ending.</summary>
     public string Stem { get; }
     public IReadOnlyList<string> Parts => _parts;
+    internal IReadOnlyList<(int Pid, string Program)> Runs => _runs;
 
-    RecordingNote(string file, string stem) => (_file, Id, Stem) = (file, Path.GetFileName(file), stem);
+    RecordingNote(HeldNote file, string id, string stem) => (_file, Id, Stem) = (file, id, stem);
 
     public static RecordingNote New(string stem)
     {
-        var n = new RecordingNote(Path.Combine(Paths.Private(Folder), Guid.NewGuid().ToString("N")), stem);
+        var id = Guid.NewGuid().ToString("N");
+        var n = new RecordingNote(HeldNote.New(Path.Combine(Paths.Private(Folder), id)), id, stem);
         n.Write();
         return n;
     }
 
-    void Write() => File.WriteAllLines(_file, [Environment.ProcessId.ToString(CultureInfo.InvariantCulture), HalfMade.Began(Environment.ProcessId) ?? "", Stem, .. _parts]);
+    const string Run = "run ";
+    void Write() => _file.Write([Environment.ProcessId.ToString(CultureInfo.InvariantCulture), HalfMade.Began(Environment.ProcessId) ?? "", Stem, .. _parts, .. _runs.Select(r => $"{Run}{r.Pid.ToString(CultureInfo.InvariantCulture)} {r.Program}")]);
+
+    public void Began(int pid, string program) { _runs.Add((pid, program)); Write(); }
 
     /// <summary>A name nobody else has, in the folder of the recordings; the file is there afterwards, readable by its owner alone.</summary>
     public string Part(string ext)
@@ -38,7 +45,11 @@ public sealed class RecordingNote
         return path;
     }
 
-    public void Drop() => Media.TryDelete(_file);
+    public void Drop()
+    {
+        try { _file.Delete(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ObjectDisposedException) { Log.Info("recording: " + e.Message); }
+    }
 
     /// <summary>Those whose app is gone. Each is held open while it is worked on, so two starts never take the same one.</summary>
     internal static IEnumerable<RecordingNote> Left()
@@ -47,22 +58,23 @@ public sealed class RecordingNote
         foreach (var f in Directory.GetFiles(Folder))
         {
             RecordingNote? n = null;
-            FileStream? held = null;
+            // held by the app that records, if there is one
+            var held = HeldNote.Take(f);
+            if (held == null) continue;
             try
             {
-                held = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-                var l = new StreamReader(held, Encoding.UTF8, leaveOpen: true).ReadToEnd().Split('\n').Select(x => x.TrimEnd('\r')).ToList();
-                if (l.Count >= 3 && !HalfMade.Runs(l[0], l[1]))
+                var l = held.Read();
+                if (l.Length >= 3 && !HalfMade.Runs(l[0], l[1]))
                 {
                     // from here on it is this app's
-                    held.Dispose();
-                    n = new(f, l[2]);
-                    n._parts.AddRange(l.Skip(3).Where(p => p.Length > 0 && Path.GetFileName(p).StartsWith($"{n.Stem}.{n.Id[..12]}", StringComparison.Ordinal)));
+                    n = new(held, Path.GetFileName(f), l[2]);
+                    n._parts.AddRange(l.Skip(3).Where(p => p.Length > 0 && Path.GetFileName(p).StartsWith($"{n.Stem}.{n.Id[..Math.Min(12, n.Id.Length)]}", StringComparison.Ordinal)));
+                    n._runs.AddRange(l.Skip(3).Where(p => p.StartsWith(Run, StringComparison.Ordinal)).Select(p => p[Run.Length..].Split(' ', 2)).Where(p => p.Length == 2 && int.TryParse(p[0], out _)).Select(p => (int.Parse(p[0], CultureInfo.InvariantCulture), p[1])));
                     n.Write();
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Error("recordings", e); n = null; }
-            finally { held?.Dispose(); }
+            if (n == null) held.Dispose();
             if (n != null) yield return n;
         }
     }
@@ -103,7 +115,7 @@ public static partial class Recordings
                     if (n.Parts.Count == 0 || n.Parts.All(p => !File.Exists(p) || new FileInfo(p).Length == 0)) { foreach (var p in n.Parts) Remove(p); n.Drop(); continue; }
                     var (path, note) = Task.Run(() => n.Parts[0].EndsWith(PartExt, StringComparison.Ordinal) ? Complete(n, n.Parts[0], default) : Join(n, default)).GetAwaiter().GetResult();
                     Log.Info($"recording: kept an unfinished one as {path}");
-                    say?.Invoke(L.T("A recording was recovered"), L.T("Convertino was closed before it was saved. It is here: {0}", path) + (note != null ? ". " + L.Saved(note) : ""));
+                    say?.Invoke(L.T("A recording was recovered"), L.T("Convertino was closed before it was saved. It is here: {0}", path) + (note != null ? ". " + RecordSession.Said(note) : ""));
                 }
                 catch (NothingRecorded) { n.Drop(); }
                 catch (Damaged e) { say?.Invoke(L.T("A recording couldn't be recovered"), L.Saved(e.Message)); }
@@ -132,14 +144,15 @@ public static partial class Recordings
     /// <summary>What was cut off before the encoder wrote the table a player needs (Windows' and macOS' own do it at the end) is kept: a repair program may get something out of it.</summary>
     internal sealed class Damaged(string path) : IOException(L.En("The recording was cut off, so it doesn't play. What there is of it: {0}", path));
 
-    /// <summary>The first of the files with something in them, under a name that says what it is; the empty ones go.</summary>
-    static string? Broken(IEnumerable<string> parts, string stem)
+    /// <summary>The files with something in them, under a name that says what they are; the empty ones go.</summary>
+    /// <param name="least">Below this it is only the head of a file.</param>
+    static string? Broken(IEnumerable<string> parts, string stem, long least = 4_000)
     {
-        string? first = null;
+        string? all = null;
         foreach (var p in parts.Where(File.Exists))
-            if (new FileInfo(p).Length > 4_000) { var to = Claim(p, stem + " (damaged)", p.EndsWith(".mov", StringComparison.Ordinal) ? ".mov" : ".mp4"); Log.Info($"recording: kept a damaged one as {to}"); first ??= to; }
+            if (new FileInfo(p).Length > least) { var to = Claim(p, stem + " (damaged)", p.EndsWith(".mov", StringComparison.Ordinal) ? ".mov" : ".mp4"); Log.Info($"recording: kept a damaged one as {to}"); all = all == null ? to : $"{all}, {to}"; }
             else Media.TryDelete(p);
-        return first;
+        return all;
     }
 
     internal sealed class NothingRecorded() : IOException(L.En("Nothing was recorded"));
@@ -202,7 +215,7 @@ public static partial class Recordings
     internal static async Task<(string Path, string? Note)> Join(RecordingNote n, CancellationToken ct)
     {
         var good = n.Parts.Where(Whole).ToList();
-        if (good.Count == 0) { var broken = Broken(n.Parts, n.Stem); n.Drop(); throw broken != null ? new Damaged(broken) : new NothingRecorded(); }
+        if (good.Count == 0) { var broken = Broken(n.Parts, n.Stem, 0); n.Drop(); throw broken != null ? new Damaged(broken) : new NothingRecorded(); }
         if (Media.Available)
         {
             var list = Path.Combine(Paths.Temp, $"recording-{Guid.NewGuid():N}.txt");
@@ -215,17 +228,35 @@ public static partial class Recordings
                 await Media.Run(["-f", "concat", "-safe", "0", "-i", list, "-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-movflags", "+faststart", "-f", "mp4", whole.Path], 0, null, ct);
                 Verify(whole.Path, good, Media.FFprobe != null && good.Any(Media.HasAudio));
                 var path = whole.Finish();
-                foreach (var p in n.Parts) Media.TryDelete(p);
+                foreach (var p in good) Media.TryDelete(p);
+                var gone = Unread(n, good);
                 n.Drop();
-                return (path, null);
+                return (path, gone);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException) { Log.Error("recording: join", ex); }
             finally { Media.TryDelete(list); }
         }
         var kept = good.Select(p => Claim(p, n.Stem, Path.GetExtension(p))).ToList();
-        foreach (var p in n.Parts.Except(good)) Media.TryDelete(p);
+        var missing = Unread(n, good);
         n.Drop();
-        return (kept[0], kept.Count > 1 ? L.En("Its parts couldn't be put into one file, so all are kept in {1}: {0}", string.Join(", ", kept.Select(Path.GetFileName)), Folder) : null);
+        return (kept[0], RecordSession.Both(missing, kept.Count > 1 ? L.En("Its parts couldn't be put into one file, so all are kept in {1}: {0}", string.Join(", ", kept.Select(Path.GetFileName)), Folder) : null));
+    }
+
+    /// <summary>The stretches that aren't in the video: which they are and where what there is of them is kept. None is ever deleted.</summary>
+    static string? Unread(RecordingNote n, IReadOnlyCollection<string> good)
+    {
+        string? all = null;
+        for (int i = 0; i < n.Parts.Count; i++)
+        {
+            var p = n.Parts[i];
+            if (good.Contains(p)) continue;
+            if (!File.Exists(p) || new FileInfo(p).Length == 0) { Media.TryDelete(p); all = RecordSession.Both(all, L.En("Part {0} of {1} is missing from the video: nothing of it was written", i + 1, n.Parts.Count)); continue; }
+            var at = p;
+            try { at = Claim(p, $"{n.Stem} (part {i + 1}, damaged)", Path.GetExtension(p)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Error("recording: a damaged part stays under its working name", e); }
+            all = RecordSession.Both(all, L.En("Part {0} of {1} can't be read, so it isn't in the video. It is kept here: {2}", i + 1, n.Parts.Count, at));
+        }
+        return all;
     }
 
     /// <summary>Is everything in it? Only then may the files it was made of go.</summary>

@@ -15,6 +15,7 @@ public sealed class HalfMade : IDisposable
     readonly string _dir, _name, _ext, _note;
     readonly bool _folder;
     bool _done;
+    HeldNote? _held;
 
     /// <summary>Write here. The name says nothing of the format, so ffmpeg has to be told.</summary>
     public string Path { get; }
@@ -29,7 +30,8 @@ public sealed class HalfMade : IDisposable
         try
         {
             Paths.Private(List);
-            File.WriteAllLines(_note, [Environment.ProcessId.ToString(CultureInfo.InvariantCulture), Began(Environment.ProcessId) ?? "", Path]);
+            _held = HeldNote.New(_note);
+            _held.Write([Environment.ProcessId.ToString(CultureInfo.InvariantCulture), Began(Environment.ProcessId) ?? "", Path]);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Info("unfinished: " + e.Message); }
         if (folder) Directory.CreateDirectory(Path);
@@ -66,7 +68,7 @@ public sealed class HalfMade : IDisposable
         better.Forget();
     }
 
-    void Forget() { try { File.Delete(_note); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+    void Forget() { _held?.Dispose(); try { File.Delete(_note); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
 
     static void Remove(string path)
     {
@@ -79,7 +81,7 @@ public sealed class HalfMade : IDisposable
         if (_done) return;
         _done = true;
         try { Remove(Path); Forget(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Info("unfinished: " + e.Message); } // the note stays, the next start tries again
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _held?.Dispose(); Log.Info("unfinished: " + e.Message); } // the note stays, the next start tries again
     }
 
     /// <summary>When a program began, which tells it from a later one with the same number; null when it isn't running.</summary>
@@ -90,7 +92,10 @@ public sealed class HalfMade : IDisposable
         catch (System.ComponentModel.Win32Exception) { return "?"; }
     }
 
-    /// <summary>Is the program that wrote these two still running? In doubt, yes.</summary>
+    /// <summary>
+    /// Is the program that wrote these two still running? In doubt, yes. Only the second question: a clock that was set and a
+    /// container with processes of its own make it say no, so <see cref="HeldNote"/> is asked first.
+    /// </summary>
     internal static bool Runs(string pid, string began) => int.TryParse(pid, NumberStyles.None, CultureInfo.InvariantCulture, out var p) && Began(p) is { } now && (now == "?" || began.Length == 0 || Math.Abs(long.Parse(now) - (long.TryParse(began, out var b) ? b : 0)) < TimeSpan.TicksPerSecond * 2);
 
     /// <summary>Clears away what a killed app left half-made. Only paths it wrote down itself, only names it gives.</summary>
@@ -100,15 +105,57 @@ public sealed class HalfMade : IDisposable
         foreach (var note in Directory.GetFiles(List))
             try
             {
-                var l = File.ReadAllLines(note);
-                if (l.Length < 3) { if (File.GetLastWriteTimeUtc(note) < DateTime.UtcNow.AddMinutes(-5)) File.Delete(note); continue; }
+                // whoever still works holds it, on this computer or in a container that shares the folder
+                using var held = HeldNote.Take(note);
+                if (held == null) continue;
+                var l = held.Read();
+                if (l.Length < 3) { if (File.GetLastWriteTimeUtc(note) < DateTime.UtcNow.AddMinutes(-5)) held.Delete(); continue; }
                 if (Runs(l[0], l[1])) continue;
                 var name = System.IO.Path.GetFileName(l[2]);
                 if (name == Start + System.IO.Path.GetFileName(note) + End && (File.Exists(l[2]) || Directory.Exists(l[2]))) { Remove(l[2]); Log.Info("cleared away a half-made file"); }
-                File.Delete(note);
+                held.Delete();
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Info("unfinished: " + e.Message); }
     }
+}
+
+/// <summary>
+/// A note about unfinished work, kept open and locked as long as somebody works on it. The system lets go of the lock when
+/// the program ends, however it ends; no clock and no number of a process is needed to know that it did.
+/// </summary>
+sealed class HeldNote(FileStream file, string path) : IDisposable
+{
+    public static HeldNote New(string path) => new(new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None), path);
+
+    /// <summary>Null while somebody else holds it, or when it's gone.</summary>
+    public static HeldNote? Take(string path)
+    {
+        try { return new(new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None), path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    public void Write(IEnumerable<string> lines)
+    {
+        file.SetLength(0);
+        file.Write(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', lines) + "\n"));
+        file.Flush(true);
+    }
+
+    public string[] Read()
+    {
+        file.Position = 0;
+        using var r = new StreamReader(file, System.Text.Encoding.UTF8, leaveOpen: true);
+        return [.. r.ReadToEnd().TrimEnd('\n', '\r').Split('\n').Select(l => l.TrimEnd('\r'))];
+    }
+
+    public void Delete()
+    {
+        // elsewhere it goes while it is still held, so nobody can take it in between; Windows wants it closed first
+        if (OperatingSystem.IsWindows()) { Dispose(); File.Delete(path); }
+        else { File.Delete(path); Dispose(); }
+    }
+
+    public void Dispose() => file.Dispose();
 }
 
 /// <summary>For tests: makes one step fail that a computer in good health hardly ever fails at. CONVERTINO_FAULT=marks,join</summary>

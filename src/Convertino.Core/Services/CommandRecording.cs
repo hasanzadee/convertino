@@ -10,13 +10,14 @@ namespace Convertino.Services;
 /// it must never outlive this one: a small shell loop beside it ends it when Convertino is gone or the time is up.
 /// </summary>
 /// <param name="program">Full path.</param>
-/// <param name="args">Its arguments for a file, which has to be among them: by that path, which nothing else has, it is known again.</param>
+/// <param name="args">Its arguments for a file, which has to be among them: by its number, its program and that path it is known again.</param>
 public sealed class CommandRecording(string program, Func<string, IEnumerable<string>> args, RecordOptions options, TimeSpan? limit = null) : IRecording
 {
     [DllImport("libc", SetLastError = true)] static extern int kill(int pid, int signal);
     const int Interrupt = 2;
     internal const string PartExt = ".part.mov";
 
+    // The ends of its lines are set where it is used: from a checkout with CRLF the shell would find no "done".
     // $$ stays the same through exec, so the loop watches the program itself. It looks at the command line before each signal:
     // a number can pass to another process, the path of the file can't
     const string Watch = """
@@ -27,8 +28,11 @@ public sealed class CommandRecording(string program, Func<string, IEnumerable<st
           n=0
           while mine; do
             if [ "$(ps -o ppid= -p $me | tr -d ' ')" != "$app" ] || [ $n -ge $limit ]; then
-              kill -INT $me; i=0
-              while mine && [ $i -lt 10 ]; do sleep 1; i=$((i+1)); done
+              kill -INT $me; i=0; all=0; was=
+              while mine && [ $i -lt 30 ] && [ $all -lt 600 ]; do
+                sleep 1; i=$((i+1)); all=$((all+1)); now=$(wc -c < "$file")
+                if [ "$now" != "$was" ]; then was=$now; i=0; fi
+              done
               if mine; then kill -KILL $me; fi
               exit 0
             fi
@@ -45,6 +49,8 @@ public sealed class CommandRecording(string program, Func<string, IEnumerable<st
     readonly TimeSpan _most = limit ?? (options.Gif ? Recorder.MostGif : Recorder.MostVideo);
     Process? _p;
     Timer? _check;
+    /// <summary>The stretches that are being finished.</summary>
+    readonly List<Task> _ends = [];
     bool _paused, _stopping;
 
     public TimeSpan Elapsed => _clock.Elapsed;
@@ -72,7 +78,7 @@ public sealed class CommandRecording(string program, Func<string, IEnumerable<st
         int most = (int)Math.Ceiling((_most - _clock.Elapsed).TotalSeconds) + 5;
         // standard input stays open and empty: some of these programs stop at the first key
         var psi = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in (string[])["-c", Watch, "convertino-recording", Environment.ProcessId.ToString(CultureInfo.InvariantCulture), most.ToString(CultureInfo.InvariantCulture), part, program, .. args(part)]) psi.ArgumentList.Add(a);
+        foreach (var a in (string[])["-c", Watch.ReplaceLineEndings("\n"), "convertino-recording", Environment.ProcessId.ToString(CultureInfo.InvariantCulture), most.ToString(CultureInfo.InvariantCulture), part, program, .. args(part)]) psi.ArgumentList.Add(a);
         var p = Process.Start(psi)!;
         p.OutputDataReceived += (_, _) => { };
         p.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) Log.Info(Path.GetFileName(program) + ": " + e.Data); };
@@ -81,15 +87,31 @@ public sealed class CommandRecording(string program, Func<string, IEnumerable<st
         p.EnableRaisingEvents = true;
         p.Exited += (_, _) => { lock (_gate) if (_p == p && !_paused) { _clock.Stop(); _ended.TrySetResult(); } };
         _p = p;
+        _note.Began(p.Id, program);
         _clock.Start();
     }
 
     /// <summary>It ends on Ctrl+C and writes the file then.</summary>
-    static void End(Process p)
+    static void End(Process p, string file)
     {
-        if (p.HasExited) return;
-        kill(p.Id, Interrupt);
-        if (!p.WaitForExit(15_000)) p.Kill();
+        if (!p.HasExited) Finish(p.Id, file, () => p.HasExited);
+    }
+
+    /// <summary>Asks it to end and gives it the time it needs: a long stretch takes a while to be finished. Ended by force only when it writes nothing for a minute.</summary>
+    static void Finish(int pid, string file, Func<bool> gone)
+    {
+        kill(pid, Interrupt);
+        long was = -1;
+        Stopwatch still = Stopwatch.StartNew(), all = Stopwatch.StartNew();
+        while (!gone())
+        {
+            Thread.Sleep(250);
+            long now = File.Exists(file) ? new FileInfo(file).Length : 0;
+            if (now != was) { was = now; still.Restart(); }
+            if (still.Elapsed.TotalSeconds < 60 && all.Elapsed.TotalMinutes < 10) continue;
+            if (!gone()) { Log.Info($"recording: {pid} doesn't end, so it is stopped"); kill(pid, 9); }
+            return;
+        }
     }
 
     void Check()
@@ -109,8 +131,9 @@ public sealed class CommandRecording(string program, Func<string, IEnumerable<st
             _paused = true;
             _clock.Stop();
             (p, _p) = (_p, null);
+            var part = _note.Parts[^1];
+            _ends.Add(Task.Run(() => End(p, part)));
         }
-        Task.Run(() => End(p));
     }
 
     public void Resume()
@@ -134,19 +157,19 @@ public sealed class CommandRecording(string program, Func<string, IEnumerable<st
             _check?.Dispose();
             (p, _p) = (_p, null);
         }
-        Task.Run(() => { try { if (p != null) End(p); } finally { _ended.TrySetResult(); } });
+        Task.Run(() => { try { if (p != null) End(p, _note.Parts[^1]); } finally { _ended.TrySetResult(); } });
     }
 
     public async Task<string> Save(CancellationToken ct = default)
     {
         Stop();
         await Ended;
-        // a paused stretch may still be writing its last pictures
-        for (int i = 0; i < 100 && _note.Parts.Any(p => !Recordings.Whole(p)); i++) await Task.Delay(100, ct);
+        // a paused stretch may still be writing its last pictures: however long that takes, it belongs to the video
+        await Task.WhenAll(_ends).WaitAsync(ct);
         foreach (var p in _note.Parts) Recordings.Shut(p);
         var (path, note) = await Recordings.Join(_note, ct);
         Note = RecordSession.Both(Note, note);
-        if (!options.Gif || note != null || !Media.Available) return path;
+        if (!options.Gif || note != null && path.EndsWith(".mov", StringComparison.Ordinal) || !Media.Available) return path;
         try { path = await Recordings.GifOf(path, ct); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -160,40 +183,42 @@ public sealed class CommandRecording(string program, Func<string, IEnumerable<st
     {
         Stop();
         await Ended;
+        await Task.WhenAll(_ends);
         foreach (var p in _note.Parts) Media.TryDelete(p);
         _note.Drop();
     }
 
     /// <summary>
     /// At the start: a program that still records for an app that is gone. The loop beside it should have ended it; this is for
-    /// when that was killed, too. Only a process whose command line names a file from one of our own notes is touched.
+    /// when that was killed, too. Only the very process a note names is touched, and only while it is that program with that file.
     /// </summary>
     internal static void StopLeft(IEnumerable<RecordingNote> left)
     {
         if (OperatingSystem.IsWindows()) return;
-        var files = left.SelectMany(n => n.Parts).Where(p => p.EndsWith(PartExt, StringComparison.Ordinal)).ToList();
-        if (files.Count == 0) return;
-        foreach (int signal in new[] { Interrupt, 9 })
-        {
-            for (int tries = 0; tries < 10; tries++)
-            {
-                var ours = Running().Where(r => files.Any(f => r.Command.Contains(f, StringComparison.Ordinal))).ToList();
-                if (ours.Count == 0) return;
-                if (tries == 0) foreach (var r in ours) { Log.Info($"recording: ended a leftover, {r.Pid}"); kill(r.Pid, signal); }
-                Thread.Sleep(500);
-            }
-        }
+        foreach (var n in left)
+            foreach (var (pid, by) in n.Runs)
+                if (n.Parts.FirstOrDefault(f => Is(pid, by, f)) is { } file) { Log.Info($"recording: ends a leftover, {pid}"); Finish(pid, file, () => !Is(pid, by, file)); }
     }
 
-    static List<(int Pid, string Command)> Running()
+    /// <summary>Is this process the program, not only something with its file among the arguments (an editor, tail, a player)?</summary>
+    static bool Is(int pid, string program, string file)
+    {
+        var id = pid.ToString(CultureInfo.InvariantCulture);
+        if (!Ps("-ww", "-o", "command=", "-p", id).Contains(file, StringComparison.Ordinal)) return false;
+        static string Real(string path) { try { return File.ResolveLinkTarget(path, true)?.FullName ?? path; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; } }
+        var runs = OperatingSystem.IsLinux() ? Real($"/proc/{id}/exe") : Ps("-o", "comm=", "-p", id);
+        return runs.Length > 0 && (runs == program || runs == Real(program));
+    }
+
+    static string Ps(params string[] args)
     {
         try
         {
-            using var p = Process.Start(new ProcessStartInfo("/bin/ps", ["-axww", "-o", "pid=,command="]) { UseShellExecute = false, RedirectStandardOutput = true })!;
+            using var p = Process.Start(new ProcessStartInfo("/bin/ps", args) { UseShellExecute = false, RedirectStandardOutput = true })!;
             var text = p.StandardOutput.ReadToEnd();
             p.WaitForExit();
-            return [.. text.Split('\n').Select(l => l.Trim().Split(' ', 2)).Where(l => l.Length == 2 && int.TryParse(l[0], out _)).Select(l => (int.Parse(l[0]), l[1]))];
+            return text.Trim();
         }
-        catch (System.ComponentModel.Win32Exception e) { Log.Info("ps: " + e.Message); return []; }
+        catch (System.ComponentModel.Win32Exception e) { Log.Info("ps: " + e.Message); return ""; }
     }
 }

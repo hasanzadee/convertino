@@ -28,6 +28,7 @@ public sealed class ToastWindow : Window
     readonly TextBlock _glyph;
     readonly TextBlock _title;
     readonly TextBlock _sub;
+    readonly ScrollViewer _scroll;
     readonly Border _barTrack;
     readonly Border _bar;
     readonly Button _close;
@@ -37,6 +38,7 @@ public sealed class ToastWindow : Window
     readonly TranslateTransform _slide = new();
     readonly DispatcherTimer _life = new();
     bool _closing, _asking;
+    public bool Asks => _asking;
 
     public IntPtr Hwnd { get; private set; }
     public POINT Anchor { get; init; }
@@ -111,7 +113,9 @@ public sealed class ToastWindow : Window
             Background = new SolidColorBrush(Color.FromArgb(40, t.SubText.R, t.SubText.G, t.SubText.B)),
             Child = _bar, ClipToBounds = true,
         };
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0), Children = { _title, _sub, _barTrack } };
+        _scroll = new ScrollViewer { Content = _sub, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
+        _scroll.Resources.Add(typeof(System.Windows.Controls.Primitives.ScrollBar), Editors.PdfEditors.ThinBar.Value);
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0), Children = { _title, _scroll, _barTrack } };
 
         _folder = IconButton("", L.T("Show in folder"));
         _folder.Click += (_, _) => { if (Outputs.Count > 0) Shell.Reveal(Outputs[0]); Dismiss(); };
@@ -183,9 +187,9 @@ public sealed class ToastWindow : Window
         };
     }
 
-    static Button? FindButton(DependencyObject d)
+    static DependencyObject? FindButton(DependencyObject d)
     {
-        while (d != null) { if (d is Button b) return b; d = VisualTreeHelper.GetParent(d); }
+        while (d != null) { if (d is Button or System.Windows.Controls.Primitives.ScrollBar) return d; d = VisualTreeHelper.GetParent(d); }
         return null;
     }
 
@@ -260,11 +264,9 @@ public sealed class ToastWindow : Window
         s.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
     }
 
-    /// <summary>The text may take three lines, and stays long enough to read them.</summary>
+    /// <summary>Stays long enough to read three lines.</summary>
     public void Wrap()
     {
-        _sub.TextWrapping = TextWrapping.Wrap;
-        _sub.MaxHeight = 49;
         _life.Interval = TimeSpan.FromSeconds(12);
     }
 
@@ -292,19 +294,20 @@ public sealed class ToastWindow : Window
     }
 
     /// <summary>
-    /// A text that is longer than its line makes the card taller, up to nine lines: what was left out or where a file went has
-    /// to be readable, not end in dots. Short ones look as ever.
+    /// A text that is longer than its line makes the card taller, up to nine lines, and what is longer still can be scrolled: what
+    /// was left out or where a file went has to be readable, not end in dots. Short ones look as ever.
     /// </summary>
     void Fit()
     {
         var any = new Size(double.PositiveInfinity, double.PositiveInfinity);
         _sub.TextWrapping = TextWrapping.Wrap;
-        _sub.MaxHeight = 9 * 16 + 2;
+        const double most = 9 * 16 + 2;
+        _scroll.MaxHeight = most;
         _buttons.Measure(any);
         var room = new Size(CardW - 2 - 24 - 42 - 18 - _buttons.DesiredSize.Width, double.PositiveInfinity);
         _title.Measure(room);
         _sub.Measure(room);
-        Tall = Math.Max(CardH, Math.Ceiling(_title.DesiredSize.Height + _sub.DesiredSize.Height) + 22);
+        Tall = Math.Max(CardH, Math.Ceiling(_title.DesiredSize.Height + Math.Min(most, _sub.DesiredSize.Height)) + 22);
         _card.Height = Tall;
         Height = Tall + Margin_ * 2;
         _layers.Clip = new RectangleGeometry(new Rect(0, 0, CardW - 2, Tall - 2), 15, 15);
@@ -370,7 +373,8 @@ public static class Toasts
     public static void Show(ToastWindow w)
     {
         Live.Add(w);
-        var (rect, _) = SlotRect(w, Live.Count - 1);
+        Reflow();
+        var rect = Rects()[^1];
         var cardPx = Inset(rect, w);
         w.SetBackdrop(Backdrop.Capture(cardPx, 4, 6, 1.3));
         new WindowInteropHelper(w).EnsureHandle();
@@ -388,24 +392,27 @@ public static class Toasts
         return new RECT { Left = r.Left + m, Top = r.Top + m, Right = r.Right - m, Bottom = r.Bottom - m };
     }
 
-    static (RECT, double) SlotRect(ToastWindow card, int slot)
+    static List<RECT> Rects()
     {
-        var (work, _, scale) = Win32.MonitorAt(card.Anchor);
-        int w = (int)Math.Round((ToastWindow.CardW + ToastWindow.Margin_ * 2) * scale);
-        int h = (int)Math.Round((card.Tall + ToastWindow.Margin_ * 2) * scale);
-        int below = (int)Math.Round(Live.Take(slot).Sum(t => t.Tall + 10) * scale);
-        int x = work.Right - w + (int)(4 * scale);
-        int y = work.Bottom - h + (int)(4 * scale) - below;
-        return (new RECT { Left = x, Top = y, Right = x + w, Bottom = y + h }, scale);
+        var on = Live.Select(t => { var (work, _, scale) = Win32.MonitorAt(t.Anchor); return (Work: work, Scale: scale, t.Tall, t.Asks); }).ToList();
+        var at = Services.CardStack.Place([.. on.Select(c =>
+        {
+            int Px(double x) => (int)Math.Round(x * c.Scale);
+            return new Services.CardStack.Card(new(c.Work.Left, c.Work.Top, c.Work.Width, c.Work.Height), Px(ToastWindow.CardW), Px(c.Tall), Px(14), Px(10), c.Asks);
+        })]);
+        // around the card is room for its shadow
+        return [.. on.Select((c, i) =>
+        {
+            int m = (int)Math.Round(ToastWindow.Margin_ * c.Scale), x = at[i].X - m, y = at[i].Y - m;
+            return new RECT { Left = x, Top = y, Right = x + (int)Math.Round((ToastWindow.CardW + ToastWindow.Margin_ * 2) * c.Scale), Bottom = y + (int)Math.Round((c.Tall + ToastWindow.Margin_ * 2) * c.Scale) };
+        })];
     }
 
     internal static void Reflow()
     {
+        var at = Rects();
         for (int i = 0; i < Live.Count; i++)
-        {
-            var (r, _) = SlotRect(Live[i], i);
             if (Live[i].Hwnd != IntPtr.Zero)
-                Win32.SetWindowPos(Live[i].Hwnd, Win32.HWND_TOPMOST, r.Left, r.Top, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
-        }
+                Win32.SetWindowPos(Live[i].Hwnd, Win32.HWND_TOPMOST, at[i].Left, at[i].Top, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
     }
 }

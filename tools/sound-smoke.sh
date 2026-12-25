@@ -133,6 +133,56 @@ open('goth.txt', 'w', encoding='utf-8').write(goth * 8)
 open('half.txt', 'w', encoding='utf-8').write('This is the first paragraph of an English text.\n\n' + goth * 8 + '\n\nThis is the end of it.')
 open('zh.txt', 'w', encoding='utf-8').write('\u8fd9\u662f\u4e00\u4e2a\u4e2d\u6587\u53e5\u5b50\uff0c\u5e94\u8be5\u88ab\u6717\u8bfb\u51fa\u6765\u3002')
 open('mix.txt', 'w', encoding='utf-8').write('This is the first paragraph of the English document.\n\n\u042d\u0442\u043e \u0440\u0443\u0441\u0441\u043a\u0438\u0439 \u0430\u0431\u0437\u0430\u0446 \u043f\u043e\u0441\u0440\u0435\u0434\u0438 \u0430\u043d\u0433\u043b\u0438\u0439\u0441\u043a\u043e\u0433\u043e \u0434\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u0430.\n\nThis is the end.')
+# ---- pictures with text on them: a scan in strips under a stamp, one in a letter, in Word, in a book, on a slide; a logo, a rule
+import struct, zlib
+W8 = 95; bits = zlib.decompress(scan); rows = [bits[i * W8:(i + 1) * W8] for i in range(127)]
+def png(rows):
+    c = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
+    return b'\x89PNG\r\n\x1a\n' + c(b'IHDR', struct.pack('>IIBBBBB', 759, len(rows), 1, 0, 0, 0, 0)) + c(b'IDAT', zlib.compress(b''.join(b'\0' + r for r in rows))) + c(b'IEND', b'')
+picture = png(rows)
+def pictures(name, pages):
+    # a page: lines of text (x, y, size, words) and strips of the scan (x, y, width, height, first row, rows)
+    objs = [b'<</Type/Catalog/Pages 2 0 R>>', b'', b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>']; kids = []
+    for text, strips in pages:
+        n = len(objs); c = b''.join(b'BT /F %d Tf %d %d Td (%s) Tj ET\n' % (z, x, y, t.encode()) for x, y, z, t in text) + b''.join(b'q %f 0 0 %f %f %f cm /I%d Do Q\n' % (w, h, x, y, i) for i, (x, y, w, h, *_) in enumerate(strips))
+        kids.append(n + 2); objs.append(stream(c))
+        objs.append(b'<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents %d 0 R/Resources<</Font<</F 3 0 R>>/XObject<<%s>>>>>>' % (n + 1, b''.join(b'/I%d %d 0 R' % (i, n + 3 + i) for i in range(len(strips)))))
+        for *_, a, k in strips: objs.append(stream(zlib.compress(b''.join(rows[a:a + k])), b'/Type/XObject/Subtype/Image/Width 759/Height %d/BitsPerComponent 1/ColorSpace/DeviceGray/Filter/FlateDecode' % k))
+    objs[1] = b'<</Type/Pages/Count %d/Kids[%s]>>' % (len(kids), b' '.join(b'%d 0 R' % k for k in kids))
+    out, at = b'%PDF-1.7\n', []
+    for n, o in enumerate(objs, 1): at.append(len(out)); out += b'%d 0 obj\n' % n + o + b'\nendobj\n'
+    x = len(out); open(name, 'wb').write(out + b'xref\n0 %d\n0000000000 65535 f \n' % (len(objs) + 1) + b''.join(b'%010d 00000 n \n' % a for a in at) + b'trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n' % (len(objs) + 1, x))
+strips = [(20, 790 - 93 * (i + 1), 555, 93, 0, 127) for i in range(8)]
+word = lambda n: [(60, 760 - 16 * i, 11, 'The letter goes on with one more ordinary line of words number %d here.' % i) for i in range(n)]
+pictures('strips.pdf', [(word(3), []), ([(60, 815, 9, 'Case 1:24-cv-00512 Document 33 Filed 03/04/24 Page 2 of 3')], strips), (word(3), [])])
+pictures('letter.pdf', [(word(14) + [(60, 300, 11, 'The end of the letter.')], [(60, 400, 480, 80, 0, 127), (60, 385, 480, 2, 0, 1), (500, 790, 20, 20, 0, 40)])])
+pictures('head.pdf', [(word(4), [(400, 780, 120, 40, 0, 3)]) for _ in range(4)])
+W, A, R = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'http://schemas.openxmlformats.org/drawingml/2006/main', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+rels = lambda *r: '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + ''.join(f'<Relationship Id="{i}" Type="{R}/{t}" Target="{x}"/>' for i, t, x in r) + '</Relationships>'
+def drawing(data, cx=4800000, cy=800000): return f'<w:p><w:r><w:drawing><i:inline xmlns:i="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><i:extent cx="{cx}" cy="{cy}"/><a:graphic><a:graphicData uri="x">{data}</a:graphicData></a:graphic></i:inline></w:drawing></w:r></w:p>'
+with zipfile.ZipFile('pics.docx', 'w') as z:
+    z.writestr('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/></Types>')
+    z.writestr('_rels/.rels', rels(('a', 'officeDocument', 'word/document.xml')))
+    z.writestr('word/_rels/document.xml.rels', rels(('p', 'image', 'media/a.png'), ('b', 'image', 'media/b.png'), ('d', 'diagramData', 'diagrams/data1.xml')))
+    z.writestr('word/media/a.png', picture); z.writestr('word/media/b.png', png(rows[:12]))
+    z.writestr('word/diagrams/data1.xml', f'<d:dataModel xmlns:d="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:a="{A}"><d:ptLst><d:pt modelId="0" type="doc"/>' + ''.join(f'<d:pt modelId="{i}"><d:t><a:p><a:r><a:t>{t}</a:t></a:r></a:p></d:t></d:pt>' for i, t in ((1, 'Plan the work'), (2, 'Do the work'))) + '</d:ptLst></d:dataModel>')
+    run = lambda t, up='': f'<w:r>{"<w:rPr><w:vertAlign w:val=%ssuperscript%s/></w:rPr>" % (chr(34), chr(34)) if up else ""}<w:t xml:space="preserve">{t}</w:t></w:r>'
+    z.writestr('word/document.xml', f'<w:document xmlns:w="{W}" xmlns:a="{A}" xmlns:r="{R}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body><w:p>' + run('About 10') + run('6', 'up') + run(' people on an area') + run('2', 'up') + run(' of 5 m') + run('2', 'up') + run('.') + '</w:p>'
+        + drawing('<pic:blipFill xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><a:blip r:embed="p"/></pic:blipFill>') + drawing('<pic:blipFill xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><a:blip r:embed="b"/></pic:blipFill>')
+        + drawing('<d:relIds xmlns:d="http://schemas.openxmlformats.org/drawingml/2006/diagram" r:dm="d"/>') + '<w:p><m:oMath><m:r><m:t>x=</m:t></m:r><m:sSup><m:e><m:r><m:t>10</m:t></m:r></m:e><m:sup><m:r><m:t>6</m:t></m:r></m:sup></m:sSup></m:oMath></w:p><w:p><w:r><w:t>The last line.</w:t></w:r></w:p></w:body></w:document>')
+with zipfile.ZipFile('hidden.pptx', 'w') as z:
+    P = 'http://schemas.openxmlformats.org/presentationml/2006/main'; n = (1, 2, 3)
+    z.writestr('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>'); z.writestr('_rels/.rels', rels(('a', 'officeDocument', 'ppt/presentation.xml')))
+    z.writestr('ppt/_rels/presentation.xml.rels', rels(*((f's{i}', 'slide', f'slides/slide{i}.xml') for i in n)))
+    z.writestr('ppt/presentation.xml', f'<p:presentation xmlns:p="{P}" xmlns:r="{R}"><p:sldIdLst>' + ''.join(f'<p:sldId id="{255 + i}" r:id="s{i}"/>' for i in n) + '</p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>')
+    for i in n: z.writestr(f'ppt/slides/slide{i}.xml', f'<p:sld xmlns:p="{P}" xmlns:a="{A}"{" show=%s0%s" % (chr(34), chr(34)) if i == 2 else ""}><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="x"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="5000000" cy="900000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:t>Words of slide number {i}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>')
+data = 'data:image/png;base64,' + base64.b64encode(picture).decode()
+epub('pics.epub', [f'<h1>One</h1><p>Before it.</p><p><img src="{data}" alt=""/></p><p>After it.</p>', '<h1>Two</h1><p>He had 10<sup>6</sup> reasons.</p>'])
+open('raised.html', 'w', encoding='utf-8').write('<body><p>About 10<sup>6</sup> people, 10<sup>-6</sup> m, area<sup>2</sup>, 5 m<sup>2</sup>, 10<sub>2</sub>.</p><p>A note<sup>1</sup> and another<sup>2</sup>, 5<sup>1</sup>/<sub>2</sub> cups on the 5<sup>th</sup>.</p>'
+    '<math><msup><mn>10</mn><mn>6</mn></msup></math><p><img src="gone.png" width="400" height="300"><img src="dot.gif" width="1" height="1"></p></body>')
+open('sjis.txt', 'wb').write('これは日本語の文章です。きょうは天気がいいので、散歩に行きます。\r\n漢字とカタカナもあります。\r\n'.encode('cp932'))
+open('body.fb2', 'w', encoding='utf-8').write(fb % ('<body><title><p>K</p></title>' + ''.join(f'<section><title><p>Part {i}</p></title><p>Story number {i} goes here.</p></section>' for i in range(1, 4)) + '</body>'))
+open('ru1251.txt', 'wb').write('Сегодня хорошая погода, мы идём гулять.'.encode('cp1251'))
 E
 
 echo "== what is read"
@@ -140,7 +190,7 @@ reads tales.pdf
 has tales.pdf "Chapter one"; has tales.pdf "he never once complained about the cold wind"; has tales.pdf "The boats came home before the storm."
 hasnt tales.pdf "HARBOUR TALES"; hasnt tales.pdf "- 1"; hasnt tales.pdf "nobody wants to hear"
 [ "$(grep -c '^== Chapter' tales.pdf.said)" = 2 ] || { cat tales.pdf.said; fail "two chapters in the PDF"; }; echo "ok   chapters of a PDF"
-reads page.html; has page.html "Flour and water make a dough. Area: 5 m2."; has page.html "Bread at home"
+reads page.html; has page.html "Flour and water make a dough. Area: 5 m²."; has page.html "Bread at home"
 for x in codeword Shop "hidden words" Cookies color; do hasnt page.html "$x"; done
 reads film.srt; has film.srt "Where were you last night?"; has film.srt "At the harbour."; hasnt film.srt "slams"; hasnt film.srt "00:"
 reads book.epub; [ "$(grep -c '^== The ' book.epub.said)" = 3 ] || { cat book.epub.said; fail "three chapters"; }; echo "ok   chapters of a book"
@@ -166,6 +216,20 @@ grep -q "notes" kniga.fb2.left || fail "the notes of the book aren't mentioned"
 reads scanmid.pdf; has scanmid.pdf "The first page is ordinary text"; has scanmid.pdf "The third page is ordinary text"
 if grep -qi "scanned page says that the harbour" scanmid.pdf.said; then echo "ok   the scanned page between them is read"
 else grep -qi "page" scanmid.pdf.left || { cat scanmid.pdf.said scanmid.pdf.left; fail "a scanned page is lost without a word"; }; echo "ok   no text recognition here: $(tr -d '\r' < scanmid.pdf.left)"; fi
+# text on a picture is read, or it is said that there is one nobody could read
+sees() { reads "$1"; if grep -qi "scanned page says that the harbour" "$1.said"; then echo "ok   $1: the picture is read"; else grep -q "$2" "$1.left" || { cat "$1.said" "$1.left"; fail "a picture in $1 is lost without a word"; }; echo "ok   $1: $(tr -d '\r' < "$1.left")"; fi; }
+sees strips.pdf "parts of 1 page"; has strips.pdf "Case 1:24-cv-00512 Document 33"
+n="$(grep -ci "scanned page says" strips.pdf.said || true)"; [ "$n" = 0 ] || [ "$n" = 8 ] || fail "$n of 8 strips of a scan are read"
+sees letter.pdf "1 picture without readable text"; has letter.pdf "The end of the letter."; if grep -q "picture" letter.pdf.left; then [ "$(grep -c "1 picture " letter.pdf.left)" = 1 ] || fail "a logo and a rule count as pictures"; fi
+reads head.pdf; grep -q "1 picture without readable text" head.pdf.left || { cat head.pdf.left; fail "a letterhead on four pages is one picture"; }; echo "ok   a letterhead counts once"
+sees pics.docx "2 pictures without readable text"; grep -q "pictures\? without readable text" pics.docx.left || fail "an unreadable picture in Word isn't mentioned"
+has pics.docx "Plan the work"; has pics.docx "Do the work"; has pics.docx "The last line."
+has pics.docx "About 10⁶ people on an area² of 5 m²."; has pics.docx "x=10⁶"
+sees pics.epub "1 picture without readable text"; has pics.epub "He had 10⁶ reasons."
+same hidden.pptx "Words of slide number 1 Words of slide number 3"; left hidden.pptx "Left out: 1 hidden slide"
+same raised.html "About 10⁶ people, 10⁻⁶ m, area², 5 m², 10₂. A note and another, 5 1/2 cups on the 5th. 10⁶"; left raised.html "Left out: 1 picture without readable text, 2 marks of notes"
+same body.fb2 "K Part 1 Story number 1 goes here. Part 2 Story number 2 goes here. Part 3 Story number 3 goes here."; [ "$(grep -c '^== Part' body.fb2.said)" = 3 ] || { cat body.fb2.said; fail "chapters of a book whose title stands in its text"; }; echo "ok   three chapters under the title of the book"
+reads sjis.txt; has sjis.txt "これは日本語の文章です。"; reads ru1251.txt; has ru1251.txt "Сегодня хорошая погода, мы идём гулять."
 
 echo "== every word once, whatever the size of the pieces"
 for n in 40 200 900; do
@@ -256,6 +320,17 @@ p.send_signal(signal.SIGINT); code = p.wait(30); left = set(os.listdir('.')) - w
 print('ok   stopped half-way, nothing left' if code == 130 and not left else f'exit {code}, left {left}'); sys.exit(0 if code == 130 and not left else 1)
 E
   esac
+  case "$(uname -s)" in MINGW*|MSYS*) ;; *)
+    # the note of one that still works says a wrong time and a number nobody has, as after a change of the clock or from a container
+    cp long.txt held.txt; "$BIN" speak held.txt --lang en --voice "$V" --to wav > held.log 2>&1 & P=$!
+    for _ in $(seq 100); do n="$(ls "$W/appdata/unfinished" 2> /dev/null | head -1)"; [ -n "$n" ] && ls -A | grep -q '^\.convertino-' && break; sleep .1; done
+    [ -n "$n" ] && kill -0 $P || { cat held.log; fail "no note about unfinished work"; }
+    "$PY" -c 'import sys; f = open(sys.argv[1], "r+"); l = f.read().split("\n"); l[0] = "4999999"; l[1] = "1"; f.seek(0); f.truncate(); f.write("\n".join(l))' "$W/appdata/unfinished/$n"
+    run speak short.txt --lang en --voice "$V" --to wav; rm -f "short (2).wav"
+    ls -A | grep -q '^\.convertino-' && kill -0 $P || { cat held.log; fail "a second one took the first one's unfinished file"; }
+    kill -9 $P; wait $P 2> /dev/null || true; run speak short.txt --lang en --voice "$V" --to wav; rm -f "short (2).wav"
+    ! ls -A | grep -q '^\.convertino-' || fail "what a killed one left isn't cleared away"; echo "ok   the file of one that still works is left alone, that of a killed one goes" ;;
+  esac
   if command -v ffmpeg > /dev/null && command -v ffprobe > /dev/null; then
     for f in mp3 m4a opus; do run speak short.txt --lang en --voice "$V" --to $f; there short.$f; d="$(DUR short.$f)"; [ "$d" -ge 3 ] && [ "$d" -le 15 ] || fail "$f lasts $d"; done
     run speak short.txt --lang en --voice "$V" --to mp3 --speed 2; there "short (2).mp3"
@@ -282,7 +357,7 @@ fi
 echo "== recorder (made-up pictures)"
 "$BIN" record-selftest rec steps > steps.log 2>&1 && ! grep -q "^FAIL" steps.log || { cat steps.log; fail "steps of a recording"; }
 grep -q "computer sound are on" steps.log && grep -q "neither is remembered" steps.log || fail "what the bar says about sound"
-echo "ok   $(grep -c '^PASS' steps.log) steps: sound off each time and shown while on, shortcut in the countdown, countdown, pause, stop, Esc, cancel, places of the bar"
+echo "ok   $(grep -c '^PASS' steps.log) steps: cards on small screens, sound off each time and shown while on, shortcut in the countdown, countdown, pause, stop, Esc, cancel, places of the bar"
 modes=""; command -v ffmpeg > /dev/null && command -v ffprobe > /dev/null && modes="x gif sound"
 case "$(uname -s)" in MINGW*|MSYS*) modes="$modes builtin builtin-sound" ;; esac
 for m in $modes; do
@@ -348,11 +423,14 @@ E
   gone() { for _ in $(seq "$2"); do kill -0 "$1" 2> /dev/null || return 0; sleep 1; done; return 1; }
   begin() { "$BIN" record-selftest prog hang tool "$PY" standin.py {} "$@" > tool.log 2>&1 & P=$!; for _ in $(seq 60); do grep -q "^recording" tool.log && break; sleep .5; done; sleep 2; C="$(sed -n 's/^recording //p' tool.log)"; kill -0 "$C" || { cat tool.log; fail "the stand-in doesn't run"; }; }
   begin; kill -9 $P; wait $P 2> /dev/null || true; gone "$C" 5 || fail "it records on after the app is gone"; echo "ok   it ends with the app"
-  begin deaf; kill -9 $P; wait $P 2> /dev/null || true; gone "$C" 20 || fail "one that doesn't listen records on"; echo "ok   even if it doesn't listen"
-  "$PY" standin.py other.part.mov & O=$!
-  begin; L="$(ps -A -o pid= -o ppid= | awk -v c="$C" '$2 == c { print $1 }')"; kill -9 $P $L; wait $P 2> /dev/null || true; sleep 2; kill -0 "$C" || fail "the leftover ended by itself, so nothing was tested"
+  begin deaf; kill -9 $P; wait $P 2> /dev/null || true; gone "$C" 45 || fail "one that doesn't listen records on"; echo "ok   even if it doesn't listen"
+  # a program at a path of its own, so that it can be told from others; and two of the user's that only look at its file
+  rm -rf prog; "$BIN" record-selftest prog hang tool "$(command -v tail)" -f {} > tool.log 2>&1 & P=$!
+  for _ in $(seq 60); do grep -q "^recording" tool.log && break; sleep .5; done; sleep 2; C="$(sed -n 's/^recording //p' tool.log)"; kill -0 "$C" || { cat tool.log; fail "the stand-in doesn't run"; }
+  F="$(find "$PWD/prog" -name '*.part.mov')"; tail -f "$F" & O=$!; "$PY" -c 'import time; time.sleep(600)' "$F" & O2=$!
+  L="$(ps -A -o pid= -o ppid= | awk -v c="$C" '$2 == c { print $1 }')"; kill -9 $P $L; wait $P 2> /dev/null || true; sleep 2; kill -0 "$C" || fail "the leftover ended by itself, so nothing was tested"
   "$BIN" record-selftest prog recover > rec.log 2>&1 || { cat rec.log; fail "recover"; }
-  gone "$C" 2 || fail "a leftover records on after the next start"; kill -0 $O || fail "a stranger's program was ended"; kill -9 $O; wait $O 2> /dev/null || true
+  gone "$C" 2 || fail "a leftover records on after the next start"; kill -0 $O && kill -0 $O2 || fail "a stranger's program was ended"; kill -9 $O $O2; wait $O $O2 2> /dev/null || true
   echo "ok   the next start ends a leftover and nothing else"
   if command -v ffmpeg > /dev/null && command -v ffprobe > /dev/null; then
     set -- "$(command -v ffmpeg)" -v error -re -f lavfi -i testsrc=size=320x200:rate=30 -pix_fmt yuv420p -y -f mov {}
@@ -360,6 +438,25 @@ E
     f="$(find prog -type f)"; [ "$(printf '%s\n' "$f" | wc -l | tr -d ' ')" = 1 ] && [ "$(DUR "$f")" -ge 3 ] || { ls -la prog; cat tool.log; fail "joining the stretches"; }; echo "ok   two stretches in one file, $(DUR "$f") s"
     rm -rf prog; CONVERTINO_FAULT=join "$BIN" record-selftest prog tool "$@" > tool.log 2>&1 || { cat tool.log; fail "stretches that can't be joined"; }
     [ "$(find prog -name '*.mov' -size +1k | wc -l | tr -d ' ')" = 2 ] && grep -q "all are kept in" tool.log || { ls -la prog; cat tool.log; fail "stretches that can't be joined"; }; echo "ok   both are kept when they can't be joined"
+    ffmpeg -v error -f lavfi -i testsrc=size=320x200:rate=30:duration=2 -pix_fmt yuv420p -y whole.mov
+    # writes its file only when it is stopped: slowly, or for the first stretch something nobody can read
+    cat > late.py <<'E'
+import signal, sys, time
+def end(*_):
+    d = open('whole.mov', 'rb').read(); first = '-2.part' not in sys.argv[1]
+    if sys.argv[2] == 'broken' and first: d = b'x' * 200000
+    with open(sys.argv[1], 'ab') as f:
+        for i in range(14 if sys.argv[2] == 'slow' and first else 1):
+            if sys.argv[2] == 'slow' and first: f.write(d[len(d) * i // 14:len(d) * (i + 1) // 14]); f.flush(); time.sleep(1)
+            else: f.write(d)
+    sys.exit(0)
+signal.signal(signal.SIGINT, end)
+while True: time.sleep(.2)
+E
+    rm -rf prog; "$BIN" record-selftest prog tool "$PY" late.py {} slow > tool.log 2>&1 || { cat tool.log; fail "a stretch that takes long to finish"; }
+    f="$(find prog -type f)"; [ "$(printf '%s\n' "$f" | wc -l | tr -d ' ')" = 1 ] && [ "$(DUR "$f")" -ge 3 ] && ! grep -q note= tool.log || { ls -la prog; cat tool.log; fail "a stretch that takes long to finish is missing"; }; echo "ok   a stretch that takes 14 s to finish is in the video: $(DUR "$f") s"
+    rm -rf prog; "$BIN" record-selftest prog tool "$PY" late.py {} broken > tool.log 2>&1 || { cat tool.log; fail "a stretch nobody can read"; }
+    f="$(find prog -name '*damaged*')"; [ "$(find prog -type f | wc -l | tr -d ' ')" = 2 ] && [ "$(wc -c < "$f" | tr -d ' ')" = 200000 ] && grep -q "Part 1 of 2 can't be read.*$(basename "$f" .mov | tr '()' '..')" tool.log || { ls -la prog; cat tool.log; fail "a stretch nobody can read is gone, or nobody is told"; }; echo "ok   $(sed 's/.*note=//' tool.log | cut -c1-90)"
     rm -rf prog; "$BIN" record-selftest prog limit tool "$@" > tool.log 2>&1 && [ "$(DUR "$(find prog -type f)")" -le 6 ] || { cat tool.log; fail "the time limit"; }; echo "ok   it ends when its time is up"
   fi ;;
 esac

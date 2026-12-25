@@ -149,6 +149,27 @@ public static class RecordTest
         var frame = RecordPlaces.Frame(new(0, 100, 500, 300), both, 3, false);
         Check(frame.Count == 3 && frame.All(f => !f.Meets(new(0, 100, 500, 300))), "the frame stays outside the area; no strip where the screen ends");
         Check(RecordPlaces.Frame(new(0, 0, 1920, 1080), [new(0, 0, 1920, 1080)], 3, true).Count == 4, "a whole screen has its frame on its edges when it can be hidden");
+        // cards on a small screen: long ones, some of them questions
+        static string Bad(Spot[] works, int count, int tall, Func<int, bool> asks)
+        {
+            var cards = Enumerable.Range(0, count).Select(i => new CardStack.Card(works[i % works.Length], 360, tall + i * 7 % 40, 16, 10, asks(i))).ToList();
+            var at = CardStack.Place(cards).Select((p, i) => new Spot(p.X, p.Y, cards[i].W, cards[i].H)).ToList();
+            for (int i = 0; i < count; i++)
+            {
+                if (!cards[i].Work.Holds(at[i])) return $"card {i + 1} of {count} at {at[i]} is off its screen";
+                for (int j = 0; j < count; j++)
+                    if (i != j && asks(i) && at[i].Meets(at[j])) return $"question {i + 1} of {count} is covered by card {j + 1}";
+            }
+            return "";
+        }
+        Spot small = new(0, 0, 1366, 728);
+        for (int n = 1; n <= 30; n++)
+            foreach (var works in new Spot[][] { [small], [small, new(-1920, 40, 1920, 1000)], [new(0, 0, 1024, 560)] })
+                foreach (var asks in new Func<int, bool>[] { _ => false, i => i == n - 1, i => i == 0, i => i % 9 == 4 })
+                    if (Bad(works, n, 190, asks) is { Length: > 0 } wrong) { Check(false, wrong); n = 99; }
+        Check(true, "up to thirty tall cards stay on small screens, no question is covered");
+        var four = CardStack.Place([.. Enumerable.Repeat(new CardStack.Card(small, 360, 200, 16, 10, false), 4)]);
+        Check(four is [(990, 512), (990, 302), (990, 92), (620, 512)], "the fourth tall card starts a second column");
         Console.WriteLine(failed == 0 ? "ALL PASS" : $"{failed} FAILED");
         return failed == 0 ? 0 : 1;
     }
@@ -178,7 +199,7 @@ public static class RecordTest
     public static IEnumerable<(string Title, string Text, string Icon, bool Ask)> Cards()
     {
         var left = new SpeakLeft();
-        foreach (var (what, n) in new[] { (LeftOut.Notes, 340), (LeftOut.Marks, 27), (LeftOut.Edges, 210), (LeftOut.Hidden, 12), (LeftOut.Pages, 2) }) left.Add(what, n);
+        foreach (var (what, n) in new[] { (LeftOut.Notes, 340), (LeftOut.Marks, 27), (LeftOut.Edges, 210), (LeftOut.Hidden, 12), (LeftOut.Pages, 2), (LeftOut.PartPages, 1), (LeftOut.Images, 14), (LeftOut.Slides, 3), (LeftOut.Objects, 2), (LeftOut.Fields, 9), (LeftOut.Comments, 41), (LeftOut.SpeakerNotes, 120) }) left.Add(what, n);
         left.Unread("he", 58);
         yield return (L.T("Read aloud"), "David · 0:42", "speak", false);
         yield return (L.T("Read aloud"), $"David, Irina · 1:12:42. {left}", "speak", false);
