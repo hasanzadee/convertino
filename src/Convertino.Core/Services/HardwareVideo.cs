@@ -20,9 +20,10 @@ public sealed record H264(string Name, string Args, string Before = "", string F
 }
 
 /// <summary>
-/// The graphics chip's own H.264 encoder (NVENC, Quick Sync, AMF, VideoToolbox, VAAPI): several times faster, and the
-/// processor stays free, for somewhat bigger files. So it makes video where the size isn't the point (MP4, MOV, 720p, vertical,
-/// burned-in subtitles) and never where it is ("Compress", "Fit into …") or where every frame counts (the exact cut).
+/// The graphics chip's own H.264 encoder (NVENC, Quick Sync, AMF, VideoToolbox, VAAPI): several times faster on 4K and a little
+/// on small video, with the processor mostly free, for files a tenth to a third bigger. So it makes video where the size isn't
+/// the point (MP4, MOV, 720p, vertical, burned-in subtitles) and never where it is ("Compress", "Fit into …") or where every
+/// frame counts (the exact cut).
 /// ffmpeg lists encoders the machine has no chip or driver for: one counts only after it made a tiny video that looks right.
 /// </summary>
 public static class HardwareVideo
@@ -133,17 +134,36 @@ public static class HardwareVideo
 
     // ---------- making a video ----------
 
+    static readonly int Patience = int.TryParse(Environment.GetEnvironmentVariable("CONVERTINO_HWVIDEO_PATIENCE"), out var s) ? s : 120;
+
     /// <summary>
     /// Make <paramref name="dst"/> with the graphics chip, and when that goes wrong at any point (the driver, the chip's limits, a
-    /// video that came out short), from the start with the processor. <paramref name="seconds"/>: how long it should come out; 0 is unknown.
+    /// video that came out short, no progress for two minutes), from the start with the processor. <paramref name="seconds"/>: how long
+    /// it should come out; 0 is unknown.
     /// </summary>
-    internal static async Task Make(string dst, double seconds, Func<H264, Task> run, CancellationToken ct)
+    internal static async Task Make(string dst, double seconds, Func<H264, Action<double>, CancellationToken, Task> run, Action<double> report, CancellationToken ct)
     {
         if (await Find(ct) is { } chip)
         {
+            using var stuck = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            using var done = new CancellationTokenSource();
+            double at = 0;
+            int still = 0;
+            // a driver can hang without an error. Seconds are counted here, not read off a clock: a computer that slept isn't stuck
+            async Task Watch()
+            {
+                while (!done.IsCancellationRequested)
+                {
+                    await Task.Delay(1000, done.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    if (at < .98 && Interlocked.Increment(ref still) > Patience) { stuck.Cancel(); return; }
+                }
+            }
+            var watch = seconds > 0 ? Watch() : Task.CompletedTask; // without a length there is no progress to go by
             try
             {
-                await run(chip);
+                try { await run(chip, p => { if (p > at) { at = p; Interlocked.Exchange(ref still, 0); } report(p); }, stuck.Token); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IOException("the encoder hangs"); }
+                finally { done.Cancel(); await watch; }
                 if (Paths.SizeOf(dst) > 0 && (seconds <= 0 || Media.FFprobe == null || Media.Duration(dst) >= seconds * .95 - .5)) { _failures = 0; return; }
                 throw new IOException("the video came out short");
             }
@@ -156,6 +176,6 @@ public static class HardwareVideo
                 if (Interlocked.Increment(ref _failures) >= 3) { _failures = 0; _found = null; Media.TryDelete(File_); }
             }
         }
-        await run(H264.Cpu);
+        await run(H264.Cpu, report, ct);
     }
 }

@@ -35,8 +35,8 @@ public static class Reframe
             var dst = Paths.Beside(src, "mp4", "(9x16)");
             try
             {
-                await HardwareVideo.Make(dst, info.Duration, h => Media.Run([.. Words(h.Before), "-i", src, "-filter_complex", Filter(info.Video!, h), "-map", "[v]", "-map", "0:a:0?", .. Words(h.Args), "-r", Math.Min(60, info.Video!.Fps).ToString("0.###", CultureInfo.InvariantCulture),
-                    "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", dst], info.Duration, p => job.Report(k, n, p), job.Token), job.Token);
+                await HardwareVideo.Make(dst, info.Duration, (h, report, ct) => Media.Run([.. Words(h.Before), "-i", src, "-filter_complex", Filter(info.Video!, h), "-map", "[v]", "-map", "0:a:0?", .. Words(h.Args), "-r", Math.Min(60, info.Video!.Fps).ToString("0.###", CultureInfo.InvariantCulture),
+                    "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", dst], info.Duration, report, ct), p => job.Report(k, n, p), job.Token);
             }
             catch { Media.TryDelete(dst); throw; }
             job.Outputs.Add(dst);
@@ -122,8 +122,8 @@ public static class Reframe
         try
         {
             await File.WriteAllTextAsync(Path.Combine(dir, "subs.ass"), text, new UTF8Encoding(false), job.Token);
-            await HardwareVideo.Make(dst, info.Duration, h => Media.Run([.. Words(h.Before), "-i", Path.GetFullPath(video), "-map", "0:v:0", "-map", "0:a:0?", "-vf", Tone(info.Video!) + "ass=subs.ass" + h.Tail, .. Words(h.Args), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", dst],
-                info.Duration, job.Report, job.Token, dir), job.Token);
+            await HardwareVideo.Make(dst, info.Duration, (h, report, ct) => Media.Run([.. Words(h.Before), "-i", Path.GetFullPath(video), "-map", "0:v:0", "-map", "0:a:0?", "-vf", Tone(info.Video!) + "ass=subs.ass" + h.Tail, .. Words(h.Args), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", dst],
+                info.Duration, report, ct, dir), job.Report, job.Token);
         }
         catch { Media.TryDelete(dst); throw; }
         finally { try { Directory.Delete(dir, true); } catch { } }

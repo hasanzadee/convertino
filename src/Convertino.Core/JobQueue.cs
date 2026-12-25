@@ -91,6 +91,8 @@ public static class JobQueue
     {
         if (int.TryParse(Environment.GetEnvironmentVariable("CONVERTINO_QUEUE_SLOTS"), out var n) && n > 0) return n;
         if (Heavy(kind, id)) return 1;
+        // these encoders use many threads (and much memory) for one picture already
+        if (kind == Kind.Image && id is "to-avif" or "to-heic" or "to-jxl") return Math.Clamp(Environment.ProcessorCount / 5, 1, 3);
         return kind switch { Kind.Image => Math.Clamp(Environment.ProcessorCount / 2, 1, 8), Kind.Audio => Math.Clamp(Environment.ProcessorCount / 4, 1, 4), _ => 1 };
     }
 

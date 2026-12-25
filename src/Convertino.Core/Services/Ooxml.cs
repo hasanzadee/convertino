@@ -626,7 +626,7 @@ public static class Ooxml
                 sheets[name] = map = [];
                 var part = wb.One("sheets").K("sheet").FirstOrDefault(s => s.A("name").Equals(name, StringComparison.OrdinalIgnoreCase));
                 if (part != null && rels.TryGetValue(part.A("id"), out var r))
-                    foreach (var c in Docs.Xml(Docs.Entry(z, r.Target)).One("sheetData").K("row").SelectMany(r => r.K("c")).Take(400_000))
+                    foreach (var c in SheetStream.Rows(z, r.Target).SelectMany(r => r.K("c")).Take(400_000))
                     {
                         var v = c.One("v")?.Value ?? "";
                         map[(Row(c.A("r")), Col(c.A("r")))] = c.A("t") switch
@@ -654,13 +654,13 @@ public static class Ooxml
         int shown = 0;
         foreach (var sh in wb.One("sheets").K("sheet"))
         {
-            if (sh.A("state") is "hidden" or "veryHidden" || !rels.TryGetValue(sh.A("id"), out var rel) || rel.Type is not ("worksheet" or "chartsheet") || Docs.Xml(Docs.Entry(z, rel.Target)) is not { } ws) continue;
+            if (sh.A("state") is "hidden" or "veryHidden" || !rels.TryGetValue(sh.A("id"), out var rel) || rel.Type is not ("worksheet" or "chartsheet") || SheetStream.Frame(z, rel.Target) is not { } ws) continue;
             var cells = new Dictionary<(int R, int C), (string Html, string Css)>();
             var heights = new Dictionary<int, double>();
             var digits = new Dictionary<int, int>();
             var hiddenRows = new HashSet<int>();
             int maxR = 0, maxC = 0, minR = int.MaxValue, minC = int.MaxValue, ri = 0;
-            foreach (var row in ws.One("sheetData").K("row"))
+            foreach (var row in SheetStream.Rows(z, rel.Target))
             {
                 ri = (int)D(row.A("r"), ri + 1);
                 if (ri is < 1 or > 1_048_576) break;

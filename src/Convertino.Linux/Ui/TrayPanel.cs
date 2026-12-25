@@ -754,7 +754,7 @@ public sealed partial class TrayPanel : Window
         var row = new DockPanel { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Margin = new Thickness(0, 6, 0, 6) };
         DockPanel.SetDock(track, Dock.Right);
         row.Children.Add(track);
-        row.Children.Add(new TextBlock { Text = text, FontSize = 13, Foreground = B(T.Text), VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(new TextBlock { Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 10, 0), Foreground = B(T.Text), VerticalAlignment = VerticalAlignment.Center });
         row.PointerReleased += (_, _) =>
         {
             state = !state;

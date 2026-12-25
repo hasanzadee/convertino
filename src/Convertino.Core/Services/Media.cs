@@ -169,7 +169,7 @@ public static class Media
                     catch { }
                     TryDelete(dst);
                 }
-                if (ext is "mp4" or "mov") await HardwareVideo.Make(dst, dur, h => Run($"{h.Before} -i {Q(src)} {h.Vf()} {h.Args} -movflags +faststart -c:a aac -b:a 160k {Q(dst)}", dur, p => job.Report(idx, n, p), job.Token), job.Token);
+                if (ext is "mp4" or "mov") await HardwareVideo.Make(dst, dur, (h, report, ct) => Run($"{h.Before} -i {Q(src)} {h.Vf()} {h.Args} -movflags +faststart -c:a aac -b:a 160k {Q(dst)}", dur, report, ct), p => job.Report(idx, n, p), job.Token);
                 else await Run(a, dur, p => job.Report(idx, n, p), job.Token);
                 job.Outputs.Add(dst);
             }
@@ -231,7 +231,7 @@ public static class Media
             try
             {
                 double dur = Duration(src);
-                if (chip != null) await HardwareVideo.Make(dst, dur, h => Run($"{chip(h, src)} {Q(dst)}", dur, p => job.Report(idx, n, p), job.Token), job.Token);
+                if (chip != null) await HardwareVideo.Make(dst, dur, (h, report, ct) => Run($"{chip(h, src)} {Q(dst)}", dur, report, ct), p => job.Report(idx, n, p), job.Token);
                 else await Run($"{args!(src)} {codec} {Q(dst)}", dur, p => job.Report(idx, n, p), job.Token);
             }
             catch { TryDelete(dst); throw; }

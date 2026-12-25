@@ -21,7 +21,8 @@ public static class Cutout
     static InferenceSession? _session;
     static string _device = "";
     // DirectML is Windows-only; everywhere else ONNX Runtime runs on the CPU
-    static bool _cpuOnly = !OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("CONVERTINO_CUTOUT_CPU") == "1";
+    static readonly bool NoGpu = !OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("CONVERTINO_CUTOUT_CPU") == "1";
+    static bool _cpuOnly = NoGpu;
 
     public static async Task Run(Job job)
     {
@@ -216,7 +217,8 @@ public static class Cutout
         }
         if (_session == null)
         {
-            using var o = new SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL };
+            // without the arena, which never gives anything back, the peak is 5.5 GB instead of 8 and it's no slower
+            using var o = new SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL, EnableCpuMemArena = false, EnableMemoryPattern = false };
             _session = new InferenceSession(ModelPath, o);
             _device = "CPU";
         }
@@ -232,6 +234,7 @@ public static class Cutout
             if (_session == null) return;
             _session.Dispose();
             _session = null;
+            _cpuOnly = NoGpu; // the GPU may only have been short of memory: next time it gets another chance
             Log.Info("cutout: model unloaded");
         }
         finally { Gate.Release(); }

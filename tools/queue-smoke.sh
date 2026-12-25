@@ -211,4 +211,25 @@ says "the queue is empty"
 code 2 queue cancel ../x
 code 2 queue dance
 
+FF="$(command -v ffmpeg || true)"
+if [ -n "$FF" ]; then
+    echo "== video on the graphics chip, and what happens when it lets us down"
+    fresh 1
+    "$FF" -v error -nostdin -y -f lavfi -i testsrc2=s=640x360:r=30:d=2 -c:v mpeg4 -q:v 4 clip.avi
+    enc() { "$FF" -hide_banner -nostdin -i "$1" 2>&1 | tr -d '\r' | grep -oE 'Lavc[0-9.]+ [a-z0-9_]+' | head -1 | cut -d' ' -f2 || true; }
+    code 0 run 720p clip.avi
+    echo "     this machine uses $(enc "clip (720p).mp4")"
+    [ -s "$W/appdata/video-encoder.json" ] || fail "the answer wasn't kept"
+    rm "clip (720p).mp4"
+    # an encoder that ffmpeg may list but can't run: the video is made all the same
+    CONVERTINO_HWVIDEO=h264_nvenc code 0 run 720p clip.avi
+    [ -s "clip (720p).mp4" ] || fail "no video after the encoder failed"
+    rm "clip (720p).mp4"
+    CONVERTINO_HWVIDEO=0 code 0 run 720p clip.avi
+    is "encoder when it's off" "$(enc "clip (720p).mp4")" libx264
+    code 0 run vcompress clip.avi
+    is "encoder of Compress" "$(enc "clip (compressed).mp4")" libx264
+    code 0 run fit-1 clip.avi
+fi
+
 echo "queue smoke: all good"

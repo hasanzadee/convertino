@@ -109,12 +109,17 @@ public static class Docs
 
     // ---------- helpers the readers share ----------
 
+    /// <summary>By name as other programs write it: another case, backslashes, a slash in front.</summary>
+    public static ZipArchiveEntry? Find(ZipArchive z, string name)
+    {
+        name = name.TrimStart('/').Replace('\\', '/');
+        return z.GetEntry(name) ?? z.Entries.FirstOrDefault(x => x.FullName.Replace('\\', '/').Equals(name, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>An entry of a zip-based document, refusing decompression bombs.</summary>
     public static byte[]? Entry(ZipArchive z, string name)
     {
-        name = name.TrimStart('/').Replace('\\', '/');
-        var e = z.GetEntry(name) ?? z.Entries.FirstOrDefault(x => x.FullName.Replace('\\', '/').Equals(name, StringComparison.OrdinalIgnoreCase));
-        if (e == null) return null;
+        if (Find(z, name) is not { } e) return null;
         if (e.Length > MaxPart) throw new IOException(L.En("The document unpacks to more than it should"));
         using var s = e.Open();
         using var ms = new MemoryStream();

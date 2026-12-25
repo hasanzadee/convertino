@@ -14,6 +14,7 @@ public sealed class OnnxModel
     readonly Timer _idle;
     InferenceSession? _session;
     readonly double _minutes;
+    readonly bool _noGpu;
     bool _cpuOnly;
 
     /// <param name="gpu">False for small models, where moving the data costs more than the work, or that the GPU can't run.</param>
@@ -22,7 +23,7 @@ public sealed class OnnxModel
     {
         _id = id;
         _minutes = minutes;
-        _cpuOnly = !gpu || !OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("CONVERTINO_CUTOUT_CPU") == "1";
+        _cpuOnly = _noGpu = !gpu || !OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("CONVERTINO_CUTOUT_CPU") == "1";
         _idle = new(_ => Unload());
     }
 
@@ -120,6 +121,7 @@ public sealed class OnnxModel
             if (_session == null) return;
             _session.Dispose();
             _session = null;
+            _cpuOnly = _noGpu; // the GPU may only have been short of memory: next time it gets another chance
             Log.Info($"{_id}: model unloaded");
         }
         finally { _gate.Release(); }
