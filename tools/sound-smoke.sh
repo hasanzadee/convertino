@@ -63,6 +63,8 @@ with zipfile.ZipFile('book.epub', 'w') as z:
         + ''.join(f'<item id="c{i}" href="c{i}.xhtml" media-type="application/xhtml+xml"/>' for i in (1, 2, 3)) + '</manifest><spine>' + ''.join(f'<itemref idref="c{i}"/>' for i in (1, 2, 3)) + '</spine></package>')
     for i, t in ((1, 'The river'), (2, 'The bridge'), (3, 'The road')):
         z.writestr(f'c{i}.xhtml', f'<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>{t}</h1><p>This is what happened at place number {i}. It was a short story.</p></body></html>')
+open('kniga.fb2', 'w', encoding='utf-8').write('<?xml version="1.0" encoding="utf-8"?><FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink"><description><title-info><book-title>Книга</book-title></title-info></description>'
+    '<body><section><title><p>Глава 1</p></title><p>Дом стоял у реки<a l:href="#n1" type="note">[1]</a>.</p></section><section><title><p>Глава 2</p></title><p>Он был пуст.</p></section></body><body name="notes"><section id="n1"><p>Сноска не для чтения.</p></section></body></FictionBook>')
 open('old.txt', 'w').write('CHAPTER I\n\n' + 'It was a bright cold day in the town by the sea, and the clocks on the\ntower were being painted by two old men who had never\nlearned to read the time on them at all, nor wanted to.\n\n' * 2 + 'CHAPTER II\n\nThe men went home.\n')
 random.seed(7)
 w = [f'w{i}' for i in range(4000)]
@@ -88,6 +90,8 @@ reads page.html; has page.html "Flour and water make a dough. Area: 5 m2."; has 
 for x in codeword Shop "hidden words" Cookies color; do hasnt page.html "$x"; done
 reads film.srt; has film.srt "Where were you last night?"; has film.srt "At the harbour."; hasnt film.srt "slams"; hasnt film.srt "00:"
 reads book.epub; [ "$(grep -c '^== The ' book.epub.said)" = 3 ] || { cat book.epub.said; fail "three chapters"; }; echo "ok   chapters of a book"
+reads kniga.fb2; has kniga.fb2 "== Глава 1"; has kniga.fb2 "Дом стоял у реки."; hasnt kniga.fb2 "Сноска"
+"$BIN" convert old.txt --to docx > /dev/null && reads old.docx && has old.docx "never learned to read the time"
 reads old.txt; has old.txt "the tower were being painted by two old men who had never learned"; [ "$(grep -c '^== CHAPTER' old.txt.said)" = 2 ] || fail "chapters of a text"
 for f in empty.txt emoji.txt junk.pdf junk.epub; do refused speak --text "$f"; done
 refused speak nothere.txt; refused speak short.txt --speed 9; refused speak short.txt --to exe; refused speak short.txt --lang klingon; refused speak

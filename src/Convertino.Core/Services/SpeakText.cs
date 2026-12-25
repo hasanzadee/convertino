@@ -59,6 +59,8 @@ public static partial class SpeakText
             if (level != 0 && (level < 0 ? b.Level < 0 : b.Level > 0 && b.Level <= level) && now.Any(p => p != title)) Close();
             if (b.Level < 0) continue;
             if (b.Level > 0 && title == null && now.Count == 0) title = b.Text;
+            // the title of the book right above the first chapter: the chapter has its own name
+            else if (b.Level > 0 && b.Level == level && now is [var only] && only == title) title = b.Text;
             now.Add(b.Text);
         }
         Close();

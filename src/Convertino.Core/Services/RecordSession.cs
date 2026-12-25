@@ -68,7 +68,8 @@ public sealed class RecordSession
         if (Active != null) throw new InvalidOperationException();
         if (area.W > 0)
         {
-            if (area.W < 32 || area.H < 32) throw new InvalidOperationException(L.En("That area is too small to record"));
+            // what the encoder in Windows takes at least
+            if (area.W < 64 || area.H < 64) throw new InvalidOperationException(L.En("That area is too small to record"));
             area = area with { W = Recorder.Even(area.W), H = Recorder.Even(area.H) };
         }
         Area = area;

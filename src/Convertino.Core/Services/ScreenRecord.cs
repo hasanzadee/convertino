@@ -504,7 +504,7 @@ public static class Recordings
             foreach (var f in dir.EnumerateFiles("*" + PartExt))
             {
                 if (f.LastWriteTimeUtc > DateTime.UtcNow.AddMinutes(-1)) continue;
-                if (Whole(f.FullName)) { Complete(f.FullName, Paths.Unique(dir.FullName, f.Name[..^PartExt.Length], "mp4"), default).GetAwaiter().GetResult(); Log.Info($"recording: kept the unfinished {f.Name}"); }
+                if (Whole(f.FullName)) { Task.Run(() => Complete(f.FullName, Paths.Unique(dir.FullName, f.Name[..^PartExt.Length], "mp4"), default)).GetAwaiter().GetResult(); Log.Info($"recording: kept the unfinished {f.Name}"); }
                 else Remove(f.FullName);
             }
         }

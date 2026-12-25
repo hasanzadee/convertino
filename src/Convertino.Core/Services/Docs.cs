@@ -287,7 +287,7 @@ public static class Docs
         string Many(XElement e, int level) => string.Concat(e.Nodes().Select(n => Node(n, level)));
         var author = info.One("author") is { } au ? string.Join(' ', new[] { au.One("first-name")?.Value, au.One("last-name")?.Value }.Where(x => !string.IsNullOrWhiteSpace(x))) : "";
         var cover = info.One("coverpage", "image") is { } ci ? Img(ci) : "";
-        var body = $"<div class=\"cover\">{cover}<h1>{Html.Esc(title)}</h1><p style=\"text-align:center\">{Html.Esc(author)}</p></div>" + string.Concat(fb.K("body").Select(b => Many(b, 1)));
+        var body = $"<div class=\"cover\">{cover}<h1>{Html.Esc(title)}</h1><p style=\"text-align:center\">{Html.Esc(author)}</p></div>" + string.Concat(fb.K("body").Select(b => b.A("name") is "notes" or "footnotes" or "comments" ? $"<div class=\"footnotes\">{Many(b, 1)}</div>" : Many(b, 1)));
         return Shell(title, body, BookCss + "h3,h4{break-after:avoid}", "size:A5;margin:15mm 13mm");
     }
 
