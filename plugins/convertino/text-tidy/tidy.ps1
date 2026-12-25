@@ -28,10 +28,10 @@ if ($How -eq 'tidy') {
 else {
     $lines = $text.Split([char]10)
     $n = $lines.Length
-    if ($lines[$n - 1] -eq '') { $n-- }
+    if ($lines[$n - 1].Length -eq 0) { $n-- }
     $seen = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
     $kept = New-Object Collections.Generic.List[string]
-    for ($i = 0; $i -lt $n; $i++) { if ($seen.Add($lines[$i]) -and ($How -ne 'sort' -or $lines[$i].Trim())) { $kept.Add($lines[$i]) } }
+    for ($i = 0; $i -lt $n; $i++) { if ($(if ($How -eq 'sort') { $lines[$i].Trim().Length } else { $seen.Add($lines[$i]) })) { $kept.Add($lines[$i]) } }
     if ($How -eq 'sort') {
         # by letters whatever their case, and by case only between equals
         $kept.Sort([StringComparer]::Ordinal)

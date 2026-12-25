@@ -44,9 +44,9 @@
      ]
     }
    ],
-   "size": 11196,
+   "size": 12162,
    "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/csv-check-1.0.0.zip",
-   "sha256": "a538340e905cc59beeacb4e7f43117238f5cb618f3ffa66fef88b5a20ba0fbfd"
+   "sha256": "458fe482a4dd4ad8e31185e7f8316c9d900dbb56048429f0689ef57d7ef6694a"
   },
   {
    "id": "file-list",
@@ -83,9 +83,9 @@
      ]
     }
    ],
-   "size": 8441,
+   "size": 8966,
    "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/file-list-1.0.0.zip",
-   "sha256": "71ac3ea0b956726086b379be8b3861a4e385cc40ec20291a12d06e73fe270262"
+   "sha256": "cc5cc6bbb32d1a7191ceaa616cb02253763120bc7460b3a27aafed40fc913ad7"
   },
   {
    "id": "folder-checksums",
@@ -116,9 +116,9 @@
      ]
     }
    ],
-   "size": 3792,
+   "size": 3922,
    "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/folder-checksums-1.0.0.zip",
-   "sha256": "3f896a43a335e1a2a605ce7dd451d028a5024306cedb5ac65d14a5a1b6c7a832"
+   "sha256": "86434f81243cb2186c4ebf61d5f8264f782a58556ca086db012ff014c0f24696"
   },
   {
    "id": "link-tools",
@@ -172,9 +172,9 @@
      ]
     }
    ],
-   "size": 7187,
+   "size": 8682,
    "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/link-tools-1.0.0.zip",
-   "sha256": "44b929e36ac8bcef90b840ec9e54e82094852b85df1d176a5f3f6b83e9546819"
+   "sha256": "3b50aa49e7a118ed0b2683d38b8a95ed221193e5b282ad0b4cbd4184a3c58e74"
   },
   {
    "id": "log-digest",
@@ -316,9 +316,9 @@
      ]
     }
    ],
-   "size": 1240,
+   "size": 1272,
    "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/sound-picture-1.0.0.zip",
-   "sha256": "8942f45bbfd726ca3b49ce4b1ec8430c995e9cc19db13d0ee3fb389d77e07a8d"
+   "sha256": "0ed5875a0ae82343d040c1cd065b7e193bb2f5d3756948224515dab7e46dc093"
   },
   {
    "id": "subtitle-shift",
@@ -384,9 +384,9 @@
      ]
     }
    ],
-   "size": 7253,
+   "size": 7801,
    "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/subtitle-shift-1.0.0.zip",
-   "sha256": "45fdf1caefd8e93bd17c1669348e077fbdd7eecd5daf6cb754ffa553027e2898"
+   "sha256": "6422042d01a7669b6cc0d4764ee8ddcb62457d5f4a80698ca900f3ed8fc831fc"
   },
   {
    "id": "text-tidy",
@@ -431,9 +431,9 @@
      ]
     }
    ],
-   "size": 5895,
+   "size": 5936,
    "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/text-tidy-1.0.0.zip",
-   "sha256": "2fd3a2dd3e60e18a3e9a52713f5db9e31acd61a98073fa947343af396d054fba"
+   "sha256": "6f84513d241e8879ed3ccd5fd8501fae00b27daa719fb3c1487ed1048399bb8e"
   }
  ]
 }

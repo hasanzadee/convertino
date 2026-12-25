@@ -174,7 +174,7 @@ public sealed partial class TrayPanel
         if (PluginCatalogue.TestNote is { } test) sp.Children.Add(Note("alert", test, T.Danger));
         if (s.Origin is { } origin) sp.Children.Add(Line(origin, 11.5));
         if (s.Requires is { } needs) { if (s.Lacks) sp.Children.Add(Note("alert", needs, T.Danger)); else sp.Children.Add(Line(needs, 11.5)); }
-        if (m.Network is { } net) sp.Children.Add(Note("alert", L.T("It goes online. It says: {0}", net), T.Danger));
+        if (m.Online is { } net) sp.Children.Add(Note("alert", net, T.Danger));
         sp.Children.Add(Note("alert", s.Warning, T.Danger));
         if (s.Difference is { } diff) sp.Children.Add(Line(diff, 11.5));
         sp.Children.Add(Caption(L.T("What it runs:"), new Thickness(2, 8, 0, 0)));

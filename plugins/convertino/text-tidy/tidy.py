@@ -30,9 +30,10 @@ try:
         lines = text.split("\n")
         if lines[-1] == "":
             lines.pop()
-        lines = list(dict.fromkeys(lines))
         if how == "sort":
             lines = sorted((s for s in lines if s.strip()), key=lambda s: (s.upper(), s))
+        else:
+            lines = list(dict.fromkeys(lines))
         text = "".join(s + "\n" for s in lines)
     if not text.strip():
         sys.exit("There's no text in it")

@@ -17,24 +17,40 @@ else {
 try { $text = $encoding.GetString($raw, $skip, $raw.Length - $skip) }
 catch { $encoding = [Text.Encoding]::GetEncoding(28591); $text = $encoding.GetString($raw) }
 
-# a line break inside quotes doesn't end a row
+# rows as written, and the blank lines and line ends after each; a line break inside quotes doesn't end a row
 $rows = New-Object Collections.Generic.List[string]
+$after = New-Object Collections.Generic.List[string]
 $starts = New-Object Collections.Generic.List[int]
-$part = ''; $open = $false; $at = 0; $start = 0
-foreach ($line in [regex]::Split($text, "\r\n|\n|\r")) {
+$breaks = [char[]]"`r`n"
+$open = $false; $at = 0; $start = 0; $from = 0; $pos = 0; $lead = ''; $size = $text.Length
+while ($pos -lt $size) {
     $at++
-    if ($open) { $part += "`n" + $line } else { $part = $line; $start = $at }
-    if (($line.Length - $line.Replace('"', '').Length) % 2) { $open = -not $open }
-    if (-not $open -and ($at -ne $start -or $line.Trim())) { $rows.Add($part); $starts.Add($start) }
+    if (-not $open) { $start = $at; $from = $pos }
+    $to = $text.IndexOfAny($breaks, $pos)
+    if ($to -lt 0) { $to = $size }
+    $next = [Math]::Min($size, $to + 1)
+    if ($next -lt $size -and $text[$to] -eq [char]13 -and $text[$next] -eq [char]10) { $next++ }
+    $quotes = 0
+    for ($q = $text.IndexOf([char]'"', $pos, $to - $pos); $q -ge 0; $q = $text.IndexOf([char]'"', $q + 1, $to - $q - 1)) { $quotes++ }
+    $pos = $next
+    if ($quotes % 2) { $open = -not $open }
+    if ($open) { continue }
+    $row = $text.Substring($from, $to - $from)
+    if ($at -ne $start -or $row.Trim().Length) { $rows.Add($row); $after.Add($text.Substring($to, $next - $to)); $starts.Add($start) }
+    elseif ($rows.Count) { $after[$rows.Count - 1] += $text.Substring($from, $next - $from) }
+    else { $lead += $text.Substring($from, $next - $from) }
 }
 if ($open) { throw "A quote that opens in line $start is never closed" }
 if ($rows.Count -eq 0) { throw 'The table is empty' }
 
 if ($How -eq 'unique') {
     $seen = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
-    $end = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
-    $kept = New-Object Text.StringBuilder
-    foreach ($row in $rows) { if ($seen.Add($row)) { [void]$kept.Append($row.Replace("`n", $end)).Append($end) } }
+    $line = [regex]::new('\A(?:\r\n|\n|\r)')
+    $kept = New-Object Text.StringBuilder $lead
+    for ($r = 0; $r -lt $rows.Count; $r++) {
+        if ($seen.Add($rows[$r])) { [void]$kept.Append($rows[$r]).Append($after[$r]) }
+        else { [void]$kept.Append($line.Replace($after[$r], '')) } # its own line goes, blank ones after it stay
+    }
     if ($seen.Count -eq $rows.Count) { throw 'No row repeats: nothing to drop' }
     [IO.File]::WriteAllText($Out, $kept.ToString(), $encoding)
     exit 0
@@ -47,7 +63,7 @@ $cell = [regex]::new('\G(?:"((?:[^"]|"")*)"([^' + [regex]::Escape($by) + ']*)|([
 function Get-Cells([string]$row) {
     if ($row.IndexOf('"') -lt 0) { return , $row.Split([char]$by) }
     $list = New-Object Collections.Generic.List[string]
-    $m = $cell.Match($row.Replace("`n", ' '))
+    $m = $cell.Match([regex]::Replace($row, '\r\n|\n|\r', ' '))
     while ($m.Success) {
         $list.Add($(if ($m.Groups[1].Success) { $m.Groups[1].Value.Replace('""', '"') + $m.Groups[2].Value } else { $m.Groups[3].Value }))
         if ($m.Groups[4].Length -eq 0) { break }

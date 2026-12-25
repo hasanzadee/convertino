@@ -5,6 +5,7 @@ from decimal import ROUND_HALF_EVEN, Decimal
 
 source, out, how = sys.argv[1:4]
 csv.field_size_limit(1 << 30)
+LINE = re.compile("([^\r\n]*)(\r\n|\n|\r|(?<=[^\r\n])\\Z)")
 NUMBER = re.compile(r"-?[0-9]{1,15}([.,][0-9]{1,9})?")
 
 
@@ -23,16 +24,15 @@ def read(path):
 
 
 def rows_of(text):
-    """(first line's number, the row as written): a line break inside quotes doesn't end a row."""
+    """(first line's number, the row as written, its line end); a line break inside quotes doesn't end a row. Blank ones too."""
     part, start, quotes = [], 1, 0
-    for at, line in enumerate(re.split("\r\n|\n|\r", text), 1):
+    for at, m in enumerate(LINE.finditer(text), 1):
         if not part:
             start = at
-        part.append(line)
-        quotes += line.count('"')
+        part.append(m[0])
+        quotes += m[0].count('"')
         if quotes % 2 == 0:
-            if len(part) > 1 or line.strip():
-                yield start, "\n".join(part)
+            yield start, "".join(part)[:-len(m[2]) or None], m[2]
             part, quotes = [], 0
     if part:
         sys.exit(f"A quote that opens in line {start} is never closed")
@@ -46,7 +46,7 @@ def separator(first):
 def cells(row, by):
     if '"' not in row:
         return row.split(by)
-    return next(csv.reader([row.replace("\n", " ")], delimiter=by))
+    return next(csv.reader([re.sub("\r\n|\n|\r", " ", row)], delimiter=by))
 
 
 def number(s):
@@ -59,21 +59,22 @@ def plain(d):
 
 
 text, encoding = read(source)
-rows = list(rows_of(text))
+everything = list(rows_of(text))
+rows = [(at, row) for at, row, _ in everything if row.strip()]
 if not rows:
     sys.exit("The table is empty")
 
 if how == "unique":
     seen, kept = set(), []
-    for _, row in rows:
+    for _, row, end in everything:
         if row not in seen:
-            seen.add(row)
-            kept.append(row)
-    if len(kept) == len(rows):
+            if row.strip():
+                seen.add(row)
+            kept.append(row + end)
+    if len(seen) == len(rows):
         sys.exit("No row repeats: nothing to drop")
-    end = "\r\n" if "\r\n" in text else "\n"
     with open(out, "x", encoding=encoding, newline="") as f:
-        f.write("".join(row.replace("\n", end) + end for row in kept))
+        f.write("".join(kept))
     sys.exit()
 
 by = separator(rows[0][1])

@@ -170,7 +170,7 @@ public sealed partial class Flyout
         if (PluginCatalogue.TestNote is { } test) sp.Children.Add(Note(GlyphWarn, test, T.Danger));
         if (s.Origin is { } origin) sp.Children.Add(Line(origin, 11.5));
         if (s.Requires is { } needs) { if (s.Lacks) sp.Children.Add(Note(GlyphWarn, needs, T.Danger)); else sp.Children.Add(Line(needs, 11.5)); }
-        if (m.Network is { } net) sp.Children.Add(Note(GlyphWarn, L.T("It goes online. It says: {0}", net), T.Danger));
+        if (m.Online is { } net) sp.Children.Add(Note(GlyphWarn, net, T.Danger));
         sp.Children.Add(Note(GlyphWarn, s.Warning, T.Danger));
         if (s.Difference is { } diff) sp.Children.Add(Line(diff, 11.5));
         sp.Children.Add(Caption(L.T("What it runs:"), new Thickness(2, 8, 0, 0)));

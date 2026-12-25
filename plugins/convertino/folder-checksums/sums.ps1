@@ -4,7 +4,7 @@ param([string]$In, [string]$Out)
 $ErrorActionPreference = 'Stop'
 trap { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
 $top = New-Object IO.DirectoryInfo $In
-$paths = @{}
+$paths = New-Object 'Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal) # @{} takes names that only look alike for one
 $todo = New-Object Collections.Stack
 $todo.Push(@($top, $top.Name))
 while ($todo.Count) {

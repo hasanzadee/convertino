@@ -1,5 +1,5 @@
 # usage: list.py <folder> <result> table|tree
-import csv, os, sys, time
+import os, sys, time
 
 top, out, how = sys.argv[1:4]
 name = os.path.basename(os.path.normpath(top)) or top
@@ -7,6 +7,15 @@ name = os.path.basename(os.path.normpath(top)) or top
 
 def shown(s):  # a name that isn't valid text can't stop the list
     return s.encode("utf-8", "replace").decode("utf-8")
+
+
+# What a spreadsheet would take for a formula at the start of a cell; some split at ";" or a tab, so those get quotes too
+FORMULA = tuple("=+-@\t\r\n\uff1d\uff0b\uff0d\uff20")
+
+
+def cell(s):
+    s = shown(s)
+    return '"' + s.replace('"', '""') + '"' if any(c in s for c in ',;"\t\r\n') else s
 
 
 def inside(folder):
@@ -33,21 +42,21 @@ def size_of(n):
 
 def table():
     with open(out, "x", encoding="utf-8-sig", newline="") as f:  # the mark at the start tells spreadsheets it's UTF-8
-        w = csv.writer(f)
-        w.writerow(["Path", "Type", "Bytes", "Modified"])
-        # a cell that starts with = + - @ would be a formula
-        todo = [(top, "./" + name if name[0] in "=+-@" else name)]
+        f.write("Path,Type,Bytes,Modified\r\n")
+        todo = [(top, "./" + name if name.startswith(FORMULA) else name)]
         while todo:
             folder, shown_as = todo.pop()
             entries = inside(folder)
             if entries is None:
-                w.writerow([shown(shown_as + "/"), "can't be opened", "", ""])
+                f.write(cell(shown_as + "/") + ",can't be opened,,\r\n")
                 continue
             for e in entries:
                 if not is_folder(e):
                     s = e.stat(follow_symlinks=False)
                     kind = os.path.splitext(e.name)[1][1:].lower()
-                    w.writerow([shown(shown_as + "/" + e.name), shown(kind), s.st_size, time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(int(s.st_mtime)))])
+                    if kind.startswith(FORMULA):
+                        kind = "." + kind
+                    f.write(f"{cell(shown_as + '/' + e.name)},{cell(kind)},{s.st_size},{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(int(s.st_mtime)))}\r\n")
             todo += [(e.path, shown_as + "/" + e.name) for e in reversed(entries) if is_folder(e)]
 
 

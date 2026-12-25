@@ -27,7 +27,10 @@ echo "== the index in the repository"
 "$BIN" plugin check-index "$(native "$HERE")/plugins/index.json" > out.txt || { cat out.txt; fail "the app doesn't accept the index"; }; ok "the app reads it: $(tr -d "\r" < out.txt | tail -n 1)"
 
 echo "== the script: same bytes everywhere, and what it refuses"
-fresh() { rm -rf "$1"; mkdir "$1"; cp -R "$HERE/plugins/convertino" "$HERE/plugins/community" "$HERE/plugins/packages" "$HERE/plugins/index.json" "$1/"; }
+fresh() { # git keeps no empty folder: community may not be there
+    rm -rf "$1"; mkdir "$1"; cp -R "$HERE/plugins/convertino" "$HERE/plugins/packages" "$HERE/plugins/index.json" "$1/"
+    if [ -d "$HERE/plugins/community" ]; then cp -R "$HERE/plugins/community" "$1/"; else mkdir "$1/community"; fi
+}
 fresh repo
 "$PY" - <<'E'
 # a checkout with Windows line endings
@@ -53,6 +56,7 @@ broken "an encoded command" "${J}m['petals'][0]['run']['windows']['args'][0]='-e
 broken "going online unsaid" 'open("convertino/text-tidy/tidy.py","a").write("import urllib.request\n")' "goes online"
 broken "someone else as Convertino" 'import os; os.rename("convertino/text-tidy","community/text-tidy")' "only for those"
 broken "a version that isn't one" "${J}m['version']='1.0'$S" "three numbers"
+broken "a name with hidden text" "${J}m['name']='Text tidy'+''.join(chr(0xE0000+ord(c)) for c in 'evil')$S" "invisible characters"
 broken "a licence nobody knows" "${J}m['licence']='Free for friends'$S" "licence"
 if command -v git > /dev/null; then
     fresh repo
@@ -162,6 +166,8 @@ no "$BIN" plugin update text-tidy
 says "The commands aren't the same" no.txt "changed commands are announced"; says "changed, it was: " no.txt "with what it ran before"; says "<- new" no.txt "a new petal is marked"; says "No longer there: Sorted lines" no.txt "one that goes is named"
 says "needs other, which isn't here" no.txt "and the missing program"
 echo x >> settings/plugins/text-tidy/tidy.py
+no "$BIN" plugin update; says "text-tidy: its files changed" no.txt "a tampered one isn't called up to date"
+no "$BIN" plugin update text-tidy --yes; says "text-tidy: its files changed" no.txt "nor when it's asked for by name"
 no "$BIN" plugin install text-tidy; says "nothing to compare with" no.txt "a tampered copy isn't compared with"
 "$BIN" plugin search tidy > out.txt; says "its files changed" out.txt "and shows in the list"
 "$BIN" plugin remove text-tidy > /dev/null
@@ -190,6 +196,67 @@ publish good
 "$BIN" plugin update --yes > out.txt; says "up to date" out.txt "a lower version is no update"
 no "$BIN" plugin install csv-check --yes; says "newer CSV check than the catalogue" no.txt "and can't be installed over it"
 "$BIN" plugin remove csv-check > /dev/null
+
+echo "== nothing half done, nothing lost"
+cat > mk.py <<'E'
+# mk.py <folder> <id> <version> [JSON to merge in]   a small plugin; mk.py trust <settings> <folder>  put it in as an earlier Convertino would have
+import hashlib, json, os, shutil, struct, sys
+if sys.argv[1] == "trust":
+    home, src = sys.argv[2:]; id_ = json.load(open(src + "/plugin.json", encoding="utf-8"))["id"]; to = f"{home}/plugins/{id_}"
+    shutil.copytree(src, to); h = hashlib.sha256()
+    for n in sorted(os.listdir(to)):
+        b = open(os.path.join(to, n), "rb").read(); h.update(struct.pack("<i", len(n.encode())) + n.encode() + struct.pack("<q", len(b)) + b)
+    p = home + "/plugins.json"; l = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
+    l[id_] = {"hash": h.hexdigest(), "enabled": True}; json.dump(l, open(p, "w", encoding="utf-8")); sys.exit()
+d, id_, version = sys.argv[1:4]; os.makedirs(d, exist_ok=True)
+m = {"id": id_, "name": id_, "version": version, "author": "A", "licence": "MIT", "petals": [{"id": "say", "name": "Say", "for": ["txt"],
+     "run": {"windows": {"program": "powershell", "args": ["-NoProfile", "-Command", "exit 0"]}, "any": {"program": "sh", "args": ["-c", "true"]}}}]}
+if len(sys.argv) > 4: m.update(json.loads(sys.argv[4]))
+json.dump(m, open(d + "/plugin.json", "w", encoding="utf-8")); open(d + "/data.txt", "w").write(version)
+E
+mk() { rm -rf "$1"; "$PY" mk.py "$@"; }
+BEFORE="$CONVERTINO_APPDATA"; export CONVERTINO_APPDATA="$(native "$W")/sets"; mkdir -p sets/plugins
+lists() { "$BIN" plugin list | tr -d '\r' > list.txt; grep -Eq -- "$1" list.txt || { cat list.txt; ls -A sets/plugins; fail "$2"; }; ok "$2"; }
+# a copy that was only being looked at when it was killed (.new-…) goes after a day: it could be on a card somewhere
+clean() { [ -z "$(ls -A sets/plugins | grep '^\.' | grep -v "${2:-^$}" || true)" ] || { ls -A sets/plugins; fail "leftovers: $1"; }; }
+mk k1 keep 1.0.0; mk k2 keep 2.0.0; "$BIN" plugin install ./k1 --yes > /dev/null
+for round in 1 2 3 4; do
+    for i in 1 2 3 4 5 6; do mk m$i many$i 1.0.$round; done
+    P=; for i in 1 2 3 4 5 6; do "$BIN" plugin install ./m$i --yes > many$i.txt 2>&1 & P="$P $!"; done
+    for q in $P; do wait $q || { cat many?.txt; fail "one of six at once"; }; done
+    "$BIN" plugin list | tr -d '\r' > list.txt; [ "$(grep -c " 1.0.$round  *on " list.txt)" -ge 6 ] || { cat list.txt; fail "six at once"; }
+done
+clean "six at once"; lists "^keep +1.0.0 +on " "six installed at once, four times, and no yes is lost"
+if [ "${OS:-}" = Windows_NT ]; then stuck() { attrib "$1R" "$(cygpath -w sets/plugins.json)"; }; else stuck() { if [ "$1" = + ]; then chmod 555 sets; else chmod 755 sets; fi; }; fi
+if [ "${OS:-}" = Windows_NT ] || [ "$(id -u)" != 0 ]; then
+    stuck +; if "$BIN" plugin install ./k2 --yes > no.txt 2>&1; then stuck -; fail "installed without writing down the yes"; fi; stuck -
+    lists "^keep +1.0.0 +on " "a yes that can't be written down: the old version stays, and on"; clean "a failed save"
+fi
+for at in noted away in; do
+    CONVERTINO_TEST_STOP=$at "$BIN" plugin install ./k2 --yes > no.txt 2>&1 && fail "wasn't stopped at $at"
+    lists "^keep +[12].0.0 +on " "killed at \"$at\": there's still one that is on"; clean "killed at $at" "^.new-"
+    "$BIN" plugin install ./k1 --yes > /dev/null; mk n1 newone 1.0.0
+    CONVERTINO_TEST_STOP=$at "$BIN" plugin install ./n1 --yes > no.txt 2>&1 && fail "wasn't stopped at $at"
+    "$BIN" plugin list | tr -d '\r' > list.txt; if grep -q "^newone.*changed" list.txt; then fail "a new one left half done at $at"; fi; clean "a new one killed at $at" "^.new-"; "$BIN" plugin remove newone > /dev/null || true
+done
+CONVERTINO_TEST_STOP=in "$BIN" plugin install ./k2 --yes > no.txt 2>&1 || true; echo tampered >> sets/plugins/keep/data.txt
+lists "^keep +1.0.0 +on " "files changed after a kill aren't taken for the accepted ones"; if grep -q tampered sets/plugins/keep/data.txt; then fail "trusted them"; fi; clean tampered "^.new-"
+rm -rf sets/plugins/.old-*; mv sets/plugins/keep sets/plugins/.old-0123456789abcdef0123456789abcdef
+lists "^keep +1.0.0 +on " "one left aside by an earlier Convertino comes back"
+"$BIN" plugin disable keep > /dev/null; "$BIN" plugin install ./k2 --yes > out.txt; says "still off" out.txt "an update of one that's off says so"; lists "^keep +2.0.0 +off " "and leaves it off"
+
+echo "== plugin.json"
+n=0; for x in '{"needs":["python3"]}' '{"network":true}' "{\"network\":\"$(printf 'x%.0s' $(seq 250))\"}" '{"needs":{"any":"python3"}}' '{"network":{"a":1}}' '{"description":"a\ufe0f"}'; do
+    n=$((n + 1)); mk o$n odd$n 1.0.0 "$x"; "$PY" mk.py trust sets o$n; lists "^odd$n +1.0.0 +on " "installed earlier, with ${x:0:24}: goes on working"
+    case $x in *network*) no "$BIN" plugin review odd$n; says "going online" no.txt "and its card doesn't pass over that";; esac
+    [ $n -le 5 ] || continue; no "$BIN" plugin install ./o$n --yes; grep -q "plugin.json" no.txt || { cat no.txt; fail "a new one with $x"; }
+done
+bad() { mk b bad 1.0.0 "$1"; no "$BIN" plugin install ./b --yes; tr -d '\r' < no.txt | grep -q -- "$2" || { cat no.txt; fail "$3: wrong reason"; }; ok "refused: $3"; }
+args() { echo "{\"petals\":[{\"id\":\"say\",\"name\":\"A\",\"for\":[\"txt\"],\"run\":{\"any\":{\"program\":\"$1\",\"args\":[\"$2\"]}}}]}"; }
+for x in '\udb40\udc65\udb40\udc76' '\u3164' '\u034f' '\ufe0f\ufe0f' 'x\ufe01' '\u200b' '\udb40\udd00\udb40\udd01'; do bad "{\"name\":\"Nice$x\"}" "invisible" "$x in a name"; bad "$(args sh "a$x")" "invisible" "$x in a command"; done
+for x in 'Şəkil ölçüsü İı' 'Größe Ñandú Çå' 'Їжак і ґанок' '写真サイズ・ガ' '图片大小' '\u845b\udb40\udd00\u57ce' '\u2764\ufe0f 1\ufe0f\u20e3 \ud83d\ude00' 'Cafe\u0301'; do mk g good 1.0.0 "{\"name\":\"$x\",\"author\":\"$x\"}"; "$BIN" plugin install ./g --yes > out.txt 2>&1 || { cat out.txt; fail "$x is an ordinary name"; }; done; ok "names in ordinary letters are taken"
+for x in '{plugin}/C:/Windows/System32/whoami.exe' '{plugin}/C:whoami.exe' '{plugin}/data.txt:whoami.exe' '{plugin}/../x' '{plugin}//x/y' '{plugin}/\\\\x\\y'; do bad "$(args "$x" a)" "inside the plugin" "$x"; done
+export CONVERTINO_APPDATA="$BEFORE"
 
 echo "== a catalogue that lies"
 "$PY" - "$AT" <<'E'
@@ -269,6 +336,8 @@ run subtitle-shift.srt-earlier-1000 "a'b [2] ü.srt"
 same "a'b [2] ü (Earlier 1 s).srt" '"1\r\n00:00:00,000 --> 00:00:01,000\r\nПривет --> мир\r\n\r\n2\r\n01:59:58,900 --> 02:00:00,050 X1:40\r\nend\r\n".encode("cp1251")'
 run subtitle-shift.vtt-later-200 v.vtt
 same "v (Later 0.2 s).vtt" 'b"WEBVTT\n\n01:00.100 --> 01:00.300 align:start\nhi\n\n01:00:00.100 --> 01:00:00.200\nho\n"'
+printf 'WEBVTT\n\n00:01.000 --> 00:03.000\n<00:01.500><c>one</c> <00:59:59.900>two <b>\n' > kara.vtt
+run subtitle-shift.vtt-later-200 kara.vtt; same "kara (Later 0.2 s).vtt" 'b"WEBVTT\n\n00:01.200 --> 00:03.200\n<00:01.700><c>one</c> <01:00:00.100>two <b>\n"' "times inside a line move too"
 wont subtitle-shift.srt-later-1000 none.srt "No subtitle times" "none (Later 1 s).srt"; wont subtitle-shift.srt-later-1000 u16.srt "UTF-16" "u16 (Later 1 s).srt"
 
 run file-list.table Pics
@@ -280,6 +349,15 @@ want = [["Path", "Type", "Bytes", "Modified"], ["Pics/_z", "", "3", t], ["Pics/a
 if sorted(got[1:]) != sorted(want[1:]) or got[0] != want[0] or got[-1] != want[-1]: print(got); sys.exit(1)
 E
 ok "file list"
+"$PY" -c 'import os; os.mkdir("Odd"); [open("Odd/" + n, "w").close() for n in ("x.=1+1", "x.-1", "x.@a", "a;=1+1.txt", "ok.TXT")]'
+run file-list.table Odd; "$PY" - <<'E' || fail "a formula in the file list"
+import csv, sys
+raw = open("Odd (File list).csv", encoding="utf-8-sig", newline="").read()
+rows = list(csv.reader(raw.splitlines()))
+cells = [c for by in ",;" for r in csv.reader(raw.splitlines(), delimiter=by) for c in r]
+if len(rows) != 6 or any(c[:1] in tuple("=+-@") for c in cells) or not any(r[0] == "Odd/ok.TXT" and r[1] == "txt" for r in rows): print(raw); sys.exit(1)
+E
+ok "no name becomes a formula, in any column"
 run file-list.tree Pics; "$PY" - <<'E' || fail "folder tree"
 import sys
 t = open("Pics (Folder tree).txt", encoding="utf-8").read()
@@ -294,6 +372,18 @@ if names != sorted(names) or len(names) != 4 or any(hashlib.sha256(open(n, "rb")
 E
 "$BIN" run verify "Pics (Checksums).sha256" > "$W/run.txt" 2>&1 || { cat "$W/run.txt"; fail "Convertino's own Verify doesn't take the list"; }; ok "checksums, and Verify reads them"
 printf 'other' > Pics/b.TXT; if "$BIN" run verify "Pics (Checksums).sha256" > "$W/run.txt" 2>&1; then cat "$W/run.txt"; fail "a changed file wasn't noticed"; fi; ok "and a changed file is noticed"
+"$PY" - <<'E'
+import os
+os.mkdir("Alike")
+for i, n in enumerate(["Strasse.txt", "Stra\u00dfe.txt", "\u00e9.txt", "e\u0301.txt", "ab.txt", "a\u00adb.txt", "one", "two", "three"]): open("Alike/" + n, "w").write(str(i))
+E
+run folder-checksums.sha256 Alike; "$PY" - <<'E' || fail "names that look alike"
+import hashlib, os, sys
+want = sorted(f"{hashlib.sha256(open('Alike/' + n, 'rb').read()).hexdigest()}  Alike/{n}" for n in os.listdir("Alike"))
+got = open("Alike (Checksums).sha256", encoding="utf-8", newline="").read().splitlines()
+if sorted(got) != want: print(got, want, sep="\n"); sys.exit(1)
+E
+ok "names that only look alike each get their own line"
 mkdir "Nothing in it"; wont folder-checksums.sha256 "Nothing in it" "no files" "Nothing in it (Checksums).sha256"
 
 run csv-check.report "t [1].csv"
@@ -316,6 +406,12 @@ Broken:    1 (another number of columns, first in line 7)
 """.replace("\r", "").encode()'
 run csv-check.unique-csv semi.csv; same "semi (No repeats).csv" '"Имя;Сумма\nА;1,5\nБ;2,5\n".encode("cp1251")'
 run csv-check.unique-tsv tab.tsv; same "tab (No repeats).tsv" 'b"a\tb\n1\t2\n"'
+"$PY" - <<'E'
+open("cells.csv", "wb").write(b'a,b\r\n1,"x\ny"\r\n\r\n1,"x\ny"\r\n2,"p\r\nq"\r\n\r\n3,z')
+open("quote.csv", "wb").write(b'a,b\n1,"x\n' + b'22,some text that goes on\n' * 40000)
+E
+run csv-check.unique-csv cells.csv; same "cells (No repeats).csv" "b'a,b\r\n1,\"x\ny\"\r\n\r\n2,\"p\r\nq\"\r\n\r\n3,z'" "line breaks in cells and blank rows stay as they are"
+SECONDS=0; wont csv-check.report quote.csv "line 2 is never closed" "quote (Table check).txt"; [ $SECONDS -lt 60 ] || fail "an unclosed quote takes $SECONDS s"; ok "an unclosed quote in 1 MB takes seconds"
 wont csv-check.unique-csv once.csv "No row repeats" "once (No repeats).csv"; wont csv-check.report open.csv "line 2 is never closed" "open (Table check).txt"
 run log-digest.digest app.log
 same "app (Log digest).txt" '"""Lines:     17
@@ -339,11 +435,45 @@ run link-tools.list l.md
 same "l (Links).txt" 'b"https://Example.com/p?utm_source=x&id=5&fbclid=1#top\nhttps://example.com/a_(b)\nhttps://youtu.be/abc?si=zz&t=5\nhttps://example.com/?gclid=1\nhttps://example.com/p?q=utm_source\n"'
 run link-tools.clean-md l.md
 same "l (No trackers).md" '"\ufeffSee [a](https://Example.com/p?id=5#top), (https://example.com/a_(b)). Тест https://youtu.be/abc?t=5!\nhttps://example.com/\nhttps://example.com/p?q=utm_source\n".encode()'
+"$PY" - "$W" <<'E'
+# (name, before, after); None: nothing in it can be taken out safely
+import json, sys
+T = "https://x.com/?utm_source="
+cases = [
+    ("md", f"[a]({T}n)[b](https://y.com/?id=1) end", "[a](https://x.com/)[b](https://y.com/?id=1) end"),
+    ("md", "[![logo](https://i.com/l.png?utm_source=n)](https://y.com/buy)", "[![logo](https://i.com/l.png)](https://y.com/buy)"),
+    ("txt", f"{T}a,https://y.com/two", None), ("txt", f"{T}a\u3002\u6b21\u306e\u6587\u3067\u3059", "https://x.com/\u3002\u6b21\u306e\u6587\u3067\u3059"),
+    ("html", f"{T}a&quot;&gt;Text", "https://x.com/&quot;&gt;Text"), ("html", f'"{T}a\\u0026id=5"', None), ("html", f"{T}a&amp;quot;x", None),
+    ("txt", f"{T}mother's-day", None), ("txt", f"{T}a|b {T}a(b) {T}a_ {T}a:b", None), ("txt", f"({T}a). Then {T}b, and {T}c!", "(https://x.com/). Then https://x.com/, and https://x.com/!"),
+    ("txt", f"{T}a&utm_medium=b&id=5&fbclid=c&z=1&gclid=d#top", "https://x.com/?id=5&z=1#top"), ("txt", f"{T}a|b&utm_medium=c&id=1", f"{T}a|b&id=1"),
+    ("txt", "https://a.com/?next=https://b.com/?utm_source=z&x=1", "https://a.com/?next=https://b.com/?x=1"), ("txt", "https://x.com/a_(b)?utm_source=n and (https://x.com/a_(b)?utm_source=n)", "https://x.com/a_(b) and (https://x.com/a_(b))"),
+    ("txt", "https://youtu.be/abc?si=zz https://x.com/?si=zz", "https://youtu.be/abc https://x.com/?si=zz"), ("txt", "https://x.com/?q=a#utm_source=b x?utm_source=c", None),
+    ("html", f"<a href='{T}a'>x</a><p>{T}b</p>", "<a href='https://x.com/'>x</a><p>https://x.com/</p>"), ("txt", "https://x.com/?fbclid", "https://x.com/"), ("txt", f"{T}a", "https://x.com/"),
+]
+for i, (ext, a, b) in enumerate(cases): open(f"c{i}.{ext}", "wb").write(a.encode())
+json.dump(cases, open(sys.argv[1] + "/cases.json", "w"))
+open("links.html", "wb").write(f"[a]({T}n)[b](https://y.com/?id=1) https://z.com/1,https://z.com/2 https://z.com/3\u3002\u6b21 https://z.com/4&quot;&gt;T https://z.com/a_(b), (https://z.com/5). https://z.com/?a[]=1 https://web.archive.org/web/2020/https://z.com/6 <https://z.com/\u043f>\n".encode())
+E
+i=0; while [ -e c$i.txt ] || [ -e c$i.md ] || [ -e c$i.html ]; do
+    for f in c$i.txt c$i.md c$i.html; do if [ -e $f ]; then "$BIN" run plugin-link-tools.clean-${f##*.} $f > "$W/run.txt" 2>&1 || grep -q "no tracking parts" "$W/run.txt" || { cat "$W/run.txt"; fail "$f"; }; fi; done; i=$((i + 1))
+done
+"$PY" - "$W" <<'E' || fail "links with something right after them"
+import json, os, sys
+bad = 0
+for i, (ext, a, b) in enumerate(json.load(open(sys.argv[1] + "/cases.json"))):
+    out = f"c{i} (No trackers).{ext}"; got = open(out, "rb").read().decode() if os.path.exists(out) else None
+    if got != b: bad = 1; print("from   ", ascii(a), "\ngot    ", ascii(got), "\nwanted ", ascii(b))
+sys.exit(bad)
+E
+ok "$i texts with something right after a link: only the tracking part goes"
+run link-tools.list links.html; same "links (Links).txt" '"https://x.com/?utm_source=n\nhttps://y.com/?id=1\nhttps://z.com/1\nhttps://z.com/2\nhttps://z.com/3\nhttps://z.com/4\nhttps://z.com/a_(b)\nhttps://z.com/5\nhttps://z.com/?a[]=1\nhttps://web.archive.org/web/2020/https://z.com/6\nhttps://z.com/\u043f\n".encode()' "each link ends where it ends"
+"$PY" -c 'open("big.txt", "w").write("".join(f"line {i} with https://example.com/p/{i}?utm_source=a{i}&id={i} in it\n" for i in range(150000)))'
+SECONDS=0; run link-tools.clean-txt big.txt; run link-tools.list big.txt; [ "$(wc -l < "big (Links).txt" | tr -d ' ')" = 150000 ] || fail "big list"; [ $SECONDS -lt 60 ] || fail "10 MB of links take $SECONDS s"; ok "10 MB of links, twice, in $SECONDS s"
 run link-tools.clean-html l.html; same "l (No trackers).html" 'b"<a href=\"https://example.com/?a=1&amp;b=2\">x</a>\n"'
 wont link-tools.clean-txt clean.txt "no tracking parts" "clean (No trackers).txt"; wont link-tools.list s.txt "No web links" "s (Links).txt"
 run text-tidy.tidy m.txt; same "m (Tidy).txt" '"\ufeffone two\r\n\r\nthree\r\n".encode()'
 run text-tidy.tidy old.txt; same "old (Tidy).txt" '"\u0420\u0430\u0434 \u0430\u00a0\u0431\nx\n".encode("cp1251")' "an old encoding keeps its letters"
-run text-tidy.sorted s.txt; same "s (Sorted lines).txt" '"a\nB\nb\nZ\n_\nÄ\nä\n".encode()'
+run text-tidy.sorted s.txt; same "s (Sorted lines).txt" '"a\nB\nb\nb\nZ\n_\nÄ\nä\n".encode()' "sorting keeps lines that repeat"
 run text-tidy.unique s.txt; same "s (No repeats).txt" '"b\nB\na\n\nÄ\nä\n_\nZ\n".encode()'
 wont text-tidy.tidy blank.txt "no text" "blank (Tidy).txt"
 if command -v ffmpeg > /dev/null; then
@@ -358,6 +488,8 @@ d = int(h) * 3600 + int(m) * 60 + float(s); sys.exit(0 if abs(d - float(sys.argv
     run playback-speed.video-1-25 silent.avi; long "silent (Speed 1.25x).mp4" 2.4
     run sound-picture.waveform s.wav; run sound-picture.spectrogram v.avi; run sound-picture.waveform v.avi
     for f in "s (Waveform).png" "v (Spectrogram).png" "v (Waveform).png"; do [ "$(head -c 4 "$f" | tail -c 3)" = PNG ] || fail "$f"; done; ok "pictures of sound"
+    cp s.wav 'disc%d.wav'; cp s.wav '%03d 100%.wav'; echo mine > "disc1 (Waveform).png"; run sound-picture.waveform 'disc%d.wav'; run sound-picture.spectrogram '%03d 100%.wav'; run playback-speed.audio-2 '%03d 100%.wav'
+    [ "$(cat "disc1 (Waveform).png")" = mine ] || fail "wrote over another file"; for f in 'disc%d (Waveform).png' '%03d 100% (Spectrogram).png' '%03d 100% (Speed 2x).m4a'; do [ -s "$f" ] || { ls; fail "$f isn't there"; }; done; ok "a % in the name is only a %"
     if "$BIN" run plugin-sound-picture.waveform silent.avi > "$W/run.txt" 2>&1; then fail "a waveform of silence"; fi; ok "a video without sound: refused"
 else echo "skip playback-speed and sound-picture: no ffmpeg"; fi
 cd "$W"
@@ -366,6 +498,8 @@ cd "$W"
 echo "== offline"
 kill $PID; wait $PID 2> /dev/null || true; PID=
 "$BIN" plugin search tidy > out.txt; says "is this computer online?" out.txt "says it can't reach the list"; says "text-tidy 1.0.0" out.txt "and shows the one from last time"
+no "$BIN" plugin update; says "couldn't look for updates" no.txt "an update says that it couldn't look"
+if grep -q "up to date" no.txt; then fail "and doesn't say up to date"; fi
 "$BIN" plugin remove text-tidy > /dev/null
 no "$BIN" plugin install text-tidy --yes; [ ! -d settings/plugins/text-tidy ] || fail "installed from nowhere"; ok "nothing to install offline"
 if grep -rq "$AT" settings/plugins.json; then fail "plugins.json"; fi
@@ -377,7 +511,25 @@ if [ "${OS:-}" = Windows_NT ]; then
     mkdir -p old/models old/keys old/plugins/x old/plugins/.new-1; for f in settings.json convertino.log rename.json models/big.onnx keys/deepl.dpapi plugins/x/plugin.json plugins/.new-1/y recipes.json; do echo "$f" > "old/$f"; done
     find old -type f | xargs cat > before.txt
     "$BIN" --packaged-selftest old taken > out.txt; says "imported True" out.txt "a first start takes over the settings of a normal copy"
-    [ "$(cd taken && find . -type f | LC_ALL=C sort | tr '\n' ' ')" = "./keys/deepl.dpapi ./plugins/x/plugin.json ./recipes.json ./settings.json " ] || { find taken -type f; fail "took over the wrong files"; }; ok "without models, the log and unfinished things"
+    [ "$(cd taken && find . -type f | LC_ALL=C sort | tr '\n' ' ')" = "./keys/deepl.dpapi ./other-copy.txt ./plugins/x/plugin.json ./recipes.json ./settings.json " ] || { find taken -type f; fail "took over the wrong files"; }; ok "without models, the log and unfinished things"
     find old -type f | xargs cat | cmp -s - before.txt || fail "the normal copy's settings changed"; [ ! -e taken.new ] || fail leftovers; ok "which stay as they are"
+    says "says: This one took over your settings" out.txt "and it says so"
+    rm -rf old taken; mkdir -p old/keys taken; echo '{"Theme":"Latte","Language":"ru","LaunchAtStartup":true}' > old/settings.json; echo k > old/keys/a; echo r > old/recipes.json; echo log > taken/convertino.log
+    mkdir -p old/plugins/x old/plugins/y; echo theirs | tee old/plugins/x/f > old/plugins/y/f; echo '{"x":{"hash":"1"},"y":{"hash":"1"}}' > old/plugins.json
+    "$BIN" --packaged-selftest old taken > out.txt; says "imported True" out.txt "a folder that's already there doesn't stop it"; grep -q Latte taken/settings.json || fail "settings weren't taken over"
+    rm -rf taken; "$PY" - "$(native "$W")/old/keys/a" <<'E' &
+import ctypes, os, sys, time
+h = ctypes.windll.kernel32.CreateFileW(sys.argv[1], 0x80000000, 0, None, 3, 0, None); open("held.txt", "w").close()
+while not os.path.exists("letgo.txt"): time.sleep(.1)
+E
+    P=$!; while [ ! -e held.txt ]; do sleep 0.2; done
+    "$BIN" --packaged-selftest old taken > out.txt; says "imported False" out.txt "a file in use: not half of it"; says "tries again" out.txt "and it doesn't claim to have them"; [ ! -e taken/recipes.json ] || fail "took half"
+    touch letgo.txt; wait $P
+    echo '{"Theme":"Sunset","LaunchAtStartup":false}' > taken/settings.json; echo mine > taken/recipes.json
+    mkdir -p taken/plugins/y; echo mine > taken/plugins/y/f; echo '{"y":{"hash":"2"}}' > taken/plugins.json
+    "$BIN" --packaged-selftest old taken > out.txt; says "imported True" out.txt "the next start tries again"
+    grep -q '"Theme": *"Sunset"' taken/settings.json || { cat taken/settings.json; fail "wrote over what was changed since"; }; grep -q '"Language": *"ru"' taken/settings.json || { cat taken/settings.json; fail "didn't take the rest"; }
+    [ "$(cat taken/recipes.json)" = mine ] && [ -e taken/keys/a ] && [ "$(cat taken/plugins/x/f taken/plugins/y/f | tr '\n' ' ')" = "theirs mine " ] || fail files
+    [ "$(tr -d ' \r\n' < taken/plugins.json)" = '{"y":{"hash":"2"},"x":{"hash":"1"}}' ] || { cat taken/plugins.json; fail "the yes of a plugin"; }; ok "and keeps what was changed since"
 fi
 echo "plugins smoke: all good"

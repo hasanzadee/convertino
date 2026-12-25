@@ -21,10 +21,17 @@ public sealed class PluginManifest
     /// <summary>The other spelling, for people who write that one.</summary>
     public string? License { get; set; }
     public string? Description { get; set; }
+    // as written, whatever that is: earlier versions didn't look at these two, so an installed plugin may have anything there
+    [JsonPropertyName("needs")] public JsonElement? NeedsAsWritten { get; set; }
+    [JsonPropertyName("network")] public JsonElement? NetworkAsWritten { get; set; }
     /// <summary>Programs its scripts call, per system ("windows", "linux", "mac", "any"); what "run" starts counts by itself.</summary>
-    public Dictionary<string, List<string>>? Needs { get; set; }
+    [JsonIgnore] public Dictionary<string, List<string>>? Needs { get; internal set; }
     /// <summary>What it sends where, for one that goes online.</summary>
-    public string? Network { get; set; }
+    [JsonIgnore] public string? Network { get; internal set; }
+    /// <summary>It says something about going online that isn't a sentence to show.</summary>
+    [JsonIgnore] public bool NetworkUnclear { get; internal set; }
+    /// <summary>For the card; null only when it says nothing about going online.</summary>
+    [JsonIgnore] public string? Online => Network is { } net ? L.T("It goes online. It says: {0}", net) : NetworkUnclear ? L.T("Its plugin.json says something about going online that can't be read: expect that it does") : null;
     public List<PluginPetal> Petals { get; set; } = [];
 }
 
@@ -78,6 +85,8 @@ public static partial class Plugins
         public bool Enabled { get; set; } = true;
         /// <summary>"convertino" or "other" for one from the catalogue; none for a file of the user's.</summary>
         public string? From { get; set; }
+        /// <summary>A yes whose files are still on their way in (<see cref="Staged.Accept"/>). It allows nothing by itself.</summary>
+        public Entry? Next { get; set; }
     }
 
     static readonly object Gate = new();
@@ -85,21 +94,109 @@ public static partial class Plugins
     static Dictionary<string, Entry> List()
     {
         lock (Gate)
-            try { return File.Exists(ListPath) ? JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(ListPath), Json) ?? [] : []; }
+            try { return Saved(); }
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { Log.Error("plugins list", ex); return []; } // unreadable: nothing is allowed
     }
 
-    static void Edit(Action<Dictionary<string, Entry>> change)
+    static Dictionary<string, Entry> Saved()
+    {
+        var list = SharedFile.Read(ListPath) is { } text ? JsonSerializer.Deserialize<Dictionary<string, Entry>>(text, Json) ?? [] : [];
+        foreach (var id in list.Where(e => e.Value == null).Select(e => e.Key).ToList()) list.Remove(id);
+        return list;
+    }
+
+    static void Save(Dictionary<string, Entry> list) => SharedFile.Write(ListPath, JsonSerializer.Serialize(list, Json));
+
+    /// <summary>
+    /// Change the plugins with no other Convertino doing the same, on the list as it is now. If the list is there but can't be
+    /// opened, nothing is changed: writing a new one would take away every yes in it.
+    /// </summary>
+    static void Alone(Action<Dictionary<string, Entry>> change)
     {
         lock (Gate)
         {
-            var list = List();
-            change(list);
-            var tmp = ListPath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(list, Json));
-            File.Move(tmp, ListPath, true);
+            Directory.CreateDirectory(Folder);
+            using var only = SharedFile.Lock(ListPath + ".lock", TimeSpan.FromSeconds(30)) ?? throw new IOException(L.En("Another Convertino is changing the plugins right now: try again"));
             _cache = null;
+            Dictionary<string, Entry> list;
+            try { list = Saved(); }
+            catch (JsonException ex) { Log.Error("plugins list", ex); File.Copy(ListPath, ListPath + ".damaged", true); list = []; }
+            Recover(list);
+            try { change(list); }
+            finally { _cache = null; }
         }
+    }
+
+    static void Edit(Action<Dictionary<string, Entry>> change) => Alone(l => { change(l); Save(l); });
+
+    // ---------- an installation that was cut short ----------
+
+    const string Aside = ".old-";
+
+    /// <summary>
+    /// The plugin a folder was put aside from: ".old-id.guid". Earlier versions wrote ".old-guid", which only its own plugin.json can name.
+    /// </summary>
+    static string? AsideOf(string dir)
+    {
+        var name = Path.GetFileName(dir)[Aside.Length..];
+        if (name.IndexOf('.') is > 0 and var dot) return IsId(name[..dot]) ? name[..dot] : null;
+        try { return Read(dir, installed: true).Id; } catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    static List<string> Asides() => Directory.Exists(Folder) ? [.. Directory.EnumerateDirectories(Folder, Aside + "*")] : [];
+
+    /// <summary>
+    /// Finish or take back what a power cut or a kill left in the middle. Only with the lock, so nobody is still at it. It never
+    /// says yes for the user: new files are only taken if they are, byte for byte, the ones the yes was written down for, and an
+    /// old version comes back with the yes it had, or without one.
+    /// </summary>
+    static void Recover(Dictionary<string, Entry> list)
+    {
+        var asides = Asides();
+        var open = list.Where(e => e.Value.Next != null).Select(e => e.Key).ToList();
+        if (asides.Count == 0 && open.Count == 0) return;
+        string? Hash(string dir)
+        {
+            try { return Directory.Exists(dir) ? HashOf(dir) : null; } catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { return "?"; }
+        }
+        foreach (var id in open.Where(IsId))
+            if (list[id].Next is { } next && Hash(Path.Combine(Folder, id)) == next.Hash) { list[id] = next; Log.Info($"plugin {id}: installation finished"); }
+        foreach (var old in asides)
+        {
+            if (AsideOf(old) is not { } id) continue;
+            var home = Path.Combine(Folder, id);
+            var there = Hash(home);
+            if (there == null) { SharedFile.MoveFolder(old, home); Log.Info($"plugin {id}: the earlier version is back"); }
+            else if (list.TryGetValue(id, out var e) && e.Hash == there) Discard(old);
+            else if (list.TryGetValue(id, out e) && e.Hash == Hash(old))
+            {
+                Discard(home);
+                SharedFile.MoveFolder(old, home);
+                Log.Info($"plugin {id}: the earlier version is back");
+            }
+            // neither is one the user agreed to: both stay as they are, and off
+        }
+        foreach (var id in open)
+        {
+            list[id].Next = null;
+            if (list[id].Hash.Length == 0) list.Remove(id);
+        }
+        if (open.Count > 0) Save(list);
+    }
+
+    /// <summary>Out of the way at once, deleted as far as Windows lets us now; <see cref="Stage"/> takes the rest later.</summary>
+    static void Discard(string dir)
+    {
+        var gone = Path.Combine(Folder, $".gone-{Guid.NewGuid():N}");
+        SharedFile.MoveFolder(dir, gone);
+        TryDelete(gone);
+    }
+
+    /// <summary>Tests cut an installation short here; only with a settings folder of their own.</summary>
+    static void Point(string name)
+    {
+        if (Environment.GetEnvironmentVariable("CONVERTINO_TEST_STOP") == name && Environment.GetEnvironmentVariable("CONVERTINO_APPDATA") is { Length: > 0 })
+            System.Diagnostics.Process.GetCurrentProcess().Kill();
     }
 
     // ---------- plugin.json ----------
@@ -110,24 +207,48 @@ public static partial class Plugins
     [GeneratedRegex("^[a-z0-9]{1,10}(\\.[a-z0-9]{1,10})?$")]
     private static partial Regex ExtShape();
 
-    /// <summary>Line breaks, control characters and direction marks.</summary>
-    internal static bool Invisible(string s) =>
-        s.Any(c => CharUnicodeInfo.GetUnicodeCategory(c) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
+    /// <summary>
+    /// Line breaks, control characters, direction marks, "tag" letters, blank fillers and half characters: anything that would be
+    /// in the text without being seen. Of the marks that pick a look for the character before them, one is fine where it
+    /// belongs: after a symbol (emoji) or a Chinese character; with <paramref name="stray"/>, for plugins in use
+    /// already, after anything. tools/plugins-index.py has the same rule.
+    /// </summary>
+    internal static bool Invisible(string s, bool stray = false)
+    {
+        int before = 0;
+        for (int i = 0; i < s.Length; i++)
+        {
+            if (char.IsSurrogate(s[i]) && !char.IsSurrogatePair(s, i)) return true;
+            int c = char.ConvertToUtf32(s, i);
+            if (c > 0xFFFF) i++;
+            if (c is >= 0xFE00 and <= 0xFE0F or >= 0xE0100 and <= 0xE01EF)
+            {
+                bool han = before is >= 0x3400 and <= 0x9FFF or >= 0xF900 and <= 0xFAFF or >= 0x20000 and <= 0x3FFFF;
+                bool symbol = c is 0xFE0E or 0xFE0F && (before is >= '0' and <= '9' or '#' or '*' or 0x203C or 0x2049 or 0x3030 or 0x303D || before > 0x7F && CharUnicodeInfo.GetUnicodeCategory(before) is UnicodeCategory.OtherSymbol or UnicodeCategory.MathSymbol);
+                if (!han && !symbol && (!stray || before is 0 or >= 0xFE00 and <= 0xFE0F or >= 0xE0100 and <= 0xE01EF)) return true;
+            }
+            else if (CharUnicodeInfo.GetUnicodeCategory(c) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
+                || c is 0x034F or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or >= 0x180B and <= 0x180F or 0x2065 or 0x2800 or 0x3164 or 0xFFA0 or >= 0xFFF0 and <= 0xFFF8 or >= 0xE0000 and <= 0xE0FFF) return true;
+            before = c;
+        }
+        return false;
+    }
 
     internal static bool IsId(string s) => IdShape().IsMatch(s) && !s.EndsWith('\n') && Fetch.SafeName(s) == s;
 
     /// <summary>Text for the card: a newline or a right-to-left mark in a name could make it say something else.</summary>
-    static string Line(string? s, string what, int max, bool needed = true)
+    static string Line(string? s, string what, int max, bool needed = true, bool stray = false)
     {
         s = (s ?? "").Trim();
         if (needed && s.Length == 0) throw new ArgumentException(L.En("plugin.json: \"{0}\" is missing", what));
         if (s.Length > max) throw new ArgumentException(L.En("plugin.json: \"{0}\" is too long", what));
-        if (Invisible(s))
+        if (Invisible(s, stray))
             throw new ArgumentException(L.En("plugin.json: \"{0}\" has invisible characters", what));
         return s;
     }
 
-    static PluginManifest Read(string dir)
+    /// <param name="installed">Someone uses it already: a field that earlier versions ignored doesn't stop it now.</param>
+    static PluginManifest Read(string dir, bool installed = false)
     {
         var file = Path.Combine(dir, "plugin.json");
         if (!File.Exists(file)) throw new ArgumentException(L.En("There's no plugin.json in it"));
@@ -136,40 +257,56 @@ public static partial class Plugins
         try { m = JsonSerializer.Deserialize<PluginManifest>(File.ReadAllText(file), Json) ?? new(); }
         catch (JsonException ex) { throw new ArgumentException(L.En("plugin.json can't be read: {0}", ex.Message)); }
         if (!IdShape().IsMatch(m.Id ?? "") || Fetch.SafeName(m.Id) != m.Id) throw new ArgumentException(L.En("plugin.json: \"{0}\" has to be small letters, digits and dashes", "id"));
-        m.Name = Line(m.Name, "name", 40);
-        m.Version = Line(m.Version, "version", 20);
-        m.Author = Line(m.Author, "author", 60);
-        m.Licence = Line(string.IsNullOrWhiteSpace(m.Licence) ? m.License : m.Licence, "licence", 40);
-        m.Description = Line(m.Description, "description", 200, needed: false);
-        m.Network = Line(m.Network, "network", 200, needed: false) is { Length: > 0 } net ? net : null;
-        foreach (var (os, programs) in m.Needs ?? [])
-            if (os is not ("windows" or "linux" or "mac" or "any") || programs == null || programs.Count > 10 || !programs.All(IsProgram)) throw new ArgumentException(L.En("plugin.json: \"{0}\" lists program names for windows, linux, mac or any", "needs"));
+        m.Name = Line(m.Name, "name", 40, stray: installed);
+        m.Version = Line(m.Version, "version", 20, stray: installed);
+        m.Author = Line(m.Author, "author", 60, stray: installed);
+        m.Licence = Line(string.IsNullOrWhiteSpace(m.Licence) ? m.License : m.Licence, "licence", 40, stray: installed);
+        m.Description = Line(m.Description, "description", 200, needed: false, stray: installed);
+        if (m.NetworkAsWritten is { } net)
+            try { m.Network = net.ValueKind == JsonValueKind.String ? Line(net.GetString(), "network", 200, stray: installed) : throw new ArgumentException(L.En("plugin.json: \"{0}\" is a sentence about what it sends where", "network")); }
+            catch (Exception ex) when (installed && ex is ArgumentException or InvalidOperationException) { m.NetworkUnclear = true; }
+        if (m.NeedsAsWritten is { } needs)
+        {
+            try { m.Needs = needs.Deserialize<Dictionary<string, List<string>>>(Json); }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException) { }
+            if (m.Needs == null || m.Needs.Any(n => n.Key is not ("windows" or "linux" or "mac" or "any") || n.Value == null || n.Value.Count > 10 || !n.Value.All(IsProgram)))
+                m.Needs = installed ? null : throw new ArgumentException(L.En("plugin.json: \"{0}\" lists program names for windows, linux, mac or any", "needs"));
+        }
         if (m.Petals is not { Count: > 0 and <= MaxPetals }) throw new ArgumentException(L.En("plugin.json: a plugin has 1 to {0} petals", MaxPetals));
         var ids = new HashSet<string>();
         foreach (var p in m.Petals)
         {
             if (p == null || !IdShape().IsMatch(p.Id ?? "") || !ids.Add(p.Id!)) throw new ArgumentException(L.En("plugin.json: \"{0}\" has to be small letters, digits and dashes", "petals.id"));
-            p.Name = Line(p.Name, "petals.name", 30);
+            p.Name = Line(p.Name, "petals.name", 30, stray: installed);
             // it becomes part of the result's file name
             if (p.Name.IndexOfAny(['/', '\\', ':', '*', '?', '"', '<', '>', '|', '{', '}']) >= 0 || p.Name.StartsWith('.')) throw new ArgumentException(L.En("plugin.json: \"{0}\" has a character that can't be in a file name", "petals.name"));
-            p.For = [.. (p.For ?? []).Select(f => Line(f, "petals.for", 20))];
+            p.For = [.. (p.For ?? []).Select(f => Line(f, "petals.for", 20, stray: installed))];
             p.Output = string.IsNullOrWhiteSpace(p.Output) ? null : p.Output.Trim().TrimStart('.').ToLowerInvariant();
             if (p.Output != null && !ExtShape().IsMatch(p.Output)) throw new ArgumentException(L.En("plugin.json: \"{0}\" is a file extension, like txt", "petals.output"));
             if (p.Run is not { Count: > 0 }) throw new ArgumentException(L.En("plugin.json: \"{0}\" is missing", "petals.run"));
             foreach (var (os, run) in p.Run)
             {
                 if (os is not ("windows" or "linux" or "mac" or "any") || run == null) throw new ArgumentException(L.En("plugin.json: \"{0}\" is for windows, linux, mac or any", "petals.run"));
-                run.Program = Line(run.Program, "petals.run.program", 200);
-                run.Args = [.. (run.Args ?? []).Select(a => Line(a, "petals.run.args", 1000, needed: false))];
+                run.Program = Line(run.Program, "petals.run.program", 200, stray: installed);
+                run.Args = [.. (run.Args ?? []).Select(a => Line(a, "petals.run.args", 1000, needed: false, stray: installed))];
                 if (run.Program.StartsWith("{plugin}/"))
                 {
-                    if (run.Program.Split('/', '\\').Any(x => x is ".." or "." or "")) throw new ArgumentException(L.En("plugin.json: the program has to be inside the plugin"));
+                    if (run.Program.Split('/', '\\').Any(x => x is ".." or "." or "") || os is "windows" or "any" && run.Program.Contains(':') || Inside(dir, run.Program) == null)
+                        throw new ArgumentException(L.En("plugin.json: the program has to be inside the plugin"));
                 }
                 else if (run.Program.IndexOfAny(['/', '\\', ':', '{']) >= 0) throw new ArgumentException(L.En("plugin.json: a program is a name on PATH or {{plugin}}/…, not \"{0}\"", run.Program));
                 if (p.Output != null != run.Args.Any(a => a.Contains("{out}"))) throw new ArgumentException(L.En("plugin.json: \"output\" and {{out}} in \"args\" go together ({0})", p.Id));
             }
         }
         return m;
+    }
+
+    /// <summary>The full path of "{plugin}/…", or null when it leads out: "C:/x" is inside nothing, and the hash wouldn't cover it.</summary>
+    static string? Inside(string dir, string program)
+    {
+        dir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir)) + Path.DirectorySeparatorChar;
+        var full = Path.GetFullPath(Path.Combine(dir, program["{plugin}/".Length..]));
+        return full.StartsWith(dir, StringComparison.Ordinal) && full.Length > dir.Length && !(OperatingSystem.IsWindows() && full.IndexOf(':', dir.Length) >= 0) ? full : null;
     }
 
     internal static string Os => OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "mac" : "linux";
@@ -299,31 +436,65 @@ public static partial class Plugins
         /// <summary>The plugin's own files, for "and it brings these programs".</summary>
         public int FileCount => Inventory(Dir).Count;
 
-        /// <summary>The user said yes.</summary>
-        public void Accept()
+        /// <summary>
+        /// The user said yes; false when it stays switched off, as they left the version before. In this order, so that it can
+        /// stop anywhere (<see cref="Recover"/>): the yes is written down beside the old one, the old version goes aside, the new
+        /// one comes in, its yes takes the place of the old, and only then the old version is deleted.
+        /// </summary>
+        public bool Accept()
         {
-            // the copy could have been touched while the card was up
-            if (HashOf(Dir) != Hash) throw new InvalidOperationException(L.En("The plugin changed while you were looking at it: try again"));
             var id = Manifest.Id;
-            if (!InPlace)
+            bool on = true;
+            Alone(list =>
             {
-                var home = Path.Combine(Folder, id);
-                string? old = null;
-                if (Directory.Exists(home)) { old = Path.Combine(Folder, $".old-{Guid.NewGuid():N}"); Directory.Move(home, old); }
-                try { Directory.Move(Dir, home); }
-                catch { if (old != null) Directory.Move(old, home); throw; }
-                if (old != null) TryDelete(old);
+                // the copy could have been touched while the card was up
+                if (HashOf(Dir) != Hash) throw new InvalidOperationException(L.En("The plugin changed while you were looking at it: try again"));
+                var before = list.GetValueOrDefault(id);
+                var yes = new Entry { Hash = Hash, From = From, Enabled = on = before?.Enabled ?? true };
+                if (InPlace) { list[id] = yes; Save(list); return; }
+
+                string home = Path.Combine(Folder, id), old = Path.Combine(Folder, $"{Aside}{id}.{Guid.NewGuid():N}");
+                list[id] = new() { Hash = before?.Hash ?? "", Enabled = on, From = before?.From, Next = yes };
+                Save(list);
+                Point("noted");
+                bool aside = false, inside = false;
+                try
+                {
+                    if (Directory.Exists(home)) { SharedFile.MoveFolder(home, old); aside = true; }
+                    Point("away");
+                    SharedFile.MoveFolder(Dir, home);
+                    inside = true;
+                    Point("in");
+                    list[id] = yes;
+                    Save(list);
+                }
+                catch
+                {
+                    // back to how it was; if even that fails, Recover does it at the next start
+                    try
+                    {
+                        if (inside) SharedFile.MoveFolder(home, Dir);
+                        if (aside) SharedFile.MoveFolder(old, home);
+                        if (before == null) list.Remove(id); else list[id] = before;
+                        Save(list);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("plugin", ex); }
+                    throw;
+                }
                 Dir = "";
-            }
-            Edit(l => l[id] = new() { Hash = Hash, From = From });
+                if (aside)
+                    try { Discard(old); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("plugin cleanup", ex); }
+            });
             Log.Info($"plugin {id} {Manifest.Version} allowed, {Hash}");
+            return on;
         }
 
         public void Dispose() { if (!InPlace && Dir.Length > 0) { TryDelete(Dir); Dir = ""; } }
     }
 
     static string CommandLine(PluginPetal p) =>
-        RunHere(p) is { } r ? string.Join(' ', new[] { r.Program }.Concat(r.Args).Select(a => a.Length == 0 || a.Contains(' ') ? $"\"{a}\"" : a)) : L.T("not on this system");
+        RunHere(p) is { } r ? string.Join(' ', new[] { r.Program }.Concat(r.Args).Select(a => a.Length == 0 || a.Any(char.IsWhiteSpace) ? $"\"{a}\"" : a)) : L.T("not on this system");
 
     /// <summary>The same words in the catalogue and on the card.</summary>
     public static string? Requires(IReadOnlyList<string> needs) => needs.Count == 0 ? null
@@ -341,7 +512,7 @@ public static partial class Plugins
         source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
         Directory.CreateDirectory(Folder);
         foreach (var left in Directory.EnumerateDirectories(Folder, ".*"))
-            if (Directory.GetCreationTimeUtc(left) < DateTime.UtcNow.AddDays(-1)) TryDelete(left);
+            if (!Path.GetFileName(left).StartsWith(Aside) && Directory.GetCreationTimeUtc(left) < DateTime.UtcNow.AddDays(-1)) TryDelete(left);
         var dir = Path.Combine(Folder, $".new-{Guid.NewGuid():N}");
         Directory.CreateDirectory(dir);
         try
@@ -368,7 +539,7 @@ public static partial class Plugins
             {
                 if (Directory.Exists(home))
                 {
-                    var old = Read(home);
+                    var old = Read(home, installed: true);
                     staged.Replaces = old.Version;
                     if (List().TryGetValue(m.Id, out var e) && HashOf(home) == e.Hash) { staged.Before = old; staged.FilesDiffer = Differing(home, dir); }
                 }
@@ -393,7 +564,7 @@ public static partial class Plugins
     {
         if (OperatingSystem.IsWindows()) return;
         foreach (var p in m.Petals)
-            if (RunHere(p) is { } r && r.Program.StartsWith("{plugin}/") && Path.Combine(dir, r.Program[9..]) is var f && File.Exists(f))
+            if (RunHere(p) is { } r && r.Program.StartsWith("{plugin}/") && Inside(dir, r.Program) is { } f && File.Exists(f))
                 File.SetUnixFileMode(f, File.GetUnixFileMode(f) | UnixFileMode.UserExecute);
     }
 
@@ -465,6 +636,16 @@ public static partial class Plugins
         return h.ToHashCode();
     }
 
+    /// <summary>Is there something to do about it? One where nothing helps must not be tried at every look.</summary>
+    static bool Mendable(string old, Dictionary<string, Entry> allowed)
+    {
+        if (AsideOf(old) is not { } id) return false;
+        var home = Path.Combine(Folder, id);
+        if (!Directory.Exists(home)) return true;
+        try { return allowed.TryGetValue(id, out var e) && (HashOf(home) == e.Hash || HashOf(old) == e.Hash); }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { return false; }
+    }
+
     public static List<Installed> All()
     {
         lock (Gate)
@@ -474,6 +655,15 @@ public static partial class Plugins
             try { stamp = Stamp(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { stamp = 0; }
             if (stamp != 0 && _cache is { } c && c.Stamp == stamp) return c.List;
             var allowed = List();
+            // left by a kill: put right here, unless someone else has the lock, who is then just busy with it
+            if (allowed.Values.Any(e => e.Next != null) || Asides().Any(d => Mendable(d, allowed)))
+                try
+                {
+                    using var only = SharedFile.Lock(ListPath + ".lock", TimeSpan.Zero);
+                    if (only != null) { allowed = Saved(); Recover(allowed); }
+                    stamp = 0; // looked at in between: not to be remembered
+                }
+                catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { Log.Error("plugin recovery", ex); allowed = List(); stamp = 0; }
             var result = new List<Installed>();
             foreach (var d in Directory.EnumerateDirectories(Folder).Order(StringComparer.Ordinal))
             {
@@ -481,13 +671,13 @@ public static partial class Plugins
                 if (id.StartsWith('.')) continue;
                 try
                 {
-                    var m = Read(d);
+                    var m = Read(d, installed: true);
                     if (m.Id != id) throw new ArgumentException(L.En("plugin.json: \"{0}\" is another plugin's", "id"));
                     // a folder put here by hand, without the card, counts as changed: it needs the same yes
                     var state = !allowed.TryGetValue(id, out var e) || e.Hash != HashOf(d) ? State.Changed : e.Enabled ? State.On : State.Off;
                     result.Add(new(id, m, state, null, e?.From));
                 }
-                catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { result.Add(new(id, null, State.Broken, ex.Message)); }
+                catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { result.Add(new(id, null, State.Broken, ex.Message, allowed.GetValueOrDefault(id)?.From)); }
             }
             if (stamp != 0) _cache = (stamp, result);
             return result;
@@ -502,16 +692,22 @@ public static partial class Plugins
         if (All().All(p => p.Id != id)) throw new ArgumentException(L.En("There's no plugin called {0}", id));
         var dir = Path.Combine(Folder, id);
         var hash = HashOf(dir); // before reading it, see Stage
-        return new Staged { Manifest = Read(dir), Dir = dir, Hash = hash, InPlace = true, Replaces = null };
+        return new Staged { Manifest = Read(dir, installed: true), Dir = dir, Hash = hash, InPlace = true, Replaces = null };
     }
 
     public static bool Remove(string id)
     {
         if (!IdShape().IsMatch(id)) return false;
         var dir = Path.Combine(Folder, id);
-        bool there = Directory.Exists(dir);
-        Edit(l => l.Remove(id));
-        if (there) Directory.Delete(dir, true);
+        bool there = false;
+        Alone(l =>
+        {
+            there = Directory.Exists(dir);
+            l.Remove(id);
+            Save(l);
+            if (there) Directory.Delete(dir, true);
+            foreach (var old in Asides().Where(d => AsideOf(d) == id)) Directory.Delete(old, true); // or it would come back
+        });
         return there;
     }
 
@@ -554,7 +750,7 @@ public static partial class Plugins
                 return Commands.Run(new CustomCommand
                 {
                     Name = p.Name, Plugin = true, Timeout = p.Timeout, For = p.For,
-                    Program = run.Program.StartsWith("{plugin}/") ? Path.GetFullPath(Path.Combine(dir, run.Program[9..])) : Find(run.Program) ?? run.Program,
+                    Program = run.Program.StartsWith("{plugin}/") ? Inside(dir, run.Program)! : Find(run.Program) ?? run.Program,
                     Args = [.. run.Args.Select(Own)],
                     Output = p.Output == null ? null : $"{{name}} ({p.Name}).{p.Output}",
                 }, job);
@@ -627,7 +823,7 @@ public static partial class Plugins
         if (s.From?.StartsWith("test") == true) o.WriteLine(PluginCatalogue.TestNote);
         if (s.Origin is { } origin) o.WriteLine(origin);
         if (s.Requires is { } needs) o.WriteLine(needs);
-        if (m.Network is { } net) o.WriteLine($"goes online, it says: {net}");
+        if (m.Online is { } net) o.WriteLine(net);
         o.WriteLine();
         if (s.Difference is { } diff) o.WriteLine(diff);
         int i = 0;
@@ -643,8 +839,7 @@ public static partial class Plugins
             o.Flush();
             if (Console.ReadLine()?.Trim().ToLowerInvariant() != "yes") { o.WriteLine("nothing installed"); return false; }
         }
-        s.Accept();
-        o.WriteLine($"{m.Name} is on: its petals are on the Plugins ring");
+        o.WriteLine(s.Accept() ? $"{m.Name} is on: its petals are on the Plugins ring" : $"{m.Name} is installed and still off, as you left it: convertino plugin enable {m.Id}");
         return true;
     }
 }

@@ -22,7 +22,9 @@ function Get-Shown([double]$n) {
         if ($n -lt 1024 -or $unit -eq 'TB') { return $n.ToString('0.0', $inv) + " $unit" }
     }
 }
-function Get-Cell([string]$s) { if ($s.IndexOfAny([char[]]",`"`r`n") -ge 0) { '"' + $s.Replace('"', '""') + '"' } else { $s } }
+# What a spreadsheet would take for a formula at the start of a cell; some split at ";" or a tab, so those get quotes too
+$formula = [char[]]"=+-@`t`r`n$([char]0xff1d)$([char]0xff0b)$([char]0xff0d)$([char]0xff20)"
+function Get-Cell([string]$s) { if ($s.IndexOfAny([char[]]",;`"`t`r`n") -ge 0) { '"' + $s.Replace('"', '""') + '"' } else { $s } }
 
 if ($How -eq 'table') {
     $w = New-Object IO.StreamWriter($Out, $false, (New-Object Text.UTF8Encoding $true)) # the mark at the start tells spreadsheets it's UTF-8
@@ -30,8 +32,7 @@ if ($How -eq 'table') {
     try {
         $w.WriteLine('Path,Type,Bytes,Modified')
         $todo = New-Object Collections.Stack
-        # a cell that starts with = + - @ would be a formula
-        $name = if ('=+-@'.IndexOf($top.Name[0]) -ge 0) { './' + $top.Name } else { $top.Name }
+        $name = if ($top.Name.IndexOfAny($formula) -eq 0) { './' + $top.Name } else { $top.Name }
         $todo.Push(@($top, $name))
         while ($todo.Count) {
             $folder, $shown = $todo.Pop()
@@ -40,6 +41,7 @@ if ($How -eq 'table') {
             foreach ($e in $entries) {
                 if (Test-Folder $e) { continue }
                 $kind = [IO.Path]::GetExtension($e.Name).TrimStart('.').ToLowerInvariant()
+                if ($kind.IndexOfAny($formula) -eq 0) { $kind = ".$kind" }
                 $w.WriteLine((Get-Cell "$shown/$($e.Name)") + ',' + (Get-Cell $kind) + ',' + (Get-Length $e) + ',' + $e.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss', $inv))
             }
             for ($i = $entries.Length - 1; $i -ge 0; $i--) { if (Test-Folder $entries[$i]) { $todo.Push(@($entries[$i], "$shown/$($entries[$i].Name)")) } }

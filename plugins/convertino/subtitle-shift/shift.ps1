@@ -4,8 +4,9 @@ param([string]$In, [string]$Out, [string]$Way, [long]$By)
 $ErrorActionPreference = 'Stop'
 trap { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
 $bytes = [Text.Encoding]::GetEncoding(28591)
-$text = $bytes.GetString([IO.File]::ReadAllBytes($In)) # ReadAllText would look for a mark at the start and switch
-if ($text.StartsWith("$([char]255)$([char]254)") -or $text.StartsWith("$([char]254)$([char]255)")) { throw "It's in UTF-16: save it as UTF-8 first" }
+$raw = [IO.File]::ReadAllBytes($In) # ReadAllText would look for a mark at the start and switch
+if ($raw.Length -ge 2 -and (($raw[0] -eq 255 -and $raw[1] -eq 254) -or ($raw[0] -eq 254 -and $raw[1] -eq 255))) { throw "It's in UTF-16: save it as UTF-8 first" }
+$text = $bytes.GetString($raw)
 if ($Way -ne 'later') { $By = -$By }
 $script:found = 0
 # "01:02:03,450" moved; hours stay left out where they were
@@ -28,4 +29,6 @@ $text = $line.Replace($text, [Text.RegularExpressions.MatchEvaluator] {
     "$(Get-Moved $m.Groups[1].Value) --> $(Get-Moved $m.Groups[2].Value)"
 })
 if ($script:found -eq 0) { throw 'No subtitle times in it' }
+# karaoke: <00:01.500> inside a line says when the next word comes
+$text = [regex]::Replace($text, '<((?:[0-9]+:)?[0-9]+:[0-9]+\.[0-9]+)>', [Text.RegularExpressions.MatchEvaluator] { param($m) "<$(Get-Moved $m.Groups[1].Value)>" })
 [IO.File]::WriteAllText($Out, $text, $bytes)

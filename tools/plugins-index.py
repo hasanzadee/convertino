@@ -42,9 +42,26 @@ def need(ok, what):
         raise Refused(what)
 
 
+def invisible(s):
+    """Anything that would be in a name without being seen; the same rule as Plugins.Invisible in the app."""
+    before = 0
+    for ch in s:
+        c = ord(ch)
+        if 0xFE00 <= c <= 0xFE0F or 0xE0100 <= c <= 0xE01EF:  # picks a look for what comes before it: a Chinese character or a symbol
+            han = 0x3400 <= before <= 0x9FFF or 0xF900 <= before <= 0xFAFF or 0x20000 <= before <= 0x3FFFF
+            symbol = c in (0xFE0E, 0xFE0F) and (chr(before) in "0123456789#*\u203c\u2049\u3030\u303d" or before > 0x7F and unicodedata.category(chr(before)) in ("So", "Sm"))
+            if not han and not symbol:
+                return True
+        elif (unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") or 0x180B <= c <= 0x180F or 0xFFF0 <= c <= 0xFFF8 or 0xE0000 <= c <= 0xE0FFF
+              or c in (0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2065, 0x2800, 0x3164, 0xFFA0)):
+            return True
+        before = c
+    return False
+
+
 def plain(s, what, longest):
     need(isinstance(s, str) and 0 < len(s) <= longest and s == s.strip(), f'"{what}" is missing or longer than {longest} characters')
-    need(all(unicodedata.category(c) not in ("Cc", "Cf", "Zl", "Zp") for c in s), f'"{what}" has invisible characters')
+    need(not invisible(s), f'"{what}" has invisible characters')
     return s
 
 

@@ -10,14 +10,14 @@
       "id": "waveform", "name": "Waveform", "icon": "image",
       "for": ["audio", "video"], "output": "png", "timeout": 300,
       "run": {
-        "any": {"program": "ffmpeg", "args": ["-hide_banner", "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", "{in}", "-filter_complex", "[0:a:0]aformat=channel_layouts=mono,showwavespic=s=1600x400:colors=0xE8436B", "-frames:v", "1", "{out}"]}
+        "any": {"program": "ffmpeg", "args": ["-hide_banner", "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", "{in}", "-filter_complex", "[0:a:0]aformat=channel_layouts=mono,showwavespic=s=1600x400:colors=0xE8436B", "-frames:v", "1", "-update", "1", "{out}"]}
       }
     },
     {
       "id": "spectrogram", "name": "Spectrogram", "icon": "image",
       "for": ["audio", "video"], "output": "png", "timeout": 300,
       "run": {
-        "any": {"program": "ffmpeg", "args": ["-hide_banner", "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", "{in}", "-filter_complex", "[0:a:0]showspectrumpic=s=1600x800:legend=1", "-frames:v", "1", "{out}"]}
+        "any": {"program": "ffmpeg", "args": ["-hide_banner", "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", "{in}", "-filter_complex", "[0:a:0]showspectrumpic=s=1600x800:legend=1", "-frames:v", "1", "-update", "1", "{out}"]}
       }
     }
   ]

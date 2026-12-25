@@ -94,7 +94,7 @@ public static partial class PluginCatalogue
             View? view = null;
             try
             {
-                if (f.Exists && f.Length < 4 * MaxIndex) m = JsonSerializer.Deserialize<Memory>(File.ReadAllText(f.FullName)) ?? new();
+                if (f.Exists && f.Length < 4 * MaxIndex && SharedFile.Read(f.FullName) is { } text) m = JsonSerializer.Deserialize<Memory>(text) ?? new();
                 // one that came from somewhere else (a test's) says nothing about this one
                 if (m.From != Where().Base) { m.Index = null; m.Serial = 0; }
                 if (m.Index != null) view = new(Read(Encoding.UTF8.GetBytes(m.Index), Where().Base).Plugins, m.Fetched, null);
@@ -109,12 +109,11 @@ public static partial class PluginCatalogue
     {
         lock (Gate)
         {
+            using var only = SharedFile.Lock(MemoryPath + ".lock", TimeSpan.FromSeconds(10));
             _memory = null;
             var m = Remembered().Memory;
             change(m);
-            var tmp = $"{MemoryPath}.{Guid.NewGuid():N}.tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(m));
-            File.Move(tmp, MemoryPath, true);
+            SharedFile.Write(MemoryPath, JsonSerializer.Serialize(m));
             _memory = null;
         }
     }
@@ -398,16 +397,33 @@ public static partial class PluginCatalogue
         if (only != null && Plugins.All().All(p => p.Id != only)) { o.WriteLine($"no plugin called {only}"); return 2; }
         if (Plugins.All().All(p => p.From == null)) { o.WriteLine("nothing here came from the catalogue"); return 0; }
         if (await Open(a, o) is not { } v) return 1;
-        foreach (var p in Plugins.All().Where(Withdrawn)) o.WriteLine($"{p.Id} isn't in the catalogue any more: look whether you still trust it");
-        int left = 0, done = 0;
-        foreach (var p in v.Plugins.Where(p => (only == null || p.Id == only) && StateOf(p) == Here.Update))
+        int fine = 0, left = 0, wrong = 0, done = 0;
+        foreach (var have in Plugins.All().Where(p => only == null ? p.From != null : p.Id == only))
         {
-            using var s = await Get(p);
-            if (ask(s)) done++; else left++;
-            o.WriteLine();
+            if (have.From == null) { o.WriteLine($"{have.Id} came from a file or folder of yours, not from the catalogue: there are no updates for it"); wrong++; continue; }
+            if (v.Plugins.FirstOrDefault(p => p.Id == have.Id) is not { } p) { o.WriteLine($"{have.Id} isn't in the catalogue any more: look whether you still trust it"); if (only != null) wrong++; continue; }
+            switch (StateOf(p, [have]))
+            {
+                case Here.Changed:
+                    o.WriteLine($"{have.Id}: its files changed on this computer, so it's off and wasn't updated. Look at it (convertino plugin review {have.Id}) or put {p.Version} in its place (convertino plugin install {have.Id})");
+                    wrong++;
+                    break;
+                case Here.Update:
+                    try
+                    {
+                        using var s = await Get(p);
+                        if (ask(s)) done++; else left++;
+                    }
+                    catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or InvalidOperationException or UnauthorizedAccessException) { Log.Error("plugin update", ex); o.WriteLine($"{have.Id} wasn't updated: {ex.Message}"); wrong++; }
+                    o.WriteLine();
+                    break;
+                default: fine++; break;
+            }
         }
-        if (done + left == 0) o.WriteLine(only == null ? "all plugins from the catalogue are up to date" : $"{only} is up to date");
-        return left > 0 ? 1 : 0;
+        if (v.Problem != null) o.WriteLine("couldn't look for updates: there may be newer versions than in this list");
+        else if (fine > 0 && done + left + wrong == 0) o.WriteLine(only == null ? "all plugins from the catalogue are up to date" : $"{only} is up to date");
+        else if (fine > 0) o.WriteLine($"up to date: {fine}");
+        return left + wrong > 0 || v.Problem != null ? 1 : 0;
     }
 
     /// <summary>For tools/plugins-index.py and CI: does the app itself accept this index as the real one?</summary>

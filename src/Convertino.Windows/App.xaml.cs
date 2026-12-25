@@ -58,6 +58,7 @@ public partial class App : Application
         {
             AttachConsole(-1);
             Console.WriteLine($"packaged {Packaged.Is}, real {Packaged.Real}, imported {Packaged.FirstStart(System.IO.Path.GetFullPath(e.Args[1]), System.IO.Path.GetFullPath(e.Args[2]))}");
+            Console.WriteLine($"says: {Packaged.AboutOtherCopy(System.IO.Path.GetFullPath(e.Args[2]), false)}");
             Shutdown();
             return;
         }
@@ -297,15 +298,18 @@ public partial class App : Application
             });
         }
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, UpdateCards.Start);
-        if (Packaged.Is && !Settings.Current.OtherCopySaid && Packaged.NormalCopyThere)
+        if (Packaged.Is && Packaged.NormalCopyThere && Packaged.AboutOtherCopy(Paths.AppData, Settings.Current.OtherCopySaid) is { } about)
         {
-            Settings.Current.OtherCopySaid = true;
-            Settings.Current.Save();
+            if (Packaged.OtherCopySaid(Paths.AppData))
+            {
+                Settings.Current.OtherCopySaid = true;
+                Settings.Current.Save();
+            }
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
             {
                 var t = Toasts.Create(Win32.Cursor);
                 t.OnClick = () => Shell.Open("ms-settings:appsfeatures");
-                t.SetDone(L.T("Two copies of Convertino"), L.T("This one took over your settings. Uninstall the other one: only one can run at a time."), AppIcon.Render(84), "");
+                t.SetDone(L.T("Two copies of Convertino"), about, AppIcon.Render(84), "");
                 Toasts.Show(t);
             });
         }
