@@ -342,7 +342,7 @@ sealed class RegionView(RegionCapture owner, Bitmap frozen) : Control
             // the hint at the top of the screen the pointer is on
             var screen = owner.Screens.FirstOrDefault(m => m.Contains(owner.Cursor), owner.Screens[0]);
             var top = Local(screen.X + screen.Width / 2, screen.Y);
-            Pill(dc, owner.Recording ? L.T("Drag over what to record  ·  click: whole screen  ·  Ctrl+click: a window  ·  Esc: cancel") : L.T("Drag to capture  ·  click: whole screen  ·  Esc: cancel"), new Point(top.X, top.Y + 28), full, t, centre: true);
+            Pill(dc, owner.Recording ? L.T("Drag over what to record  ·  click: whole screen  ·  Ctrl+click: a window with whatever covers it  ·  Esc: cancel") : L.T("Drag to capture  ·  click: whole screen  ·  Esc: cancel"), new Point(top.X, top.Y + 28), full, t, centre: true);
         }
     }
 

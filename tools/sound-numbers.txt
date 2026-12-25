@@ -1,0 +1,58 @@
+# Written, a tab, and how a downloaded voice has to get it: sound-smoke.sh compares word for word.
+# en
+It cost $1,250.50 today.	It cost one thousand two hundred and fifty dollars and fifty cents today.
+It cost $1250 and €3.5 million, or £2bn.	It cost one thousand two hundred and fifty dollars and three point five million euros, or two billion pounds.
+It cost 1 250,50 € and 1.250,50 EUR.	It cost one thousand two hundred and fifty euros and fifty cents and one thousand two hundred and fifty euros and fifty cents.
+From $5-$10 to $5–10 million.	From five dollars to ten dollars to five to ten million dollars.
+On 2024-03-12 and 12.03.2024 and 03/04/2024 and 25/12/2024.	On the twelfth of March, twenty twenty four and the twelfth of March, twenty twenty four and three, four, twenty twenty four and the twenty fifth of December, twenty twenty four.
+At 2024-03-12T14:30 it was -5 °C, then −3.5%.	At the twelfth of March, twenty twenty four fourteen thirty it was minus five degrees Celsius, then minus three point five percent.
+Version 1.2.3 and v2.10 and IP 192.168.1.1.	Version one point two point three and v two point ten and IP one hundred and ninety two point one hundred and sixty eight point one point one.
+Call +994 50 123 45 67 or (555) 123-4567 or 555-123-4567.	Call plus nine nine four, five zero, one two three, four five, six seven or five five five, one two three, four five six seven or five five five, one two three, four five six seven.
+At 14:30:15, 9:05 and 10:00-11:30.	At fourteen thirty and fifteen seconds, nine oh five and ten o'clock to eleven thirty.
+It is 12.5% of 1,234,567 or 1'234'567 or 1 234 567.	It is twelve point five percent of one million two hundred and thirty four thousand five hundred and sixty seven or one million two hundred and thirty four thousand five hundred and sixty seven or one million two hundred and thirty four thousand five hundred and sixty seven.
+Pages 3-5, 2023-24, a 3-2 win, 1/2 cup, 5/8 inch.	Pages three to five, twenty twenty three, twenty four, a three, two win, one half cup, five eight inch.
+Pi is 3.14159, x < 5 and y >= 6.	Pi is three point one four one five nine, x less than five and y at least six.
+In the 1990s, in 1984, the 21st of 5 items, 100k people.	In the nineteen nineties, in nineteen eighty four, the twenty first of five items, one hundred k people.
+-$5.25 and $-3 and $0.99 and $1.01.	minus five dollars and twenty five cents and minus three dollars and ninety nine cents and one dollar and one cent.
+A 5.000 km road, 1.250 people and .5 mm.	A five point zero zero zero kilometers road, one point two five zero people and point five mm.
+10% off, 3+4=7, 2×3, 5 km/h, AT&T & Co.	ten percent off, three plus four equals seven, two times three, five kilometers per hour, AT and T and Co.
+At 1.250,50 dollars or 3 million dollars, a = b, a ratio of 4:3.	At one thousand two hundred and fifty dollars and fifty cents or three million dollars, a equals b, a ratio of four, three.
+Read/write, foo_bar, C:\temp, 3m, α and Ω, H₂O, x².	Read write, foo bar, C: temp, three meters, alpha and omega, H 2 O, x squared.
+Room 007, card 1234567890123456789, 5'10", 1,2,3 go.	Room zero zero seven, card one two three four five six seven eight nine zero one two three four five six seven eight nine, five ten", one, two, three go.
+One in 1,250 or 1,25 or 12,345.67 or -1,250.50.	One in one thousand two hundred and fifty or one, twenty five or twelve thousand three hundred and forty five point six seven or minus one thousand two hundred and fifty point five zero.
+# ru
+Цена $1,250.50 сегодня.	Цена тысяча двести пятьдесят долларов пятьдесят центов сегодня.
+Цена 1 250,50 руб. и 1 250,50 руб. и 1 250,50 ₽.	Цена тысяча двести пятьдесят рублей пятьдесят копеек и тысяча двести пятьдесят рублей пятьдесят копеек и тысяча двести пятьдесят рублей пятьдесят копеек.
+Цена $3 млн, 3 млн $, 2,5 млрд руб. и 5 тыс. рублей.	Цена три миллиона долларов, три миллиона долларов, две целых пять десятых миллиарда рублей и пять тысяч рублей.
+Стоит 1.250,50 евро и 1.250,50 € и €20.	Стоит тысяча двести пятьдесят евро пятьдесят центов и тысяча двести пятьдесят евро пятьдесят центов и двадцать евро.
+2024-03-12, 12.03.2024 г., 03/04/2024 и 25/12/2024 года.	двенадцатого марта две тысячи двадцать четвёртого года, двенадцатого марта две тысячи двадцать четвёртого года, три, четыре, две тысячи двадцать четыре и двадцать пятого декабря две тысячи двадцать четвёртого года.
+Было −5 °C, потом -3,5 %.	Было минус пять градусов, потом минус три целых пять десятых процента.
+Версия 1.2.3 и пункт 4.5, адрес 192.168.1.1.	Версия один точка два точка три и пункт четыре точка пять, адрес сто девяносто два точка сто шестьдесят восемь точка один точка один.
+Звоните +7 (495) 123-45-67 или 8 800 555 35 35.	Звоните плюс семь, четыреста девяносто пять, сто двадцать три, сорок пять, шестьдесят семь или восемь, восемьсот, пятьсот пятьдесят пять, тридцать пять, тридцать пять.
+В 14:30:15, 9:05 и 10:00-11:30.	В четырнадцать тридцать пятнадцать секунд, девять ноль пять и десять ноль ноль — одиннадцать тридцать.
+Это 12,5% от 1 234 567 или 1.234.567.	Это двенадцать целых пять десятых процента от один миллион двести тридцать четыре тысячи пятьсот шестьдесят семь или один миллион двести тридцать четыре тысячи пятьсот шестьдесят семь.
+Страницы 3-5, 2023-24, счёт 3:2, 1/2 стакана.	Страницы три — пять, две тысячи двадцать три, двадцать четыре, счёт три, два, одна вторая стакана.
+Число 3,14159, a < 5.	Число три запятая один четыре один пять девять, эй меньше пять.
+В 1984 году, 21 век, 5 книг, 2 книги, 1.250 человек, 1.5 литра.	В тысяча девятьсот восемьдесят четвёртом году, двадцать один век, пять книг, две книги, один точка двести пятьдесят человек, один точка пять литра.
+-$5.25, 0,99 руб., 1 руб., 2 руб. 1 коп., 21 рубль.	минус пять долларов двадцать пять центов, девяносто девять копеек, один рубль, два рубля одна копейка, двадцать один рубль.
+5 км/ч, 10 м², 3+4=7, №5.	пять километров в час, десять квадратных метров, три плюс четыре равно семь, номер пять.
+$5-10 млн и 5–10 руб.	пять — десять миллионов долларов и пять — десять рублей
+Сумма 1 250,50 рублей, 3 миллиона долларов, 2 руб. 50 коп. и -1 250,50 ₽.	Сумма тысяча двести пятьдесят рублей пятьдесят копеек, три миллиона долларов, два рубля пятьдесят копеек и минус тысяча двести пятьдесят рублей пятьдесят копеек.
+Комната 007, 1,2,3 раза, и/или, 12.05.2024, 1,250 кг, $1,250 и $1,250.00.	Комната ноль ноль семь, один, два, три раза, и или, двенадцатого мая две тысячи двадцать четвёртого года, один запятая двести пятьдесят килограммов, один запятая двести пятьдесят долларов и тысяча двести пятьдесят долларов.
+Рост на 12%, 100%, 1%, 2%; в XX веке; 1985–1990 гг.; Петербург, 5-й этаж.	Рост на двенадцать процентов, сто процентов, один процент, два процента; в двадцатом веке; тысяча девятьсот восемьдесят пятый — тысяча девятьсот девяностый годы; Петербург, пятый этаж.
+# az
+Qiymət $1,250.50 idi.	Qiymət min iki yüz əlli dollar əlli sent idi.
+Qiymət 1 250,50 manat, 1.250,50 AZN, 1 250,50 ₼.	Qiymət min iki yüz əlli manat əlli qəpik, min iki yüz əlli manat əlli qəpik, min iki yüz əlli manat əlli qəpik.
+Qiymət $3 mln, 3 mln manat, 2,5 mlrd dollar.	Qiymət üç milyon dollar, üç milyon manat, iki tam onda beş milyard dollar.
+1 250,50 kq.	min iki yüz əlli tam yüzdə əlli kiloqram.
+2024-03-12, 12.03.2024-cü il, 03/04/2024 və 25/12/2024.	on iki mart iki min iyirmi dördüncü il, on iki mart iki min iyirmi dördüncü il, üç, dörd, iki min iyirmi dörd və iyirmi beş dekabr iki min iyirmi dördüncü il.
+−5 °C, -3,5 %.	mənfi beş dərəcə, mənfi üç tam onda beş faiz.
+Versiya 1.2.3, ünvan 192.168.1.1.	Versiya bir nöqtə iki nöqtə üç, ünvan yüz doxsan iki nöqtə yüz altmış səkkiz nöqtə bir nöqtə bir.
++994 50 123 45 67 və 012 345 67 89.	plyus doqquz yüz doxsan dörd, əlli, yüz iyirmi üç, qırx beş, altmış yeddi və sıfır bir iki, üç yüz qırx beş, altmış yeddi, səksən doqquz.
+14:30:15, 9:05, 10:00-11:30, 14:30-da.	on dörd otuz on beş saniyə, doqquz sıfır beş, on tamam — on bir otuz, on dörd otuzda.
+12,5% və 1 234 567 və 1.234.567.	on iki tam onda beş faiz və bir milyon iki yüz otuz dörd min beş yüz altmış yeddi və bir milyon iki yüz otuz dörd min beş yüz altmış yeddi.
+3-5 səhifə, 5-də, 2024-cü ildə, XX əsrdə, 1/2.	üç — beş səhifə, beşdə, iki min iyirmi dördüncü ildə, iyirminci əsrdə, yarım.
+3,14159 və 0,5.	üç vergül bir dörd bir beş doqquz və sıfır tam onda beş.
+₼20 və 5 manat 20 qəpik.	iyirmi manat və beş manat iyirmi qəpik.
+2 AZN 50 qəpik, 1 250,50 avro, -1 250,50 ₼, 0,50 AZN.	iki manat əlli qəpik, min iki yüz əlli avro əlli sent, mənfi min iki yüz əlli manat əlli qəpik, əlli qəpik.
+Otaq 007, 1,2,3 dəfə, və/və ya, 5 km/saat, 10 m², 12%-i.	Otaq sıfır sıfır yeddi, bir, iki, üç dəfə, və və ya, beş kilometr saatda, on kvadratmetr, on iki faizi.

@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Convertino.Services;
 
 /// <summary>What of a document isn't read aloud.</summary>
@@ -10,7 +12,7 @@ public enum LeftOut { Notes, Marks, Edges, Menus, Around, Hidden, Fields, Pictur
 public sealed class SpeakLeft
 {
     readonly SortedDictionary<LeftOut, int> _parts = [];
-    /// <summary>Words no voice here can say, by language.</summary>
+    /// <summary>Words no voice here can say, by language; "" when that can't be told from the letters.</summary>
     readonly SortedDictionary<string, int> _unread = new(StringComparer.Ordinal);
     /// <summary>What isn't a number of words: a file that was skipped, marks that couldn't be written.</summary>
     readonly List<string> _more = [];
@@ -34,9 +36,10 @@ public sealed class SpeakLeft
     {
         int n = 0;
         bool inside = false;
-        foreach (var c in s)
+        foreach (var c in s.EnumerateRunes())
         {
-            bool wide = Languages.Wide(c) && char.IsLetter(c), word = char.IsLetterOrDigit(c) || inside && c is '\'' or '’' or '-' || char.IsSurrogate(c);
+            // an emoji isn't a word, a letter beyond the first 65536 characters is part of one
+            bool wide = c.IsBmp ? Languages.Wide((char)c.Value) && Rune.IsLetter(c) : c.Value is >= 0x20000 and < 0x40000, word = Rune.IsLetterOrDigit(c) || inside && c.Value is '\'' or '’' or '-';
             if (wide || word && !inside) n++;
             inside = word && !wide;
         }
@@ -66,7 +69,7 @@ public sealed class SpeakLeft
                 LeftOut.Addresses => L.N(p.Value, "the end of {0} web address", "the ends of {0} web addresses"),
                 LeftOut.Pages => L.N(p.Value, "{0} page without readable text", "{0} pages without readable text"),
                 _ => L.N(p.Value, "part of {0} page", "parts of {0} pages"),
-            }).Concat(_unread.Select(u => L.T("{0} text, no voice here can read it: {1}", Languages.Name(u.Key), L.N(u.Value, "{0} word", "{0} words"))));
+            }).Concat(_unread.Select(u => u.Key == "" ? L.N(u.Value, "{0} word in letters no voice here can read", "{0} words in letters no voice here can read") : L.T("{0} text, no voice here can read it: {1}", Languages.Name(u.Key), L.N(u.Value, "{0} word", "{0} words"))));
             return string.Join(", ", r);
         }
     }

@@ -115,7 +115,7 @@ public static partial class SpeakText
             if (string.IsNullOrEmpty(l.Value) || l.Value.All(c => c == '\uFFFD' || c is >= '\uE000' and <= '\uF8FF' || char.IsControl(c))) odd++;
         }
         double covered = 0;
-        Extra("pictures", () => { foreach (var i in page.GetImages()) covered = Math.Max(covered, Math.Abs(i.Bounds.Width * i.Bounds.Height) / Math.Max(1, page.Width * page.Height)); });
+        Extra("pictures", () => { foreach (var i in page.GetImages()) covered = Math.Max(covered, Math.Abs(i.BoundingBox.Width * i.BoundingBox.Height) / Math.Max(1, page.Width * page.Height)); });
         int drawn = 0;
         Extra("drawings", () => drawn = page.Paths.Count);
         sheet.Look = letters < 25 && (covered > .02 || drawn > 40) || letters < 600 && covered >= .5 || odd * 10 > letters * 3;

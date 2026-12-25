@@ -19,6 +19,8 @@ public sealed class RecordHost
     public required Func<Spot, RecordOptions, IRecording> Open { get; init; }
     public bool CanSound { get; init; }
     public bool CanMic { get; init; }
+    /// <summary>See <see cref="RecordSession.MicAllowed"/>.</summary>
+    public Func<bool?>? MicAllowed { get; init; }
     /// <summary>Before a window of the recorder is first shown: out of the window manager's hands, above everything.</summary>
     public Action<Window>? Prepare { get; init; }
     public Action<Window>? TakeKeyboard { get; init; }
@@ -48,7 +50,7 @@ public static class ScreenRecording
             if (delayMs > 0) await Task.Delay(delayMs);
             if (closeFlower()) await Task.Delay(320);
             if (await host.Pick() is not { } area) return;
-            var session = new RecordSession(area, o => host.Open(area.W == 0 ? area : area with { W = Recorder.Even(area.W), H = Recorder.Even(area.H) }, o)) { CanSound = host.CanSound, CanMic = host.CanMic };
+            var session = new RecordSession(area, o => host.Open(area.W == 0 ? area : area with { W = Recorder.Even(area.W), H = Recorder.Even(area.H) }, o)) { CanSound = host.CanSound, CanMic = host.CanMic, MicAllowed = host.MicAllowed };
             bar = new RecordBar(session, host);
             bar.Present();
             _picking = false;
@@ -57,7 +59,7 @@ public static class ScreenRecording
             bar.Close();
             bar = null;
             if (file == null) return;
-            if (session.Note != null) card(L.T("The recording is saved"), L.Saved(session.Note));
+            if (session.Note != null) card(L.T("The recording is saved"), RecordSession.Said(session.Note));
             var offer = await Task.Run(() => ClipFlower.ForRecording(file));
             await Task.Delay(60); // the bar is surely off the screen before the flower grabs what's behind it for its glass
             flower(offer, at);
@@ -88,6 +90,8 @@ public sealed class RecordBar : Window
     readonly List<Window> _frame = [];
     TextBlock? _time;
     Border? _dot;
+    /// <summary>What the bar says is being heard; the answer to a question for permission changes it.</summary>
+    string? _heard;
     bool _inPicture, _moved, _sure;
 
     public RecordBar(RecordSession session, RecordHost? host)
@@ -178,6 +182,7 @@ public sealed class RecordBar : Window
 
     void Tick()
     {
+        if (_time != null && _heard != _session.Listening) { Content = View(); Place(); }
         if (_time != null) _time.Text = Clock(_session.Elapsed);
         if (_dot != null) _dot.Opacity = _session.Stage == RecordStage.Paused || DateTime.UtcNow.Millisecond < 600 ? 1 : .35;
     }
@@ -223,7 +228,7 @@ public sealed class RecordBar : Window
                 Add(_time = Text(Clock(_session.Elapsed), 15, bold: true), 12);
                 _time.MinWidth = 48;
                 if (paused) Add(Text(L.T("Paused")), 12);
-                if (_session.Mic && _session.CanMic && !_session.Gif) Add(Text(L.T("Microphone is on")), 12);
+                if ((_heard = _session.Listening) != null) Add(Text(_heard), 12);
                 if (_session.CanPause) Add(Kit.Btn(paused ? L.T("Continue") : L.T("Pause"), _session.PauseOrResume), 6);
                 Add(Main(L.T("Stop"), _session.Stop), 6);
                 // throwing a recording away takes a second click

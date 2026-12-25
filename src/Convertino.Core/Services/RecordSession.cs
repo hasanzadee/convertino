@@ -16,12 +16,11 @@ public interface IRecording
     Task Discard();
 }
 
-/// <summary>What the bar remembers for the next time. The microphone isn't here on purpose: it is off until switched on, every time.</summary>
+/// <summary>What the bar remembers for the next time. Computer sound and the microphone aren't here on purpose: they are off until switched on, every time.</summary>
 public sealed class RecordPrefs
 {
     public bool Gif { get; set; }
     public bool Pointer { get; set; } = true;
-    public bool Sound { get; set; }
 }
 
 public enum RecordStage { Ready, Countdown, Recording, Paused, Saving, Over }
@@ -53,10 +52,31 @@ public sealed class RecordSession
     public bool Mic { get; private set; }
     public bool CanSound { get; init; }
     public bool CanMic { get; init; }
+    /// <summary>Whether the system lets the microphone be heard: true, false, null while it still asks. Not set: opening it tells.</summary>
+    public Func<bool?>? MicAllowed { get; init; }
+    bool HasSound => Sound && CanSound && !Gif;
+    bool HasMic => Mic && CanMic && !Gif;
+
+    /// <summary>What is being heard at this moment, for the bar while it records; null when nothing is.</summary>
+    public string? Listening
+    {
+        get
+        {
+            bool? allowed = HasMic ? MicAllowed == null ? true : MicAllowed() : null;
+            if (HasMic && allowed == true) return HasSound ? L.T("Microphone and computer sound are on") : L.T("Microphone is on");
+            var mic = !HasMic ? null : allowed == false ? L.T("The microphone isn't allowed, so it isn't recorded") : L.T("The microphone waits for your permission");
+            var sound = HasSound ? L.T("Computer sound is on") : null;
+            return mic == null ? sound : sound == null ? mic : mic + " · " + sound;
+        }
+    }
+
     public bool CanPause => _recording?.CanPause == true;
     public TimeSpan Elapsed => _recording?.Elapsed ?? default;
     /// <summary>Why it ended by itself or what else to know about the file; stored text (<see cref="L.Saved"/>).</summary>
+    /// <summary>What the user has to know about the file, a line for each thing; <see cref="Said"/> for the screen.</summary>
     public string? Note { get; private set; }
+    internal static string? Both(string? a, string? b) => a == null ? b : b == null ? a : a + "\n" + b;
+    public static string Said(string note) => string.Join("\n", note.Split('\n').Select(L.Saved));
     /// <summary>The finished file, null when it was cancelled; throws with a message for a card.</summary>
     public Task<string?> Done => _done.Task;
     public event Action? Changed;
@@ -75,7 +95,7 @@ public sealed class RecordSession
         Area = area;
         _open = open;
         var p = Settings.Current.Record;
-        (Gif, Pointer, Sound) = (p.Gif && Recorder.CanGif, p.Pointer, p.Sound);
+        (Gif, Pointer) = (p.Gif && Recorder.CanGif, p.Pointer);
         Active = this;
         ActiveChanged?.Invoke();
     }
@@ -85,14 +105,16 @@ public sealed class RecordSession
         if (Stage != RecordStage.Ready) return;
         (Gif, Pointer, Sound, Mic) = (gif ?? Gif, pointer ?? Pointer, sound ?? Sound, mic ?? Mic);
         var p = Settings.Current.Record;
-        (p.Gif, p.Pointer, p.Sound) = (Gif, Pointer, Sound);
+        (p.Gif, p.Pointer) = (Gif, Pointer);
         Settings.Current.Save();
         Changed?.Invoke();
     }
 
     /// <summary>What the bar says under its buttons before the start.</summary>
     public string Hint => Gif ? L.T("A GIF has no sound, grows quickly and ends after {0} minutes. For anything longer take MP4.", (int)Recorder.MostGif.TotalMinutes)
-        : Mic ? L.T("The microphone will be recorded.")
+        : HasMic && MicAllowed?.Invoke() == false ? L.T("The microphone isn't allowed. Allow Convertino in System Settings → Privacy & Security → Microphone.")
+        : HasMic ? HasSound ? L.T("The microphone and what the computer plays will be recorded.") : L.T("The microphone will be recorded.")
+        : HasSound ? L.T("What the computer plays will be recorded.")
         : L.T("Saved in {0}. The shortcut stops the recording too.", Path.GetFileName(Path.GetDirectoryName(Recordings.Place)!) + Path.DirectorySeparatorChar + Path.GetFileName(Recordings.Place));
 
     public async void Start()
@@ -158,9 +180,9 @@ public sealed class RecordSession
         Changed?.Invoke();
     }
 
-    public void Stop() { if (Stage is RecordStage.Recording or RecordStage.Paused) _recording!.Stop(); }
+    public void Stop() { if (Stage is RecordStage.Recording or RecordStage.Paused) _recording!.Stop(); else if (Stage == RecordStage.Countdown) Cancel(); }
 
-    /// <summary>The shortcut and the tray: starts what is ready, stops what runs.</summary>
+    /// <summary>The shortcut and the tray: starts what is ready, stops what runs, and in the countdown nothing begins.</summary>
     public void Toggle() { if (Stage == RecordStage.Ready) Start(); else Stop(); }
 
     /// <summary>Esc from anywhere on the desktop: people press it for a hundred reasons while they record, so then it does nothing.</summary>

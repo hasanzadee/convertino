@@ -36,8 +36,9 @@ public static class Paths
         get
         {
             var d = Path.Combine(Path.GetTempPath(), "convertino");
-            Directory.CreateDirectory(d);
-            return d;
+            // /tmp is everybody's: nobody else may read what is being worked on, and somebody else's folder of that name is no place for it
+            try { return Private(d); }
+            catch (Exception e) when (e is UnauthorizedAccessException or IOException && !OperatingSystem.IsWindows()) { return Private(d + "-" + Environment.UserName); }
         }
     }
 

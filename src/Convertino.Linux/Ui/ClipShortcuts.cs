@@ -114,7 +114,7 @@ public sealed class ClipShortcuts
     /// <summary>Pick an area and record it; the same again stops it, then the flower opens for the video.</summary>
     public void Record(int delayMs = 0) => ScreenRecording.Toggle(delayMs, _closeFlower, _open, (title, text) => Card(title, text, "record"));
 
-    static void Card(string title, string text, string icon)
+    internal static void Card(string title, string text, string icon)
     {
         var t = Toasts.Create(new ScreenPoint(0, 0));
         t.SetDone(title, text, null, icon, seconds: 8);

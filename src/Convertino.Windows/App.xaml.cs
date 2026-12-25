@@ -270,7 +270,7 @@ public partial class App : Application
         Log.Info($"Convertino {Cli.Version} starting");
         Images.WarmUp();
         Task.Run(Renames.Recover); // a rename the power cut in half
-        _ = Task.Run(Recordings.Recover); // a recording it cut short
+        _ = Task.Run(() => { HalfMade.Sweep(); Recordings.Recover((title, text) => Dispatcher.BeginInvoke(() => Shortcuts.Card(title, text, "record"))); }); // a recording it cut short
 
         _input = new GlobalInput(Dispatcher);
         _input.Start();

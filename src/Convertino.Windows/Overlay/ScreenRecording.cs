@@ -43,7 +43,7 @@ static class ScreenRecording
             bar.Close();
             bar = null;
             if (file == null) return;
-            if (session.Note != null) card(L.T("The recording is saved"), L.Saved(session.Note));
+            if (session.Note != null) card(L.T("The recording is saved"), RecordSession.Said(session.Note));
             var offer = await Task.Run(() => ClipFlower.ForRecording(file));
             await Task.Delay(60); // the bar is surely off the screen before the flower grabs what's behind it for its glass
             flower(offer, at);
@@ -81,6 +81,8 @@ sealed class RecordBar : Window
     readonly bool _hidden;
     TextBlock? _time;
     Border? _dot;
+    /// <summary>What the bar says is being heard; the answer to a question for permission changes it.</summary>
+    string? _heard;
     POINT _at;
     bool _inPicture, _moved, _sure;
 
@@ -167,6 +169,7 @@ sealed class RecordBar : Window
 
     void Tick()
     {
+        if (_time != null && _heard != _session.Listening) { Content = View(); Place(); }
         if (_time != null) _time.Text = Clock(_session.Elapsed);
         if (_dot != null) _dot.Opacity = _session.Stage == RecordStage.Paused || DateTime.UtcNow.Millisecond < 600 ? 1 : .35;
     }
@@ -212,7 +215,7 @@ sealed class RecordBar : Window
                 System.Windows.Documents.Typography.SetNumeralAlignment(_time, FontNumeralAlignment.Tabular);
                 _time.MinWidth = 48;
                 if (paused) Add(Text(L.T("Paused")), 12);
-                if (_session.Mic && _session.CanMic && !_session.Gif) Add(Text(L.T("Microphone is on")), 12);
+                if ((_heard = _session.Listening) != null) Add(Text(_heard), 12);
                 if (_session.CanPause) Add(UiKit.Btn(paused ? L.T("Continue") : L.T("Pause"), _session.PauseOrResume), 6);
                 Add(Main(L.T("Stop"), _session.Stop), 6);
                 // throwing a recording away takes a second click

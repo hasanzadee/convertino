@@ -4,16 +4,25 @@
 # Needs python3 (to build the samples). The sound files need a voice (Linux: espeak-ng), most formats ffmpeg: skipped without.
 set -euo pipefail
 export CONVERTINO_LANG=en CONVERTINO_MUTE=1 CONVERTINO_NO_OFFICE=1 PYTHONIOENCODING=utf-8 PYTHONUTF8=1
-BIN="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+BIN="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; HERE="$(cd "$(dirname "$0")" && pwd)"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
-export CONVERTINO_APPDATA="$W/appdata" CONVERTINO_VIDEOS="$W/videos"; mkdir -p "$CONVERTINO_APPDATA" "$CONVERTINO_VIDEOS" "$W/w"
+export CONVERTINO_APPDATA="$W/appdata" CONVERTINO_VIDEOS="$W/videos" TMPDIR="$W/tmp"; mkdir -p "$CONVERTINO_APPDATA" "$CONVERTINO_VIDEOS" "$W/w" "$W/tmp"
 if command -v cygpath > /dev/null; then CONVERTINO_APPDATA="$(cygpath -w "$CONVERTINO_APPDATA")"; CONVERTINO_VIDEOS="$(cygpath -w "$CONVERTINO_VIDEOS")"; fi
 cd "$W/w"
 fail() { echo "FAIL: $*"; exit 1; }
 run() { "$BIN" "$@" > run.log 2>&1 || { cat run.log; fail "$*"; }; }
 refused() { if "$BIN" "$@" > out.log 2>&1; then cat out.log; fail "should have been refused: $*"; fi; grep -qi "unhandled\|   at Convertino" out.log && { cat out.log; fail "crashed: $*"; }; echo "ok   refused: $* ($(tail -1 out.log | cut -c1-90))"; }
 there() { [ -s "$1" ] || { ls -la; fail "no $1"; }; echo "ok   $1"; }
-reads() { "$BIN" speak --text "$1" > "$1.said" || { cat "$1.said"; fail "text of $1"; }; }
+reads() { "$BIN" speak --text "$1" > "$1.said" 2> "$1.left" || { cat "$1.said" "$1.left"; fail "text of $1"; }; }
+# the whole text, word for word, and all of what was left out
+same() { reads "$1"; "$PY" - "$1" "$2" <<'E' || fail "$1 isn't read word for word"
+import sys
+got = ' '.join(l for l in open(sys.argv[1] + '.said', encoding='utf-8').read().splitlines() if not l.startswith('== ')).split(); want = sys.argv[2].split()
+if got == want: print('ok   %s word for word, %d words' % (sys.argv[1], len(got)))
+else: print('want:', ' '.join(want)); print('got: ', ' '.join(got)); sys.exit(1)
+E
+}
+left() { local got; got="$(tr -d '\r' < "$1.left" | sed "s/^$1: //")"; [ "$got" = "$2" ] || fail "$1 should say '$2' but says '$got'"; echo "ok   $1 says: ${2:-nothing left out}"; }
 has() { grep -qF -- "$2" "$1.said" || { cat "$1.said"; fail "$1 should read: $2"; }; echo "ok   $1 reads: $2"; }
 hasnt() { if grep -qF -- "$2" "$1.said"; then cat "$1.said"; fail "$1 should not read: $2"; fi; echo "ok   $1 leaves out: $2"; }
 PY="$(command -v python3 || command -v python)"
@@ -79,6 +88,51 @@ open('junk.pdf', 'wb').write(b'%PDF-1.7\n' + bytes(random.randrange(256) for _ i
 open('junk.epub', 'wb').write(b'PK\x03\x04' + bytes(random.randrange(256) for _ in range(2000)))
 open('-odd name; $(touch pwned) `x`.txt', 'w').write('--help -f /etc/passwd <speak><break time="60s"/>tag</speak> [[slnc 60000]] & "quoted" done.')
 open('short.txt', 'w').write('Good morning. The train leaves at half past seven, and there is coffee on the table for everybody.')
+# ---- chapters called 1 to 7, a last one called Notes or 1984: all of them are the book
+def epub(name, chapters):
+    with zipfile.ZipFile(name, 'w') as z:
+        z.writestr('mimetype', 'application/epub+zip')
+        z.writestr('META-INF/container.xml', '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="c.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+        n = range(len(chapters))
+        z.writestr('c.opf', '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="i"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>B</dc:title><dc:identifier id="i">x</dc:identifier><dc:language>en</dc:language></metadata><manifest>'
+            + ''.join(f'<item id="c{i}" href="c{i}.xhtml" media-type="application/xhtml+xml"/>' for i in n) + '</manifest><spine>' + ''.join(f'<itemref idref="c{i}"/>' for i in n) + '</spine></package>')
+        for i in n: z.writestr(f'c{i}.xhtml', f'<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>{chapters[i]}</body></html>')
+seven = range(1, 8)
+epub('num.epub', [f'<h1>{i}</h1><p>Story number {i} goes here.</p>' for i in seven])
+epub('last.epub', ['<h1>One</h1><p>First.</p>', '<h1>1984</h1><p>The year it happened.</p>', '<h1>Notes</h1><p>Real text of the last chapter.</p>'])
+epub('marked.epub', ['<h1>One</h1><p>He left<a epub:type="noteref" href="#n1">1</a> at noon.</p>', '<h1>Two</h1><p>She stayed.</p>', '<section epub:type="endnotes"><h1>Notes</h1><p id="n1">By the back door.</p></section>'])
+open('num.md', 'w').write('\n\n'.join(f'# {i}\n\nStory number {i} goes here.' for i in seven))
+open('num.html', 'w').write('<body>' + ''.join(f'<h1>{i}</h1><p>Story number {i} goes here.</p>' for i in seven))
+fb = '<?xml version="1.0"?><FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink"><description><title-info><book-title>K</book-title></title-info></description>%s</FictionBook>'
+open('num.fb2', 'w').write(fb % ('<body>' + ''.join(f'<section><title><p>{i}</p></title><p>Story number {i} goes here.</p></section>' for i in range(1, 6)) + '</body>'))
+# ---- forms, captions, linked numbers, repeated subtitles, small print low on a page, notes that are notes
+open('form.html', 'w').write('<body><p>Before.</p><form><p>All the words in the form.</p><label>Name</label><input value=x></form><table><caption>Table of prices</caption><tr><td>Tea</td><td>2</td></tr></table>'
+    '<p>Figure <a href="#f2">2</a> and in Table <a href="#t14">14</a>, see section <a href="#s3">3</a>.</p><p>if a &lt; b and c &gt; d then</p></body>')
+open('two.html', 'w').write('<body><nav><a href="/a">All</a><a href="/b">News</a></nav><article><p>The first piece is here.</p><p hidden>You are a robot.</p></article><article><p>The second piece is here as well.</p></article></body>')
+open('again.srt', 'w').write('1\n00:00:01,000 --> 00:00:02,000\nNo.\n\n2\n00:00:02,100 --> 00:00:03,000\nNo.\n\n3\n00:00:04,000 --> 00:00:05,000\nif 3 < 5 and 7 > 6 then go\n\n4\n00:00:06,000 --> 00:00:07,000\n[door slams]\n')
+pdf('contract.pdf', [[(60, 740 - 15 * i, 11, 'The seller hands over the boat and the buyer pays on that day.') for i in range(12)]
+    + [(60, 150, 8, '1. The boat is sold as seen and no warranty is given.'), (60, 138, 8, '2. Late payment costs two percent for every month.'), (60, 50, 8, 'Signature of the buyer: ______________ Date: ________')]])
+pdf('totals.pdf', [[(60, 740, 11, 'The total of the column stands below.'), (60, 42, 11, n)] for n in ('250', '17', '1984')])
+# ---- a text page, a scanned one, a text page
+import base64
+scan = base64.b64decode('''eNrt2b+O2zYYAHCqKqIUCMKMV8AwC+QFMmYwzGwd+woX5AXutitgmDp4UIYARLcOBfIqMlREY19BgoasJLrQAMEv3yfaztnnSxPHh7SoBJxN/eFPBvXxo8gDuM8twMAP/MAP/MAP/MAP/MD/H3nP2EgdPKnvqmU3hfrmrvgWfPhivu49hxd8Bg9B+oH/dvy58ClAI3wWGPyRrUrlMkg01AmUwj+QDVZlWKyDZFiyOZbxRPIOz0uwuWr4qjrL8BphV9Ut/gV3WC3nJvFM/p6uctmknnH4kwHj7juZc4xflWd1mDAVmKUy8XRegGUyz+ziCVZRwtrFLT7LzLmCImsa91z8tlyNRLn0ZxzKZ4pOyTQD/1xmaednzyUwQ+VS+rS8mD/gYEZisbBZcu3OJPLZLV4UrVPA69a5IArrlCiMmyPvpwIPTkUFbi5F1fmruYTaBCxT2y/dTBZg5oJ3RmaNmwthjbzFy7ryEkRVuQsgWXHtDHBYhqmsOz+VHbgwFl3nroIgfio64is/UzUYEKIzihsqWKMO8PjQ8NHX/lcQ2jnQka/CWHZV5AFkZ/EURU4Qco+3eLmzwKlwOzA3PMVXz3N/iYFZ4bGq9hNpiYctj4d7vvZXqgPabfEeDqt8gs+gwL3Iiy2/wHBRyGOTVtbQV89Xax4ivyT+5Z18ySTkCjtSHnnG1rxJKRoTwI5hUmepfxCP5cizlHiXIO/v5nOM35JrDO8N/zLy+ZoPGOvI41fP57t82fOvPsFLcJnGv11+nHSRx+7JOtdRLyWedTs8s5/+9X32WGiKgtj2WKnnBfEUax6L+Pu8IH4sNnyfcwT/HL4rwuUeP5IdRk4fyhijyEPk5Q4/JvWfIke2tb/cBmbPh5GqKgzMv2EFj5H/eYW9YYdX74mXbYz7u3jstUHc4De9FvnYaw3xITN7PHWrDY+9lvP2IN9hzhddhaER+ZhzlvjDF+ucg0YVMrdpnHXcU86hxsG4zwwmLH2YbzBV8Ko1xkW+at0EU9rVRKbGSF5gShuLNHDMWvHRrgMTs1nPXxtIl24iiuVB3lC+z0ziWNbzlO9/gZLN2U9mne8lY8DxC0qKROYEXNdeUb7H3ScXwLCKzH84yDuKbO5SnxY9b3Dc+gve4XBxjqNVKfpuhemUulVD3epizeeS+PzZBTzBKqr80Rx8CeQARgWOSb/fxfDGUacuMM9g1qQku4CWGh6PEtA6zOA07DX95XgqVjHqC94x463CxwFCnPQVtufff3yRuHGjk/Hd/fLUruvN3wNPMbveGnV6nmJ2w592dvK+v4Zv99th6jbwAz/wAz/w/y5e3yy5/w7fw0JvB/PI1/fFw8DfD+8Vty7FGT/O68PFKLP5PNFeufRNCjg5AVdKbc7wkx3JZ22TBJqVs/DiYWrZJPKvE8+myOdCNw9dPj6Sl1nXNGEkwJzPM7Y0Z+Okdjj7zxs/GifgHnO9zPHzOD4gX+FURuCb9lwsrJkLjTyIhXFK1OAk10WDn8e1fZhmXe3wCQAtOxW0rKRrnD6JAqdwxCutNd5JH8s/rWl2jaERkMeptdadXfM68vx4HsZP0fjIWygir7GFsEVoBUAYB0fzr2owM7HDt5EPG94dz49e1YHNadrMIl9r20W+PAH/6FIbpmgtjY13+cBOwL+51OVENQL57a+v44Jjpk/AW115mu/X2Aci79a8OgH/2r4tcGast3yx4Q3or4+ckpZwZlDciHune95uApN/LX+lithracVKe77L66/gl04UZqY0dH5OvNryZhP3mHOgzxRH8bJoZpJDY3p+IrQXkfdrviqP51svy+/HDBMyo0drmLwOyKcYOWxR9nz5ED/Lo/nmkaDhJOkjJ1dLWlhB3idrHkcr0I05dqx1c7mMC14AtoWW+IIO1HEVwdFiq4Fj+ZubPbQsdNxL2l38/v/J3tp75fVpebfHF91J+XLvWJmelF/uHWuyk/LVfuDIk/HD1G3gB37gB/4w/wFCk3dK''')
+objs = [b'<</Type/Catalog/Pages 2 0 R>>', b'<</Type/Pages/Count 3/Kids[4 0 R 6 0 R 9 0 R]>>', b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>']
+stream = lambda d, extra=b'': b'<<' + extra + b'/Length %d>>stream\n' % len(d) + d + b'\nendstream'
+page = lambda c, res: b'<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents %d 0 R/Resources<<%s>>>>' % (c, res)
+say = lambda t: b'BT /F 12 Tf 60 700 Td (' + t + b') Tj ET'
+objs += [page(5, b'/Font<</F 3 0 R>>'), stream(say(b'The first page is ordinary text and says good morning.')),
+         page(7, b'/XObject<</I 8 0 R>>'), stream(b'q 480 0 0 80 50 600 cm /I Do Q'), stream(scan, b'/Type/XObject/Subtype/Image/Width 759/Height 127/BitsPerComponent 1/ColorSpace/DeviceGray/Filter/FlateDecode'),
+         page(10, b'/Font<</F 3 0 R>>'), stream(say(b'The third page is ordinary text and closes the story.'))]
+out, at = b'%PDF-1.7\n', []
+for n, o in enumerate(objs, 1): at.append(len(out)); out += b'%d 0 obj\n' % n + o + b'\nendobj\n'
+x = len(out); out += b'xref\n0 %d\n0000000000 65535 f \n' % (len(objs) + 1) + b''.join(b'%010d 00000 n \n' % a for a in at) + b'trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n' % (len(objs) + 1, x)
+open('scanmid.pdf', 'wb').write(out)
+# ---- scripts: Gothic, which no voice of any system reads; Russian and Chinese, which another one may
+goth = '\U00010330\U00010344\U00010344\U00010330 \U0001033f\U0001033d\U00010343\U00010330\U00010342 '
+open('goth.txt', 'w', encoding='utf-8').write(goth * 8)
+open('half.txt', 'w', encoding='utf-8').write('This is the first paragraph of an English text.\n\n' + goth * 8 + '\n\nThis is the end of it.')
+open('zh.txt', 'w', encoding='utf-8').write('\u8fd9\u662f\u4e00\u4e2a\u4e2d\u6587\u53e5\u5b50\uff0c\u5e94\u8be5\u88ab\u6717\u8bfb\u51fa\u6765\u3002')
+open('mix.txt', 'w', encoding='utf-8').write('This is the first paragraph of the English document.\n\n\u042d\u0442\u043e \u0440\u0443\u0441\u0441\u043a\u0438\u0439 \u0430\u0431\u0437\u0430\u0446 \u043f\u043e\u0441\u0440\u0435\u0434\u0438 \u0430\u043d\u0433\u043b\u0438\u0439\u0441\u043a\u043e\u0433\u043e \u0434\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u0430.\n\nThis is the end.')
 E
 
 echo "== what is read"
@@ -95,6 +149,23 @@ reads kniga.fb2; has kniga.fb2 "== Глава 1"; has kniga.fb2 "Дом стоя
 reads old.txt; has old.txt "the tower were being painted by two old men who had never learned"; [ "$(grep -c '^== CHAPTER' old.txt.said)" = 2 ] || fail "chapters of a text"
 for f in empty.txt emoji.txt junk.pdf junk.epub; do refused speak --text "$f"; done
 refused speak nothere.txt; refused speak short.txt --speed 9; refused speak short.txt --to exe; refused speak short.txt --lang klingon; refused speak
+
+echo "== nothing goes missing without a word"
+story="1 Story number 1 goes here. 2 Story number 2 goes here. 3 Story number 3 goes here. 4 Story number 4 goes here. 5 Story number 5 goes here."
+for f in num.epub num.md num.html; do same $f "$story 6 Story number 6 goes here. 7 Story number 7 goes here."; left $f ""; done
+same num.fb2 "K $story"; left num.fb2 ""
+same last.epub "One First. 1984 The year it happened. Notes Real text of the last chapter."; left last.epub ""
+same marked.epub "One He left at noon. Two She stayed."; left marked.epub "Left out: notes (5 words), 1 mark of a note"
+same form.html "Before. All the words in the form. Name Table of prices Tea, 2. Figure 2 and in Table 14, see section 3. if a < b and c > d then"; left form.html "Left out: form fields and buttons (1 word)"
+reads two.html; has two.html "The first piece is here."; has two.html "The second piece is here as well."; grep -q "hidden text (4 words)" two.html.left || fail "hidden words aren't mentioned"
+same again.srt "No. No. if 3 < 5 and 7 > 6 then go"; left again.srt "Left out: descriptions of sounds (2 words)"
+reads contract.pdf; has contract.pdf "1. The boat is sold as seen and no warranty is given."; has contract.pdf "2. Late payment costs two percent for every month."; has contract.pdf "Signature of the buyer:"; left contract.pdf ""
+reads totals.pdf; for x in 250 17 1984; do has totals.pdf "$x"; done; left totals.pdf ""
+grep -q "notes (.* words)" tales.pdf.left && grep -q "page headers" tales.pdf.left || { cat tales.pdf.left; fail "the PDF's notes and headers aren't mentioned"; }; echo "ok   $(tr -d '\r' < tales.pdf.left)"
+grep -q "notes" kniga.fb2.left || fail "the notes of the book aren't mentioned"
+reads scanmid.pdf; has scanmid.pdf "The first page is ordinary text"; has scanmid.pdf "The third page is ordinary text"
+if grep -qi "scanned page says that the harbour" scanmid.pdf.said; then echo "ok   the scanned page between them is read"
+else grep -qi "page" scanmid.pdf.left || { cat scanmid.pdf.said scanmid.pdf.left; fail "a scanned page is lost without a word"; }; echo "ok   no text recognition here: $(tr -d '\r' < scanmid.pdf.left)"; fi
 
 echo "== every word once, whatever the size of the pieces"
 for n in 40 200 900; do
@@ -115,6 +186,13 @@ cat > n.txt <<< 'On 14 March 1987 Dr. Smith paid $25.50 at 7:30.'
 "$BIN" speak --words --lang en n.txt > n.said || fail "words"
 grep -qi "nineteen eighty.seven" n.said && grep -qi "doctor smith" n.said && ! grep -q "[0-9]" n.said || { cat n.said; fail "numbers in words"; }
 echo "ok   $(tail -1 n.said)"
+for l in en ru az; do
+  sed -n "/^# $l\$/,/^# ..\$/p" "$HERE/sound-numbers.txt" | tr -d '\r' | grep -v '^#' > table; cut -f1 table > "table.txt"; cut -f2 table > want
+  "$BIN" speak --words --lang $l table.txt > said.log || fail "words in $l"
+  tr -d '\r' < said.log | grep . | grep -v '^== ' | grep -v '^  ' > said || true
+  diff want said > differ || { cat differ; fail "amounts, dates and numbers in $l"; }
+  echo "ok   $l: $(wc -l < want | tr -d ' ') lines of amounts, dates, numbers and units"
+done
 
 DUR() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1" | tr -d '\r' | cut -d. -f1; }
 if ! "$BIN" speak --voices --lang en > voices.log 2>&1 || ! tr -d '\r' < voices.log | grep . | grep -v "to download" > own.log; then
@@ -133,6 +211,37 @@ E
   [ ! -e pwned ] && [ -s "-odd name; \$(touch pwned) \`x\`.wav" ] || { ls; fail "odd name"; }
   "$PY" -c 'import wave,glob; w=wave.open(glob.glob("*odd*.wav")[0]); s=w.getnframes()/w.getframerate(); print("ok   text that looks like orders: %.1f s" % s); assert s < 30'
   refused speak short.txt --voice nobody
+  echo "== scripts the voice can't read"
+  refused speak goth.txt --lang en --voice "$V" --to wav; [ ! -e goth.wav ] || fail "a file with nothing in it"
+  run speak half.txt --lang en --voice "$V" --to wav; grep -qi "left out\|not read\|couldn't read" run.log || { cat run.log; fail "words no voice can read are lost without a word"; }; echo "ok   $(tr -d '\r' < run.log | grep -i "left out\|not read\|couldn't read" | tail -1 | cut -c1-200)"
+  for f in zh mix; do
+    if "$BIN" speak $f.txt --lang en --voice "$V" --to wav > run.log 2>&1; then
+      "$PY" - $f.wav <<'E' || { cat run.log; fail "$f.txt gave a silent file"; }
+import array, sys, wave
+w = wave.open(sys.argv[1]); d = array.array('h', w.readframes(w.getnframes())); sys.exit(0 if len(d) and max(map(abs, d)) > 2000 else 1)
+E
+      echo "ok   $f.txt: $(tr -d '\r' < run.log | grep . | tail -1 | cut -c1-200)"
+    else [ $f = zh ] && [ ! -e zh.wav ] || { cat run.log; fail "$f.txt"; }; echo "ok   zh.txt is refused: $(tail -1 run.log | cut -c1-120)"; fi
+  done
+  D="$("$BIN" speak --voices | tr -d '\r' | grep "to download" | head -1 | sed 's/   *.*//')"
+  if [ -n "$D" ]; then
+    refused speak short.txt --voice "$D" --to wav; grep -qi "download" out.log || fail "the download isn't named"
+    [ -z "$(find "$W/appdata" -name '*.onnx' -o -name '*.part' 2> /dev/null)" ] || fail "something was downloaded without a yes"; echo "ok   no download without a yes"
+  fi
+
+  echo "== files with the same name, files of others, a killed reading"
+  mkdir both; printf 'The first of two files.' > both/a.txt; printf 'The first of two files.' > both/a.md
+  "$BIN" speak both/a.txt --lang en --voice "$V" --to wav > one.log 2>&1 & P1=$!; "$BIN" speak both/a.md --lang en --voice "$V" --to wav > two.log 2>&1 & P2=$!
+  wait $P1 && wait $P2 || { cat one.log two.log; fail "two at once"; }
+  [ "$(find both -name '*.wav' -size +10k | wc -l | tr -d ' ')" = 2 ] || { ls -la both; fail "two at once wrote over each other"; }; echo "ok   two at once: two files"
+  "$BIN" speak long.txt --lang en --voice "$V" --to wav > kill.log 2>&1 & P=$!
+  for _ in $(seq 60); do [ -n "$(find . -name '.convertino-*')" ] && break; sleep .5; done; sleep 1
+  [ -n "$(find . -name '.convertino-*')" ] && [ ! -e long.wav ] || { ls -la; fail "a half-made file under its final name"; }
+  kill -9 $P; wait $P 2> /dev/null || true; sleep 1; [ ! -e long.wav ] || fail "a killed reading left a broken file"
+  echo mine > .convertino-mine.part; echo mine > short.wav.part
+  run speak both/a.txt --lang en --voice "$V" --to wav
+  [ "$(find . -name '.convertino-*' | tr '\n' ' ')" = "./.convertino-mine.part " ] && [ -s short.wav.part ] || { ls -la; fail "cleaning up after a killed reading"; }; rm .convertino-mine.part short.wav.part
+  echo "ok   a killed reading leaves nothing behind, files of others stay"
   cmp -s short.txt before || fail "the original changed"
   case "$(uname -s)" in MINGW*|MSYS*) ;; *)
     cp long.txt stop.txt
@@ -157,6 +266,13 @@ import json, sys
 c = json.load(sys.stdin)["chapters"]; t = [x["tags"]["title"] for x in c]; print("     ", t)
 sys.exit(0 if t == ["The river", "The bridge", "The road"] and all(float(a["end_time"]) <= float(b["start_time"]) + .01 for a, b in zip(c, c[1:])) and all(float(x["end_time"]) - float(x["start_time"]) > 1 for x in c) else 1)' || fail "chapter marks"
     echo "ok   chapter marks"
+    run speak book.epub --voice "$V" --to opus; there book.opus
+    for f in book.m4b book.opus; do ffprobe -v error -show_chapters -of csv=p=0 $f | tr -d '\r' | cut -d, -f4 > $f.at; done
+    "$PY" -c 'a, b = ([float(x) for x in open(f)] for f in ("book.m4b.at", "book.opus.at")); print("     ", a, b); assert len(a) == len(b) == 3 and all(abs(x - y) < .15 for x, y in zip(a, b))' || fail "chapter marks of OPUS"; echo "ok   the same marks in OPUS"
+    cp book.epub mybook.epub; echo mine > mybook.m4b.part
+    CONVERTINO_FAULT=marks "$BIN" speak mybook.epub --voice "$V" --to m4b > run.log 2>&1 || { cat run.log; fail "marks that can't be written"; }
+    there mybook.m4b; grep -q "chapter marks couldn't be written" run.log || { cat run.log; fail "nothing said about the marks"; }; [ "$(DUR mybook.m4b)" = "$(DUR book.m4b)" ] || fail "sound lost with the marks"
+    [ "$(cat mybook.m4b.part)" = mine ] || fail "somebody's own .part file"; rm mybook.m4b.part; echo "ok   the sound stays when the marks can't be written, and so does the user's own mybook.m4b.part"
     run speak book.epub --voice "$V" --to mp3 --split; n="$(find . -name '*.mp3' -path '*/*/*' | wc -l | tr -d ' ')"
     [ "$n" = 3 ] || { find .; fail "a file for each chapter: $n"; }; echo "ok   a file for each chapter"
   else echo "skip mp3, m4a, opus, m4b: no ffmpeg"; fi
@@ -165,7 +281,8 @@ fi
 
 echo "== recorder (made-up pictures)"
 "$BIN" record-selftest rec steps > steps.log 2>&1 && ! grep -q "^FAIL" steps.log || { cat steps.log; fail "steps of a recording"; }
-echo "ok   $(grep -c '^PASS' steps.log) steps: countdown, pause, stop, Esc, cancel, places of the bar"
+grep -q "computer sound are on" steps.log && grep -q "neither is remembered" steps.log || fail "what the bar says about sound"
+echo "ok   $(grep -c '^PASS' steps.log) steps: sound off each time and shown while on, shortcut in the countdown, countdown, pause, stop, Esc, cancel, places of the bar"
 modes=""; command -v ffmpeg > /dev/null && command -v ffprobe > /dev/null && modes="x gif sound"
 case "$(uname -s)" in MINGW*|MSYS*) modes="$modes builtin builtin-sound" ;; esac
 for m in $modes; do
@@ -191,14 +308,63 @@ E
 done
 if [ -n "$modes" ]; then rm -rf rec; "$BIN" record-selftest rec discard > rec.log 2>&1 || { cat rec.log; fail discard; }; [ -z "$(find rec -type f)" ] || { ls -R rec; fail "a discarded recording left files"; }; echo "ok   discarded leaves nothing"; fi
 if [ -n "$modes" ]; then
+  rm -rf rec; CONVERTINO_FAULT=join "$BIN" record-selftest rec sound > rec.log 2>&1 || { cat rec.log; fail "a recording that can't be joined"; }
+  v="$(find rec -name '*.mp4')"; a="$(find rec -name '*.wav')"; [ -s "$v" ] && [ -s "$a" ] && [ "$(find rec -type f | wc -l | tr -d ' ')" = 2 ] || { cat rec.log; ls -R rec; fail "picture and sound of a recording that can't be joined"; }
+  ffmpeg -v error -xerror -i "$v" -f null - && [ "$(DUR "$v")" -ge 2 ] && [ "$(DUR "$a")" -ge 2 ] || fail "what is kept doesn't play"
+  grep -q "both are kept in .*$(basename "$v") and $(basename "$a")" rec.log || { cat rec.log; fail "nobody is told where they are"; }; echo "ok   can't be joined: picture and sound are kept, and it says where"
   rm -rf rec; "$BIN" record-selftest rec sound hang > hang.log 2>&1 & P=$!
   for _ in $(seq 60); do grep -q recording hang.log && break; sleep .5; done; sleep 4
   kill -9 $P; wait $P 2> /dev/null || true; sleep 1
   [ -z "$(find rec -name '*.mp4' ! -name '*.part.mp4')" ] || fail "a killed recording can't be finished"
+  case "$(uname -s)" in MINGW*|MSYS*) ;; *)
+    [ -z "$(find rec -type f -perm +077 2> /dev/null || find rec -type f -perm /077)" ] || { ls -la rec; fail "others can read the recording"; }
+    for d in "$W/appdata/recordings" "$W/tmp/convertino"; do case "$(ls -ld "$d")" in drwx------*) ;; *) ls -ld "$d"; fail "others can look into $d" ;; esac; done; echo "ok   recordings and working files are their owner's alone" ;; esac
+  mkdir others; echo mine > "rec/Holiday.part.mp4"
   "$BIN" record-selftest rec recover > rec.log 2>&1 || { cat rec.log; fail recover; }
+  [ "$(cat rec/Holiday.part.mp4)" = mine ] && mv rec/Holiday.part.mp4 others/ || fail "somebody's own .part.mp4"
+  grep -q "^card: A recording was recovered | .*\.mp4" rec.log || { cat rec.log; fail "no card for a recovered recording"; }
   f="$(find rec -name '*.mp4' | head -1)"; [ -s "$f" ] && [ "$(find rec -type f | wc -l | tr -d ' ')" = 1 ] || { ls -R rec; fail "recovering a killed recording"; }
   ffmpeg -v error -xerror -i "$f" -f null - || fail "a recovered recording doesn't play"
   [ "$(ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "$f" | tr -d '\r' | sort | tr '\n' ' ')" = "audio video " ] || fail "a recovered recording lost its sound"
   echo "ok   a killed recording is kept: $(DUR "$f") s with sound"
+fi
+case "$(uname -s)" in MINGW*|MSYS*)
+  rm -rf rec; "$BIN" record-selftest rec builtin hang 1920x1080 > hang.log 2>&1 & P=$!
+  for _ in $(seq 60); do grep -q recording hang.log && break; sleep .5; done; sleep 4; kill -9 $P; wait $P 2> /dev/null || true; sleep 1
+  was="$(find rec -type f -size +4k | wc -l | tr -d ' ')"; "$BIN" record-selftest rec recover > rec.log 2>&1 || { cat rec.log; fail recover; }
+  if [ "$was" = 1 ]; then grep -q "^card: A recording" rec.log && [ "$(find rec -name '*.mp4' ! -name '*.part.mp4' | wc -l | tr -d ' ')" = 1 ] || { cat rec.log; ls -R rec; fail "a killed recording of the encoder in Windows"; }; echo "ok   without ffmpeg: $(tr -d '\r' < rec.log | cut -c1-120)"
+  else echo "ok   without ffmpeg: nothing was on the disk yet"; fi ;;
+esac
+case "$(uname -s)" in MINGW*|MSYS*) ;; *)
+  echo "== a recording by another program, as on a Mac (a stand-in: nothing is recorded and nobody is asked)"
+  cat > standin.py <<'E'
+import signal, sys, time
+f = open(sys.argv[1], 'ab')
+def end(*_): f.write(b'end'); f.close(); sys.exit(0)
+if 'deaf' in sys.argv: signal.signal(signal.SIGINT, signal.SIG_IGN)
+else: signal.signal(signal.SIGINT, end)
+while True: time.sleep(.2)
+E
+  gone() { for _ in $(seq "$2"); do kill -0 "$1" 2> /dev/null || return 0; sleep 1; done; return 1; }
+  begin() { "$BIN" record-selftest tool hang tool "$PY" standin.py {} "$@" > tool.log 2>&1 & P=$!; for _ in $(seq 60); do grep -q "^recording" tool.log && break; sleep .5; done; sleep 2; C="$(sed -n 's/^recording //p' tool.log)"; kill -0 "$C" || { cat tool.log; fail "the stand-in doesn't run"; }; }
+  begin; kill -9 $P; wait $P 2> /dev/null || true; gone "$C" 5 || fail "it records on after the app is gone"; echo "ok   it ends with the app"
+  begin deaf; kill -9 $P; wait $P 2> /dev/null || true; gone "$C" 20 || fail "one that doesn't listen records on"; echo "ok   even if it doesn't listen"
+  "$PY" standin.py other.part.mov & O=$!
+  begin; L="$(ps -A -o pid= -o ppid= | awk -v c="$C" '$2 == c { print $1 }')"; kill -9 $P $L; wait $P 2> /dev/null || true; sleep 2; kill -0 "$C" || fail "the leftover ended by itself, so nothing was tested"
+  "$BIN" record-selftest tool recover > rec.log 2>&1 || { cat rec.log; fail "recover"; }
+  gone "$C" 2 || fail "a leftover records on after the next start"; kill -0 $O || fail "a stranger's program was ended"; kill -9 $O; wait $O 2> /dev/null || true
+  echo "ok   the next start ends a leftover and nothing else"
+  if command -v ffmpeg > /dev/null && command -v ffprobe > /dev/null; then
+    set -- "$(command -v ffmpeg)" -v error -re -f lavfi -i testsrc=size=320x200:rate=30 -pix_fmt yuv420p -y -f mov {}
+    rm -rf tool; "$BIN" record-selftest tool tool "$@" > tool.log 2>&1 || { cat tool.log; fail "pausing another program"; }
+    f="$(find tool -type f)"; [ "$(printf '%s\n' "$f" | wc -l | tr -d ' ')" = 1 ] && [ "$(DUR "$f")" -ge 3 ] || { ls -la tool; cat tool.log; fail "joining the stretches"; }; echo "ok   two stretches in one file, $(DUR "$f") s"
+    rm -rf tool; CONVERTINO_FAULT=join "$BIN" record-selftest tool tool "$@" > tool.log 2>&1 || { cat tool.log; fail "stretches that can't be joined"; }
+    [ "$(find tool -name '*.mov' -size +1k | wc -l | tr -d ' ')" = 2 ] && grep -q "all are kept in" tool.log || { ls -la tool; cat tool.log; fail "stretches that can't be joined"; }; echo "ok   both are kept when they can't be joined"
+    rm -rf tool; "$BIN" record-selftest tool limit tool "$@" > tool.log 2>&1 && [ "$(DUR "$(find tool -type f)")" -le 6 ] || { cat tool.log; fail "the time limit"; }; echo "ok   it ends when its time is up"
+  fi ;;
+esac
+if [ "$(uname -s)" = Darwin ]; then
+  # only what it says of itself: recording would ask for a permission
+  u="$(screencapture -h 2>&1 || true)"; for o in -v -V -g -R -C; do case "$u" in *"$o"*) ;; *) echo "NOTE: screencapture's help doesn't name $o" ;; esac; done
 fi
 echo "ALL OK"

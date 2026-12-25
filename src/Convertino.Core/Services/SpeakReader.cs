@@ -29,6 +29,12 @@ sealed class SpeakReader : IDisposable
         foreach (var (script, text) in foreign)
         {
             var t = text.ToString();
+            if (script == Rare)
+            {
+                // no telling which language it is; a voice of this computer may still know it, but then nobody can say which
+                _others[script] = ("", null);
+                continue;
+            }
             var usual = script == "Hani" && t.Any(c => Script(c) == "Kana") ? "ja" : Usual.GetValueOrDefault(script, "en");
             var guess = Languages.Guess(t) is { } g && ScriptsOf(g).Contains(script) ? g : usual;
             SpeakVoice? other = null;
@@ -78,21 +84,29 @@ sealed class SpeakReader : IDisposable
         ["Sinh"] = "si", ["Thai"] = "th", ["Laoo"] = "lo", ["Tibt"] = "bo", ["Mymr"] = "my", ["Geor"] = "ka", ["Ethi"] = "am", ["Khmr"] = "km", ["Armn"] = "hy",
     };
 
+    /// <summary>Any letter that has none of these names: a script few voices know. It is treated as foreign, so that it is counted when nothing can say it.</summary>
+    const string Rare = "Zzzz";
+
+    /// <summary>Of the letter at a place; null for anything else, and for the second half of a letter that takes two.</summary>
+    static string? Script(string s, int i) => !char.IsSurrogate(s[i]) ? Script(s[i]) : !char.IsHighSurrogate(s[i]) || i + 1 >= s.Length || !Rune.TryCreate(s[i], s[i + 1], out var r) || !Rune.IsLetter(r) ? null
+        : r.Value is >= 0x20000 and < 0x40000 ? "Hani" : r.Value is >= 0x1D400 and < 0x1D800 ? "Latn" : r.Value is >= 0x1B000 and < 0x1B170 ? "Kana" : Rare;
+
     static string? Script(char c) => !char.IsLetter(c) ? null : c switch
     {
-        < '\u0250' or >= '\u1E00' and <= '\u1EFF' or >= '\uFF21' and <= '\uFF5A' or >= '\uFB00' and <= '\uFB06' => "Latn",
+        < '\u0370' or >= '\u1D00' and <= '\u1DBF' or >= '\u2071' and <= '\u214F' or >= '\u2C60' and <= '\u2C7F' or >= '\uA720' and <= '\uA7FF' or >= '\uAB30' and <= '\uAB6F' or >= '\u1E00' and <= '\u1EFF' or >= '\uFF21' and <= '\uFF5A' or >= '\uFB00' and <= '\uFB06' => "Latn",
         >= '\u0370' and <= '\u03FF' or >= '\u1F00' and <= '\u1FFF' => "Grek", >= '\u0400' and <= '\u052F' => "Cyrl", >= '\u0530' and <= '\u058F' => "Armn", >= '\u0590' and <= '\u05FF' or >= '\uFB1D' and <= '\uFB4F' => "Hebr",
         >= '\u0600' and <= '\u06FF' or >= '\u0750' and <= '\u077F' or >= '\u08A0' and <= '\u08FF' or >= '\uFB50' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFC' => "Arab",
         >= '\u0900' and <= '\u097F' => "Deva", >= '\u0980' and <= '\u09FF' => "Beng", >= '\u0A00' and <= '\u0A7F' => "Guru", >= '\u0A80' and <= '\u0AFF' => "Gujr", >= '\u0B00' and <= '\u0B7F' => "Orya", >= '\u0B80' and <= '\u0BFF' => "Taml", >= '\u0C00' and <= '\u0C7F' => "Telu", >= '\u0C80' and <= '\u0CFF' => "Knda", >= '\u0D00' and <= '\u0D7F' => "Mlym", >= '\u0D80' and <= '\u0DFF' => "Sinh",
         >= '\u0E00' and <= '\u0E7F' => "Thai", >= '\u0E80' and <= '\u0EFF' => "Laoo", >= '\u0F00' and <= '\u0FFF' => "Tibt", >= '\u1000' and <= '\u109F' => "Mymr", >= '\u10A0' and <= '\u10FF' => "Geor", >= '\u1200' and <= '\u139F' => "Ethi", >= '\u1780' and <= '\u17FF' => "Khmr",
         >= '\u3040' and <= '\u30FF' => "Kana", >= '\u1100' and <= '\u11FF' or >= '\u3130' and <= '\u318F' or >= '\uAC00' and <= '\uD7AF' => "Hang", >= '\u3400' and <= '\u9FFF' or >= '\uF900' and <= '\uFAFF' or '\u3005' => "Hani",
-        _ => null,
+        >= '\u1C80' and <= '\u1C8F' or >= '\u2DE0' and <= '\u2DFF' or >= '\uA640' and <= '\uA69F' => "Cyrl", >= '\u2D00' and <= '\u2D2F' or >= '\u1C90' and <= '\u1CBF' => "Geor", >= '\u31F0' and <= '\u31FF' or >= '\uFF66' and <= '\uFF9F' => "Kana",
+        _ => Rare,
     };
 
     static string[] ScriptsOf(string language) => Languages.Base(language) switch
     {
         "ru" or "uk" or "be" or "bg" or "mk" or "kk" or "ky" or "tt" or "tg" or "mn" or "ba" or "cv" => ["Cyrl"], "sr" => ["Cyrl", "Latn"],
-        "ar" or "fa" or "ur" or "ug" or "ps" or "sd" or "ckb" => ["Arab"], "he" or "yi" => ["Hebr"], "ja" => ["Kana", "Hani"], "ko" => ["Hang", "Hani"], "yue" or "cmn" or "hak" or "nan" => ["Hani"], "mr" or "ne" or "hi" or "sa" => ["Deva"], "as" => ["Beng"], "ti" => ["Ethi"],
+        "ar" or "fa" or "ur" or "ug" or "ps" or "sd" or "ckb" => ["Arab"], "he" or "yi" => ["Hebr"], "ja" => ["Kana", "Hani"], "ko" => ["Hang", "Hani"], "yue" or "cmn" or "hak" or "nan" => ["Hani"], "mr" or "ne" or "hi" or "sa" => ["Deva"], "as" => ["Beng"], "ti" => ["Ethi"], "chr" or "syr" or "dv" or "nqo" or "ff" or "zgh" or "iu" or "mni" or "sat" => [Rare, "Latn"],
         var l when l.StartsWith("zh", StringComparison.OrdinalIgnoreCase) => ["Hani"],
         var l when Usual.FirstOrDefault(u => u.Value == l).Key is { } s => [s],
         _ => ["Latn"],
@@ -108,7 +122,7 @@ sealed class SpeakReader : IDisposable
         string? now = null;
         for (int i = 0; i < s.Length; i++)
         {
-            if (Script(s[i]) is not { } sc) continue;
+            if (Script(s, i) is not { } sc) continue;
             string? want = _own.Contains(sc) ? null : sc is "Kana" or "Hani" && !_own.Contains("Hani") ? "Hani" : sc;
             // one Greek letter is a sign: every voice has a name for it
             if (want == "Grek" && (i == 0 || Script(s[i - 1]) == null) && (i + 1 == s.Length || Script(s[i + 1]) == null)) want = null;

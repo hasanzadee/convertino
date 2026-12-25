@@ -861,7 +861,7 @@ public sealed class TrayIcon : IDisposable
         var area = Item(L.T("Capture an area"), () => Overlay.Shortcuts.Current?.Capture(delayMs: 250));
         area.ShortcutKeyDisplayString = s.CaptureHotkeyOn ? s.CaptureKey.Label : null;
         m.Items.Add(area);
-        var record = Item(Services.RecordSession.Active is { Stage: Services.RecordStage.Recording or Services.RecordStage.Paused } ? L.T("Stop recording") : L.T("Record an area"), () => Overlay.Shortcuts.Current?.Record(delayMs: 250));
+        var record = Item(Services.RecordSession.Active is { Stage: Services.RecordStage.Countdown or Services.RecordStage.Recording or Services.RecordStage.Paused } ? L.T("Stop recording") : L.T("Record an area"), () => Overlay.Shortcuts.Current?.Record(delayMs: 250));
         record.ShortcutKeyDisplayString = s.RecordHotkeyOn ? s.RecordKey.Label : null;
         if (Services.Recorder.CanRecord) m.Items.Add(record);
         m.Items.Add(Item(L.T("Open the shelf"), () => ShelfWindow.Open()));

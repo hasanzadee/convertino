@@ -89,16 +89,28 @@ public static partial class SpeakText
         return r;
     }
 
-    static bool Said(string s) => s.Any(char.IsLetterOrDigit);
+    static bool Said(string s) => s.Any(char.IsLetterOrDigit) || s.Any(char.IsSurrogate) && s.EnumerateRunes().Any(System.Text.Rune.IsLetterOrDigit);
 
     /// <summary>Joined up and without what only the eye needs: note marks, control characters, the path of a web address.</summary>
     static string Clean(string s, SpeakLeft left)
     {
+        // letters of formulas and of "fancy" headings are ordinary ones in another dress
+        if (s.Contains('\uD835')) s = s.Normalize(NormalizationForm.FormKC);
         var sb = new StringBuilder(s.Length);
+        int lost = 0;
         foreach (var c in s)
-            if (c is '\u00AD' or '\u200B' or '\u2060' or '\uFEFF' or '\uFFFD' or '\uFFFC' || c is >= '\uE000' and <= '\uF8FF') continue;
-            else if (char.IsWhiteSpace(c) || char.IsControl(c)) { if (sb.Length > 0 && sb[^1] != ' ') sb.Append(' '); }
-            else sb.Append(c);
+            if (c == '\uFFFD' || c is >= '\uE000' and <= '\uF8FF')
+            {
+                // one is a bullet or a picture of a font; several in a row are a word whose letters the file doesn't tell
+                if (++lost == 3) left.Unread("", 1);
+            }
+            else if (c is '\u00AD' or '\u200B' or '\u2060' or '\uFEFF' or '\uFFFC') continue;
+            else
+            {
+                lost = 0;
+                if (!char.IsWhiteSpace(c) && !char.IsControl(c)) sb.Append(c);
+                else if (sb.Length > 0 && sb[^1] != ' ') sb.Append(' ');
+            }
         s = sb.ToString().Trim();
         if (s.Contains("://", StringComparison.Ordinal)) s = UrlRx().Replace(s, m => { if (m.Value.TrimEnd('/').Length > m.Groups[1].Index - m.Index + m.Groups[1].Length) left.Add(LeftOut.Addresses, 1); return m.Groups[1].Value; });
         if (s.Contains('[')) s = MarkRx().Replace(s, _ => { left.Add(LeftOut.Marks, 1); return ""; });

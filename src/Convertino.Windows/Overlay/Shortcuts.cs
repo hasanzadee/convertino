@@ -103,7 +103,7 @@ public sealed class Shortcuts : IDisposable
 
     static string Upper(string s) => s.Length > 0 ? char.ToUpper(s[0], L.Culture) + s[1..] : s;
 
-    static void Card(string title, string text, string icon)
+    internal static void Card(string title, string text, string icon)
     {
         var t = Toasts.Create(Win32.Cursor);
         t.SetDone(title, text, null, Icons.Glyph(icon) ?? "", error: false);

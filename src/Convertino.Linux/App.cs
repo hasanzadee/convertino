@@ -58,7 +58,7 @@ public sealed class App : Application
         LinuxPlatform.Editors = EditorHost.ById;
         Images.WarmUp();
         Task.Run(Renames.Recover); // a rename the power cut in half
-        Task.Run(Recordings.Recover); // a recording it cut short
+        Task.Run(() => { HalfMade.Sweep(); Recordings.Recover((title, text) => Dispatcher.UIThread.Post(() => ClipShortcuts.Card(title, text, "record"))); }); // a recording it cut short
 
         _input = new X11Input(a => Dispatcher.UIThread.Post(a));
         bool x11 = _input.Start();

@@ -2,7 +2,7 @@ namespace Convertino.Services;
 
 /// <summary>
 /// The recorder's self-test: made-up pictures and a made-up tone through the real clock, encoder and files, so nothing on
-/// the screen is ever read. "convertino record-selftest FOLDER [builtin] [gif] [sound] [discard] [hang] [recover] [steps] [WxH]", for tools/sound-smoke.sh.
+/// the screen is ever read. "convertino record-selftest FOLDER [builtin] [gif] [sound] [discard] [hang] [full] [recover] [steps] [tool PROGRAM …] [WxH]", for tools/sound-smoke.sh.
 /// Red, then green, then blue; the pause between green and blue shows magenta, which must not be in the video.
 /// </summary>
 public static class RecordTest
@@ -74,18 +74,27 @@ public static class RecordTest
         s.Toggle();
         await Task.Delay(1200);
         Check(s.Stage == RecordStage.Countdown && s.Count == 2, "the shortcut starts the countdown");
+        s.Toggle();
+        Check(await s.Done == null && RecordSession.Active == null, "the shortcut in the countdown cancels, as the tray's Stop recording does");
+
+        s = Session(new Spot(0, 0, 320, 200));
+        s.Start();
+        await Task.Delay(300);
         s.Escape();
         Check(await s.Done == null && RecordSession.Active == null, "Esc during the countdown cancels");
         for (int i = 0; i < 50 && Files() > 0; i++) await Task.Delay(100);
         Check(Files() == 0, "and leaves no file");
 
         s = Session(new Spot(0, 0, 320, 200));
-        s.Set(mic: true);
+        Check(!s.Sound && s.Listening == null, "computer sound is off, nothing listens");
+        s.Set(sound: true, mic: true);
+        Check(s.Hint.Contains("microphone") && s.Hint.Contains("computer plays"), "said before the start: " + s.Hint);
         s.Start();
         while (s.Stage == RecordStage.Countdown) await Task.Delay(50);
         await Task.Delay(700);
         s.Escape();
         Check(s.Stage == RecordStage.Recording, "Esc while it records does nothing");
+        Check(s.Listening == L.T("Microphone and computer sound are on"), "and while it records: " + s.Listening);
         s.PauseOrResume();
         var at = s.Elapsed;
         await Task.Delay(500);
@@ -99,12 +108,27 @@ public static class RecordTest
         File.Delete(file!);
 
         s = Session(new Spot(0, 0, 320, 200));
-        Check(!s.Mic, "the microphone is off again");
+        Check(!s.Mic && !s.Sound, "the microphone and the computer's sound are off again");
+        s.Set(sound: true);
+        Check(s.Listening == L.T("Computer sound is on"), s.Listening!);
+        Check(!File.Exists(Paths.Settings) || !File.ReadAllText(Paths.Settings).Contains("\"Sound\": true"), "neither is remembered");
         s.Start();
         while (s.Stage == RecordStage.Countdown) await Task.Delay(50);
         await Task.Delay(300);
         s.Cancel();
         Check(await s.Done == null && Files() == 0, "Cancel throws the recording away");
+
+        // what a system that asks for permission answers
+        bool? allowed = null;
+        s = new RecordSession(new Spot(0, 0, 320, 200), _ => null!) { CanMic = true, MicAllowed = () => allowed };
+        s.Set(mic: true);
+        Check(s.Listening == L.T("The microphone waits for your permission"), s.Listening!);
+        allowed = false;
+        Check(s.Listening == L.T("The microphone isn't allowed, so it isn't recorded") && s.Hint.Contains("isn't allowed"), s.Listening!);
+        allowed = true;
+        Check(s.Listening == L.T("Microphone is on"), s.Listening!);
+        s.Cancel();
+        await s.Done;
 
         var bad = new RecordSession(new Spot(0, 0, 100, 100), _ => throw new InvalidOperationException("no such device"));
         bad.Start();
@@ -129,6 +153,27 @@ public static class RecordTest
         return failed == 0 ? 0 : 1;
     }
 
+    /// <summary>
+    /// A recording by another program, as on macOS, with a stand-in for it: "tool PROGRAM ARGUMENTS", where {} is the file.
+    /// "hang" stops half-way for the test to kill the app; "limit" gives it two seconds.
+    /// </summary>
+    static async Task<int> Tool(string[] command, string[] how)
+    {
+        var r = new CommandRecording(command[0], part => command.Skip(1).Select(a => a == "{}" ? part : a), new RecordOptions(), how.Contains("limit") ? TimeSpan.FromSeconds(2) : null);
+        r.Start();
+        Console.WriteLine("recording " + r.Pid);
+        if (how.Contains("hang")) { await Task.Delay(60_000); return 1; }
+        if (how.Contains("limit")) await r.Ended.WaitAsync(TimeSpan.FromSeconds(20));
+        else
+        {
+            await Task.Delay(2000);
+            if (r.CanPause) { r.Pause(); await Task.Delay(1000); r.Resume(); await Task.Delay(2000); }
+        }
+        var file = await r.Save();
+        Console.WriteLine($"{Path.GetFileName(file)}{(r.Note != null ? " note=" + r.Note.Replace('\n', '|') : "")}");
+        return 0;
+    }
+
     public static async Task<int> Run(string[] args)
     {
         if (args.Length == 0) return 2;
@@ -136,11 +181,11 @@ public static class RecordTest
         if (args.Contains("steps")) return await Steps();
         if (args.Contains("recover"))
         {
-            // as the next start of the app finds them, a minute later
-            foreach (var f in Directory.GetFiles(Recordings.Folder)) File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddMinutes(-5));
-            Recordings.Recover();
+            // as the next start of the app does, with its card
+            Recordings.Recover((title, text) => Console.WriteLine($"card: {title} | {text}"));
             return 0;
         }
+        if (Array.IndexOf(args, "tool") is var tool and > 0) return await Tool(args[(tool + 1)..], args[..tool]);
         int w = 640, h = 360;
         if (args.FirstOrDefault(a => a.Split('x') is [var x, var y] && int.TryParse(x, out _) && int.TryParse(y, out _)) is { } size) (w, h) = (int.Parse(size.Split('x')[0]), int.Parse(size.Split('x')[1]));
         uint colour = 0xffff0000;
@@ -151,6 +196,7 @@ public static class RecordTest
         colour = 0xff00ff00;
         await Task.Delay(1000);
         if (args.Contains("hang")) { Console.WriteLine("recording"); await Task.Delay(60_000); }
+        if (args.Contains("full")) { Console.WriteLine("recording"); await r.Ended.WaitAsync(TimeSpan.FromSeconds(90)); }
         r.Pause();
         await Task.Delay(60);
         colour = 0xffff00ff;
@@ -162,7 +208,7 @@ public static class RecordTest
         r.Stop();
         double seconds = r.Elapsed.TotalSeconds;
         var file = await r.Save();
-        Console.WriteLine(FormattableString.Invariant($"{Path.GetFileName(file)} {r.Pictures} {seconds:0.000} grabs={picture.Grabs} changes={picture.Changes}{(r.Note != null ? " note=" + r.Note : "")}"));
+        Console.WriteLine(FormattableString.Invariant($"{Path.GetFileName(file)} {r.Pictures} {seconds:0.000} grabs={picture.Grabs} changes={picture.Changes}{(r.Note != null ? " note=" + r.Note.Replace('\n', '|') : "")}"));
         return 0;
     }
 }

@@ -58,7 +58,7 @@ static class DevRecord
 
     /// <summary>
     /// Convertino.exe --record-selftest outDir: the real capture path (Direct3D, Windows.Graphics.Capture, recorder, both
-    /// encoders) over a drawing that is on no screen, in ordinary and in HDR form; sound devices are opened but not listened to.
+    /// encoders) over a drawing that is on no screen, in ordinary and in HDR form; sound devices are opened, not listened to, and only with CONVERTINO_SOUND_DEVICES=1.
     /// </summary>
     public static async Task<bool> RecordSelfTest(string dir)
     {
@@ -120,7 +120,8 @@ static class DevRecord
                 var file = await r.Save();
                 Check(new FileInfo(file).Length > 1000 && Math.Abs(r.Pictures - seconds * Recorder.Fps) <= 1, $"{(builtIn ? "Media Foundation" : "ffmpeg")}: {r.Pictures} pictures in {seconds:0.00} s → {Path.GetFileName(file)}");
             }
-            foreach (var mic in new[] { false, true })
+            // only when asked for: opening a microphone lights its lamp and shows in the tray
+            foreach (var mic in Environment.GetEnvironmentVariable("CONVERTINO_SOUND_DEVICES") == "1" ? new[] { false, true } : [])
                 try { using var s = new SoundSource(mic); report.Add("     " + (mic ? "microphone" : "computer sound") + " opens"); }
                 catch (InvalidOperationException ex) { report.Add("     " + ex.Message); }
             report.Add("     monitors: " + string.Join(", ", Displays.All().Select(d => $"{d.Rect.Width}×{d.Rect.Height}{(Displays.White(d.Name) is { } w ? $" {(w.Hdr ? "HDR" : "SDR")} white {w.White}" : "")}")));

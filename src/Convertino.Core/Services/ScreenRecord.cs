@@ -53,7 +53,8 @@ public sealed class Recorder : IRecording
     readonly Stopwatch _clock = new();
     readonly ManualResetEventSlim _go = new(false);
     readonly int _w, _h, _shrink, _vw, _vh;
-    readonly string _path, _part;
+    readonly RecordingNote _note;
+    readonly string _part;
     readonly IVideoWriter _writer;
     readonly Thread _thread;
     readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -79,14 +80,17 @@ public sealed class Recorder : IRecording
         (_screen, _w, _h, _options) = (screen, width, height, options);
         for (_shrink = 1; width / _shrink > MostWidth || height / _shrink > MostHeight;) _shrink++;
         (_vw, _vh) = (width / _shrink & ~1, height / _shrink & ~1);
-        Recordings.Sweep();
         if (Recordings.Free(Recordings.Folder) < NeedToStart) throw new IOException(L.En("There isn't enough free space on the disk to record"));
-        _path = Captures.NewPath("Screen recording", "mp4", Recordings.Folder);
-        _part = Path.ChangeExtension(_path, Recordings.PartExt);
+        _note = RecordingNote.New(Path.GetFileNameWithoutExtension(Captures.NewPath("Screen recording", "mp4", Recordings.Folder)));
+        _part = _note.Part(Recordings.PartExt);
         foreach (var s in sounds ?? []) _sounds.Add((s, new SoundLane(() => Elapsed.TotalSeconds, () => !_clock.IsRunning)));
-        _writer = builtIn || !Media.Available
-            ? (BuiltIn ?? throw new InvalidOperationException(L.En("Recording the screen needs ffmpeg")))(_part, _vw, _vh, _sounds.Count > 0)
-            : new FfmpegWriter(_part, _vw, _vh, _sounds.Count > 0);
+        try
+        {
+            _writer = builtIn || !Media.Available
+                ? (BuiltIn ?? throw new InvalidOperationException(L.En("Recording the screen needs ffmpeg")))(_part, _vw, _vh, _sounds.Count > 0)
+                : new FfmpegWriter(_part, _vw, _vh, _sounds.Count > 0);
+        }
+        catch { Recordings.Remove(_part); _note.Drop(); throw; }
         _thread = new Thread(Work) { IsBackground = true, Name = "Convertino recorder", Priority = ThreadPriority.AboveNormal };
     }
 
@@ -234,26 +238,27 @@ public sealed class Recorder : IRecording
                 _error ??= ex;
                 Log.Error("recording: finish", ex);
             }
-            finally { _writer.Dispose(); }
-            if (!Recordings.Whole(_part))
-            {
-                Recordings.Remove(_part);
-                throw _error ?? new IOException(L.En("Nothing was recorded"));
-            }
-            if (_error != null) Note = L.En("The recording stopped early: {0}", _error.Message);
-            if (!_options.Gif) { await Recordings.Complete(_part, _path, ct); return _path; }
-            var gif = Paths.Unique(Recordings.Folder, Path.GetFileNameWithoutExtension(_path), "gif");
-            try { await Recordings.ToGif(_part, gif, ct); }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // the video is there, so nothing is lost
-                Log.Error("recording: gif", ex);
-                Note = L.En("It couldn't become a GIF, so it is a video");
-                await Recordings.Complete(_part, _path, ct);
-                return _path;
-            }
-            Recordings.Remove(_part);
-            return gif;
+            // a full disk can refuse the last bytes of the sound; what is there already is kept
+            try { _writer.Dispose(); } catch (IOException ex) { _error ??= ex; Log.Error("recording: finish", ex); }
+            if (_error != null) Note = L.En("The recording stopped early: {0}", _error.Message.ReplaceLineEndings(" "));
+            string path;
+            if (_options.Gif && Recordings.Whole(_part))
+                try
+                {
+                    path = await Recordings.ToGif(_part, _note.Stem, ct);
+                    Recordings.Remove(_part);
+                    _note.Drop();
+                    return path;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // the video is there, so nothing is lost
+                    Log.Error("recording: gif", ex);
+                    Note = RecordSession.Both(Note, L.En("It couldn't become a GIF, so it is a video"));
+                }
+            try { (path, var note) = await Recordings.Complete(_note, _part, ct); Note = RecordSession.Both(Note, note); }
+            catch (Recordings.NothingRecorded) when (_error != null) { throw _error; }
+            return path;
         }, CancellationToken.None);
     }
 
@@ -263,7 +268,7 @@ public sealed class Recorder : IRecording
         _discard = true;
         Stop();
         await Ended;
-        await Task.Run(() => { _writer.Dispose(); Recordings.Remove(_part); });
+        await Task.Run(() => { try { _writer.Dispose(); } catch (IOException ex) { Log.Error("recording: discard", ex); } Recordings.Remove(_part); _note.Drop(); });
     }
 }
 
@@ -379,6 +384,7 @@ sealed class FfmpegWriter : IVideoWriter
     public FfmpegWriter(string part, int w, int h, bool sound)
     {
         var psi = new ProcessStartInfo(Media.Exe) { RedirectStandardInput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true, StandardErrorEncoding = Encoding.UTF8 };
+        Recordings.Fresh(part); // ffmpeg writes into it and leaves its rights alone
         string[] colour = ["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"];
         string[] codec = Codec() switch
         {
@@ -387,11 +393,11 @@ sealed class FfmpegWriter : IVideoWriter
             var other => [other, "-b:v", Math.Clamp(w * (long)h * 5, 2_000_000, 24_000_000).ToString(), "-pix_fmt", "yuv420p"],
         };
         foreach (var a in (string[])["-hide_banner", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "nv12", "-video_size", $"{w}x{h}", "-framerate", Recorder.Fps.ToString(), .. colour,
-            "-i", "pipe:0", "-c:v", .. codec, "-g", (Recorder.Fps * 5).ToString(), .. colour, "-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", part]) psi.ArgumentList.Add(a);
+            "-i", "pipe:0", "-c:v", .. codec, "-g", (Recorder.Fps * 5).ToString(), .. colour, "-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-flush_packets", "1", "-f", "mp4", part]) psi.ArgumentList.Add(a);
         _p = Process.Start(psi) ?? throw new IOException("ffmpeg");
         _p.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (_err) if (_err.Length < 2000) _err.Append(e.Data).Append(' '); };
         _p.BeginErrorReadLine();
-        if (sound) { _wav = new FileStream(Recordings.SoundOf(part), FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 16); Header(); }
+        if (sound) { _wav = new FileStream(Recordings.Fresh(Recordings.SoundOf(part)), FileMode.Open, FileAccess.Write, FileShare.Read, 1 << 16); Header(); }
     }
 
     /// <summary>x264 where ffmpeg has it (some Linux builds don't).</summary>
@@ -433,8 +439,9 @@ sealed class FfmpegWriter : IVideoWriter
 
     public void Finish()
     {
-        if (_wav != null) { Header(); _wav.Dispose(); }
+        // the pictures first: the sound can fail on a full disk, and is whole but for its head then
         try { _p.StandardInput.Close(); } catch (IOException) { }
+        if (_wav != null) { Header(); _wav.Dispose(); }
         // a last picture on a busy disk; it can't be more than a few seconds of work
         if (!_p.WaitForExit(60_000)) throw new IOException(L.En("ffmpeg failed: {0}", "timeout"));
         if (_p.ExitCode != 0) throw Failed();
@@ -442,14 +449,14 @@ sealed class FfmpegWriter : IVideoWriter
 
     public void Dispose()
     {
-        _wav?.Dispose();
+        try { _wav?.Dispose(); } catch (IOException ex) { Log.Error("recording: sound", ex); }
         try { if (!_p.HasExited) { _p.Kill(true); _p.WaitForExit(3000); } } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
         _p.Dispose();
     }
 }
 
 /// <summary>Videos/Convertino, where recordings go, and what an interrupted one left there.</summary>
-public static class Recordings
+public static partial class Recordings
 {
     internal const string PartExt = ".part.mp4";
 
@@ -474,7 +481,7 @@ public static class Recordings
         }
     }
 
-    internal static string SoundOf(string part) => part[..^PartExt.Length] + ".part.wav";
+    internal static string SoundOf(string part) => part[..^4] + ".wav";
 
     /// <summary>Free bytes for this user; a drive that won't say counts as roomy.</summary>
     internal static long Free(string dir)
@@ -491,28 +498,6 @@ public static class Recordings
     }
 
     internal static void Remove(string part) { Media.TryDelete(part); Media.TryDelete(SoundOf(part)); }
-
-    /// <summary>
-    /// What a crash or a power cut left: a video that plays is kept under its own name, the rest goes. A file touched in
-    /// the last minute may belong to a recording still running. Not for the thread of the windows: it may run ffmpeg.
-    /// </summary>
-    public static void Sweep()
-    {
-        try
-        {
-            var dir = new DirectoryInfo(Folder);
-            foreach (var f in dir.EnumerateFiles("*" + PartExt))
-            {
-                if (f.LastWriteTimeUtc > DateTime.UtcNow.AddMinutes(-1)) continue;
-                if (Whole(f.FullName)) { Task.Run(() => Complete(f.FullName, Paths.Unique(dir.FullName, f.Name[..^PartExt.Length], "mp4"), default)).GetAwaiter().GetResult(); Log.Info($"recording: kept the unfinished {f.Name}"); }
-                else Remove(f.FullName);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("sweep recordings", ex); }
-    }
-
-    /// <summary>At the start of the app: <see cref="Sweep"/>, without making the folder for people who never record.</summary>
-    public static void Recover() { if (Directory.Exists(Place)) Sweep(); }
 
     /// <summary>An MP4 with its table of contents and some pictures: without the first, nothing can play it.</summary>
     internal static bool Whole(string mp4)
@@ -540,35 +525,29 @@ public static class Recordings
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    /// <summary>The recorded file as an ordinary MP4 with its sound, nothing encoded again; without ffmpeg it is one already.</summary>
-    internal static async Task Complete(string part, string path, CancellationToken ct)
+    /// <summary>A video of ours as a GIF beside it; the video goes when the GIF is there.</summary>
+    internal static async Task<string> GifOf(string video, CancellationToken ct)
     {
-        var wav = SoundOf(part);
-        bool sound = File.Exists(wav) && new FileInfo(wav).Length > 44;
-        if (Media.Available)
-            try
-            {
-                string[] with = sound ? ["-ignore_length", "1", "-i", wav, "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "160k"] : ["-map", "0"];
-                await Media.Run(["-i", part, .. with, "-c:v", "copy", "-movflags", "+faststart", path], 0, null, ct);
-                Remove(part);
-                return;
-            }
-            catch (Exception ex) when (ex is IOException) { Log.Error("recording: finish", ex); Media.TryDelete(path); }
-        File.Move(part, path);
-        Media.TryDelete(wav);
+        var gif = await ToGif(video, Path.GetFileNameWithoutExtension(video), ct);
+        Media.TryDelete(video);
+        return gif;
     }
 
     /// <summary>Two passes, the colours first: one pass would hold every picture in memory until the end.</summary>
-    internal static async Task ToGif(string video, string gif, CancellationToken ct)
+    internal static async Task<string> ToGif(string video, string stem, CancellationToken ct)
     {
         var palette = Path.Combine(Paths.Temp, $"palette-{Guid.NewGuid():N}.png");
         const string size = "fps=15,scale='min(1280,iw)':-2:flags=lanczos";
+        using var gif = HalfMade.Of(Folder, stem, "gif");
         try
         {
             await Media.Run(["-i", video, "-vf", size + ",palettegen=stats_mode=full", palette], 0, null, ct);
-            await Media.Run(["-i", video, "-i", palette, "-lavfi", size + "[v];[v][1:v]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle", "-loop", "0", gif], 0, null, ct);
+            Fresh(gif.Path);
+            Fault.At("gif");
+            await Media.Run(["-i", video, "-i", palette, "-lavfi", size + "[v];[v][1:v]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle", "-loop", "0", "-f", "gif", gif.Path], 0, null, ct);
+            if (new FileInfo(gif.Path).Length == 0) throw new IOException("empty GIF");
+            return gif.Finish();
         }
-        catch { Media.TryDelete(gif); throw; }
         finally { Media.TryDelete(palette); }
     }
 }
