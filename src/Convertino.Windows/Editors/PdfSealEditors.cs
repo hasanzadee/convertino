@@ -129,6 +129,7 @@ sealed class CertSignEditor : PdfEditor
         DockPanel.SetDock(_bar, Dock.Right);
         _controls.Children.Add(_bar);
         _controls.Children.Add(_status);
+        _status.Margin = new Thickness(0, 0, 12, 0);
         _status.VerticalAlignment = VerticalAlignment.Center;
         Say();
         if (_all.Count > 0) Use(_all[0].Id);

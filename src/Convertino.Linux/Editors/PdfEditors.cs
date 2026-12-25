@@ -79,6 +79,7 @@ public static class PdfEditors
         var a = spec.Split('|');
         Directory.CreateDirectory(a[0]);
         var log = new List<string>();
+        if (Environment.GetEnvironmentVariable("CONVERTINO_PDF_SELFTEST_OPEN") == null)
         foreach (var (id, input) in new[] { ("sign", a[1]), ("watermark", a[1]), ("watermark", a[3]), ("lock", a[1]), ("fillform", a[2]) })
         {
             var name = id + (input == a[3] ? "-image" : "");

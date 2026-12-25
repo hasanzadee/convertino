@@ -17,7 +17,7 @@ public static class Icons
         ["send"] = "", ["image"] = "", ["squareimg"] = "", ["rounded"] = "", ["palette"] = "",
         ["globe"] = "", ["qr"] = "", ["grid"] = "", ["slideshow"] = "", ["compare"] = "",
         // PDF windows
-        ["sign"] = "\uE929", ["watermark"] = "\uEB42", ["lock"] = "\uE72E", ["unlock"] = "\uE785", ["form"] = "\uE9D5", ["searchable"] = "\uE773",
+        ["sign"] = "\uE929", ["watermark"] = "\uEB42", ["lock"] = "\uE72E", ["unlock"] = "\uE785", ["form"] = "\uE9D5", ["searchable"] = "\uE773", ["pages"] = "\uF0E2", ["certsign"] = "\uEB95", ["checksigs"] = "\uEA18",
         // photo tools
         ["idphoto"] = "\uE779", ["scan"] = "\uE8FE", ["scanauto"] = "\uE9F5", ["erase"] = "\uE75C", ["upscale"] = "\uE8A3", ["blurfaces"] = "\uE716", ["pickfaces"] = "\uE8B3",
         // recipes and your own commands

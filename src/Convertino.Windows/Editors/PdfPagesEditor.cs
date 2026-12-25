@@ -284,7 +284,7 @@ sealed class PagesEditor : PdfEditor
 
         _undo = UiKit.Icon("\uE7A7", L.T("Undo") + " (Ctrl+Z)", _deck.Undo);
         _redo = UiKit.Icon("\uE7A6", L.T("Redo") + " (Ctrl+Y)", _deck.Redo);
-        _extract = UiKit.Btn(L.T("Extract"), () => _ = Extract());
+        _extract = UiKit.Btn(L.T("Save selected"), () => _ = Extract());
         _extract.ToolTip = L.T("The selected pages as a PDF of their own");
         _size = UiKit.Slider(PageBoard.Smallest, PageBoard.Largest, _board.Size, v => { if (_setting) return; _board.Size = v; Bar(); _table.InvalidateVisual(); }, 90);
         _size.ToolTip = L.T("Size of the pages here");
