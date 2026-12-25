@@ -92,6 +92,12 @@ public sealed class LinuxPlatform : IPlatform
         if (x11 || !wayland) tools.Add(("xclip", "-selection clipboard -t image/png -i"));
         foreach (var (exe, args) in tools)
             if (Paths.Which(exe) is { } p && PipeBytes(p, args, png)) return;
+        // neither tool (a Flatpak has none): the running app holds it itself
+        if (ClipboardHost?.Clipboard is { } cb)
+        {
+            Dispatcher.UIThread.Invoke(async () => { using var ms = new MemoryStream(png); await cb.SetBitmapAsync(new Bitmap(ms)); }).Wait(3000);
+            return;
+        }
         throw new InvalidOperationException(wayland && !x11 ? L.En("Copy image needs {0}: {1}", "wl-clipboard", "sudo apt install wl-clipboard")
             : x11 && !wayland ? L.En("Copy image needs {0}: {1}", "xclip", "sudo apt install xclip")
             : L.En("Copy image needs wl-clipboard (Wayland) or xclip (X11)"));
@@ -110,7 +116,7 @@ public sealed class LinuxPlatform : IPlatform
             // sway and its kin keep the clipboard from an X11 window without a frame; wl-paste may read it there without any window
             if (Session.Wayland && Session.Kind is Session.Desktop.Wlroots or Session.Desktop.Other)
                 return Paths.Which("wl-paste") != null ? await Task.Run(ReadWithTools)
-                    : throw new InvalidOperationException(L.En("Reading the clipboard needs {0}: {1}", "wl-clipboard", "sudo apt install wl-clipboard"));
+                    : throw new InvalidOperationException(Package.Flatpak ? L.En("This desktop doesn't let the Flatpak read the clipboard. Drag the file onto the tab at the edge instead") : L.En("Reading the clipboard needs {0}: {1}", "wl-clipboard", "sudo apt install wl-clipboard"));
             try { return await Task.Run(await Dispatcher.UIThread.InvokeAsync(() => ReadAvalonia(cb))); }
             // the session's tools may still manage
             catch (Exception ex) { Log.Error("clipboard (Avalonia)", ex); }

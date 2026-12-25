@@ -348,6 +348,8 @@ public sealed partial class TrayPanel : Window
             () => { Platform.Current.Open(Captures.Folder); HideAnimated(); }));
         stack.Children.Add(Card(shots, new Thickness(0)));
 
+        if (Package.Lacks is { } lacks) stack.Children.Add(new TextBlock { Text = lacks, FontSize = 11, Foreground = B(T.SubText), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 10, 4, 0) });
+
         // files as they are (TrayPanelHandy.cs)
         stack.Children.Add(Label(L.T("Shelf & phone")));
         stack.Children.Add(FilesCard());

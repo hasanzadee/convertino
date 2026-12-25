@@ -26,7 +26,7 @@ public static class Cli
         {
             "pdf" => PdfCli.Usage, "media" => MediaCli.Usage, "translate" => TranslateCli.Usage, "recipe" => RecipeUsage, "watch" => WatchUsage,
             "clip" => ClipUsage, "fetch" => FetchUsage, "petals" => Layouts.Usage, "plugin" => Plugins.Usage, "send" or "receive" => Services.PhoneShare.Usage,
-            "rename" => Services.Renames.Usage, "update" => "usage: convertino update [--check]   install the latest release (--check: only look)", _ => null,
+            "rename" => Services.Renames.Usage, "update" => "usage: convertino update [--check]   install the latest release (--check: only look)" + (Package.HowToUpdate is { } how ? "\n" + how : ""), _ => null,
         };
         if (usage != null) o.WriteLine(usage); else Help(o);
     }
@@ -151,6 +151,7 @@ public static class Cli
         {
             if (PdfCli.Instead(id) is { } instead) { o.WriteLine(instead); return 2; }
             o.WriteLine($"'{id}' isn't available for these files. Try: convertino actions {string.Join(' ', files.Select(Quote))}");
+            if (Package.Lacks is { } lacks) o.WriteLine(lacks);
             return 2;
         }
         if (action.Interactive) { o.WriteLine(PdfCli.Instead(id) ?? $"'{id}' opens an editor — use the desktop app (drag + Shift)."); return 2; }

@@ -44,6 +44,9 @@ public static class Package
         _ => null,
     };
 
+    /// <summary>What a Flatpak goes without, as it can't use the programs of the computer; null for every other copy.</summary>
+    public static string? Lacks => Flatpak ? L.T("The Flatpak can't use programs of your computer, so it can't make PDFs smaller (Ghostscript) or keep the exact layout of office files and web pages (LibreOffice, a browser). The .deb and the AppImage can.") : null;
+
     [System.Runtime.InteropServices.DllImport("libc")] static extern IntPtr gnu_get_libc_version();
 
     /// <summary>whisper.cpp's build needs more than the rest of the app: a system older than glibc 2.34 (Debian 11, Ubuntu 20.04).</summary>
