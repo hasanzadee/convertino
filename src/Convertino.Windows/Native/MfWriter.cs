@@ -35,22 +35,22 @@ sealed unsafe class MfWriter : IVideoWriter
 
     readonly int _size;
     readonly int _video, _audio = -1;
-    Com _writer;
+    ComPtr _writer;
     long _pictures, _samples;
     bool _started;
 
     public MfWriter(string path, int w, int h, bool sound)
     {
         _size = w * h * 3 / 2;
-        Com.Check(MFStartup(Version, 0));
+        ComPtr.Check(MFStartup(Version, 0));
         _started = true;
         try
         {
-            Com.Check(MFCreateAttributes(out var a, 2));
-            using var options = new Com(a);
+            ComPtr.Check(MFCreateAttributes(out var a, 2));
+            using var options = new ComPtr(a);
             Set(options, Hardware, 1);
             Set(options, Container, Mp4);
-            Com.Check(MFCreateSinkWriterFromURL(path, IntPtr.Zero, options.P, out var writer));
+            ComPtr.Check(MFCreateSinkWriterFromURL(path, IntPtr.Zero, options.P, out var writer));
             _writer = new(writer);
 
             using var outVideo = VideoType(w, h, H264);
@@ -62,8 +62,8 @@ sealed unsafe class MfWriter : IVideoWriter
             Set(inVideo, Stride, w);
             Set(inVideo, SampleSize, _size);
             // the same sharpness throughout and small files when little moves; an encoder that can't (some graphics cards) keeps to the bitrate
-            Com.Check(MFCreateAttributes(out var q, 2));
-            using var quality = new Com(q);
+            ComPtr.Check(MFCreateAttributes(out var q, 2));
+            using var quality = new ComPtr(q);
             Set(quality, RateMode, 3);
             Set(quality, Quality, 75);
             if (TryInput(_video, inVideo, quality) < 0) Input(_video, inVideo);
@@ -77,15 +77,15 @@ sealed unsafe class MfWriter : IVideoWriter
                 Set(inAudio, BytesPerSecond, Recorder.SoundRate * 4);
                 Input(_audio, inAudio);
             }
-            Com.Check(((delegate* unmanaged[Stdcall]<void*, int>)_writer[5])(_writer.This)); // BeginWriting
+            ComPtr.Check(((delegate* unmanaged[Stdcall]<void*, int>)_writer[5])(_writer.This)); // BeginWriting
         }
         catch { Dispose(); throw; }
     }
 
-    static Com VideoType(int w, int h, Guid subtype)
+    static ComPtr VideoType(int w, int h, Guid subtype)
     {
-        Com.Check(MFCreateMediaType(out var p));
-        var t = new Com(p);
+        ComPtr.Check(MFCreateMediaType(out var p));
+        var t = new ComPtr(p);
         Set(t, MajorType, Video);
         Set(t, Subtype, subtype);
         Set(t, FrameSize, (long)w << 32 | (uint)h);
@@ -99,10 +99,10 @@ sealed unsafe class MfWriter : IVideoWriter
         return t;
     }
 
-    static Com AudioType(Guid subtype)
+    static ComPtr AudioType(Guid subtype)
     {
-        Com.Check(MFCreateMediaType(out var p));
-        var t = new Com(p);
+        ComPtr.Check(MFCreateMediaType(out var p));
+        var t = new ComPtr(p);
         Set(t, MajorType, Audio);
         Set(t, Subtype, subtype);
         Set(t, Channels, 2);
@@ -111,36 +111,36 @@ sealed unsafe class MfWriter : IVideoWriter
         return t;
     }
 
-    static void Set(Com a, Guid key, int value) => Com.Check(((delegate* unmanaged[Stdcall]<void*, Guid*, int, int>)a[21])(a.This, &key, value));
-    static void Set(Com a, Guid key, long value) => Com.Check(((delegate* unmanaged[Stdcall]<void*, Guid*, long, int>)a[22])(a.This, &key, value));
-    static void Set(Com a, Guid key, Guid value) => Com.Check(((delegate* unmanaged[Stdcall]<void*, Guid*, Guid*, int>)a[24])(a.This, &key, &value));
+    static void Set(ComPtr a, Guid key, int value) => ComPtr.Check(((delegate* unmanaged[Stdcall]<void*, Guid*, int, int>)a[21])(a.This, &key, value));
+    static void Set(ComPtr a, Guid key, long value) => ComPtr.Check(((delegate* unmanaged[Stdcall]<void*, Guid*, long, int>)a[22])(a.This, &key, value));
+    static void Set(ComPtr a, Guid key, Guid value) => ComPtr.Check(((delegate* unmanaged[Stdcall]<void*, Guid*, Guid*, int>)a[24])(a.This, &key, &value));
 
-    int Add(Com type)
+    int Add(ComPtr type)
     {
         int index;
-        Com.Check(((delegate* unmanaged[Stdcall]<void*, void*, int*, int>)_writer[3])(_writer.This, type.This, &index));
+        ComPtr.Check(((delegate* unmanaged[Stdcall]<void*, void*, int*, int>)_writer[3])(_writer.This, type.This, &index));
         return index;
     }
 
-    int TryInput(int stream, Com type, Com how) => ((delegate* unmanaged[Stdcall]<void*, int, void*, void*, int>)_writer[4])(_writer.This, stream, type.This, how.This);
-    void Input(int stream, Com type) => Com.Check(TryInput(stream, type, default));
+    int TryInput(int stream, ComPtr type, ComPtr how) => ((delegate* unmanaged[Stdcall]<void*, int, void*, void*, int>)_writer[4])(_writer.This, stream, type.This, how.This);
+    void Input(int stream, ComPtr type) => ComPtr.Check(TryInput(stream, type, default));
 
     void Write(int stream, ReadOnlySpan<byte> data, long time, long duration)
     {
-        Com.Check(MFCreateMemoryBuffer(data.Length, out var b));
-        using var buffer = new Com(b);
+        ComPtr.Check(MFCreateMemoryBuffer(data.Length, out var b));
+        using var buffer = new ComPtr(b);
         byte* to;
-        Com.Check(((delegate* unmanaged[Stdcall]<void*, byte**, int*, int*, int>)buffer[3])(buffer.This, &to, null, null));
+        ComPtr.Check(((delegate* unmanaged[Stdcall]<void*, byte**, int*, int*, int>)buffer[3])(buffer.This, &to, null, null));
         data.CopyTo(new Span<byte>(to, data.Length));
-        Com.Check(((delegate* unmanaged[Stdcall]<void*, int>)buffer[4])(buffer.This));
-        Com.Check(((delegate* unmanaged[Stdcall]<void*, int, int>)buffer[6])(buffer.This, data.Length));
-        Com.Check(MFCreateSample(out var s));
-        using var sample = new Com(s);
-        Com.Check(((delegate* unmanaged[Stdcall]<void*, void*, int>)sample[42])(sample.This, buffer.This));
-        Com.Check(((delegate* unmanaged[Stdcall]<void*, long, int>)sample[36])(sample.This, time));
-        Com.Check(((delegate* unmanaged[Stdcall]<void*, long, int>)sample[38])(sample.This, duration));
+        ComPtr.Check(((delegate* unmanaged[Stdcall]<void*, int>)buffer[4])(buffer.This));
+        ComPtr.Check(((delegate* unmanaged[Stdcall]<void*, int, int>)buffer[6])(buffer.This, data.Length));
+        ComPtr.Check(MFCreateSample(out var s));
+        using var sample = new ComPtr(s);
+        ComPtr.Check(((delegate* unmanaged[Stdcall]<void*, void*, int>)sample[42])(sample.This, buffer.This));
+        ComPtr.Check(((delegate* unmanaged[Stdcall]<void*, long, int>)sample[36])(sample.This, time));
+        ComPtr.Check(((delegate* unmanaged[Stdcall]<void*, long, int>)sample[38])(sample.This, duration));
         // waits while the encoder is behind, so samples don't pile up
-        Com.Check(((delegate* unmanaged[Stdcall]<void*, int, void*, int>)_writer[6])(_writer.This, stream, sample.This));
+        ComPtr.Check(((delegate* unmanaged[Stdcall]<void*, int, void*, int>)_writer[6])(_writer.This, stream, sample.This));
     }
 
     public void Picture(byte[] nv12)
@@ -159,7 +159,7 @@ sealed unsafe class MfWriter : IVideoWriter
 
     public void Finish()
     {
-        Com.Check(((delegate* unmanaged[Stdcall]<void*, int>)_writer[11])(_writer.This)); // Finalize
+        ComPtr.Check(((delegate* unmanaged[Stdcall]<void*, int>)_writer[11])(_writer.This)); // Finalize
     }
 
     public void Dispose()

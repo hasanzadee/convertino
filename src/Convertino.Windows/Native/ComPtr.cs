@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Convertino.Native;
 
 /// <summary>A COM object called by the position of its methods: Direct3D, Media Foundation and the sound devices need a handful of calls each, not a library.</summary>
-unsafe struct Com(IntPtr p) : IDisposable
+unsafe struct ComPtr(IntPtr p) : IDisposable
 {
     public IntPtr P = p;
     public readonly bool None => P == IntPtr.Zero;
@@ -13,7 +13,7 @@ unsafe struct Com(IntPtr p) : IDisposable
 
     public static void Check(int hr) { if (hr < 0) Marshal.ThrowExceptionForHR(hr); }
 
-    public readonly Com As(Guid iid)
+    public readonly ComPtr As(Guid iid)
     {
         Check(Marshal.QueryInterface(P, in iid, out var o));
         return new(o);

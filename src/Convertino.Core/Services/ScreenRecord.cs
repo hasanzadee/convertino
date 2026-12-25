@@ -465,7 +465,7 @@ public static class Recordings
 
     /// <summary>
     /// What a crash or a power cut left: a video that plays is kept under its own name, the rest goes. A file touched in
-    /// the last minute may belong to a recording still running.
+    /// the last minute may belong to a recording still running. Not for the thread of the windows: it may run ffmpeg.
     /// </summary>
     public static void Sweep()
     {
@@ -475,9 +475,8 @@ public static class Recordings
             foreach (var f in dir.EnumerateFiles("*" + PartExt))
             {
                 if (f.LastWriteTimeUtc > DateTime.UtcNow.AddMinutes(-1)) continue;
-                if (Whole(f.FullName)) { File.Move(f.FullName, Paths.Unique(dir.FullName, f.Name[..^PartExt.Length], "mp4")); Log.Info($"recording: kept the unfinished {f.Name}"); }
-                else f.Delete();
-                Media.TryDelete(SoundOf(f.FullName));
+                if (Whole(f.FullName)) { Complete(f.FullName, Paths.Unique(dir.FullName, f.Name[..^PartExt.Length], "mp4"), default).GetAwaiter().GetResult(); Log.Info($"recording: kept the unfinished {f.Name}"); }
+                else Remove(f.FullName);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("sweep recordings", ex); }
@@ -517,7 +516,7 @@ public static class Recordings
         if (Media.Available)
             try
             {
-                string[] with = sound ? ["-i", wav, "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "160k"] : ["-map", "0"];
+                string[] with = sound ? ["-ignore_length", "1", "-i", wav, "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "160k"] : ["-map", "0"];
                 await Media.Run(["-i", part, .. with, "-c:v", "copy", "-movflags", "+faststart", path], 0, null, ct);
                 Remove(part);
                 return;

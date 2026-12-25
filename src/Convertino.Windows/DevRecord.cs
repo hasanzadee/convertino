@@ -1,0 +1,90 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using Convertino.Native;
+using Convertino.Services;
+using Windows.Graphics;
+using Windows.Graphics.Capture;
+
+namespace Convertino;
+
+static class DevRecord
+{
+    [StructLayout(LayoutKind.Sequential)] struct QueueOptions { public int Size, Thread, Apartment; }
+    [DllImport("CoreMessaging.dll")] static extern int CreateDispatcherQueueController(QueueOptions options, out IntPtr controller);
+
+    /// <summary>
+    /// Convertino.exe --record-selftest outDir: the real capture path (Direct3D, Windows.Graphics.Capture, recorder, both
+    /// encoders) over a drawing that is on no screen, in ordinary and in HDR form; sound devices are opened but not listened to.
+    /// </summary>
+    public static async Task<bool> RecordSelfTest(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        Recordings.FolderOverride = dir;
+        var report = new List<string>();
+        int failed = 0;
+        void Check(bool ok, string what) { report.Add((ok ? "PASS " : "FAIL ") + what); if (!ok) failed++; }
+        try
+        {
+            ComPtr.Check(CreateDispatcherQueueController(new QueueOptions { Size = 12, Thread = 2, Apartment = 0 }, out var queue));
+            var compositor = new Windows.UI.Composition.Compositor();
+            var root = compositor.CreateContainerVisual();
+            root.Size = new(400, 300);
+            var back = compositor.CreateSpriteVisual();
+            back.Size = root.Size;
+            back.Brush = compositor.CreateColorBrush(Windows.UI.Color.FromArgb(255, 40, 120, 200));
+            var mark = compositor.CreateSpriteVisual();
+            mark.Size = new(100, 100);
+            mark.Offset = new(100, 50, 0);
+            var brush = compositor.CreateColorBrush(Windows.UI.Color.FromArgb(255, 255, 160, 0));
+            mark.Brush = brush;
+            root.Children.InsertAtTop(back);
+            root.Children.InsertAtTop(mark);
+
+            static uint At(byte[] px, int w, int x, int y) => BitConverter.ToUInt32(px, (y * w + x) * 4) & 0xffffff;
+            static bool Near(uint a, uint b, int by = 3) => Enumerable.Range(0, 3).All(i => Math.Abs((int)(a >> i * 8 & 255) - (int)(b >> i * 8 & 255)) <= by);
+            // a drawing on no monitor comes with white at 160 nits when it is asked for as light
+            foreach (var white in new double?[] { null, 2 })
+            {
+                var item = GraphicsCaptureItem.CreateFromVisual(root);
+                // an area of 200×100 from 80,40, put at 10,20 of a picture 300 wide: the mark then starts at 30,30
+                using var s = new GraphicsSource(item, new RectInt32(80, 40, 200, 100), 10, 20, 300, true, white);
+                await Task.Run(s.WaitForPicture);
+                var px = new byte[300 * 200 * 4];
+                bool got = s.Grab(px);
+                Check(got && Near(At(px, 300, 12, 22), 0x2878c8) && Near(At(px, 300, 31, 31), 0xffa000) && Near(At(px, 300, 28, 28), 0x2878c8) && At(px, 300, 5, 5) == 0 && At(px, 300, 211, 60) == 0,
+                    $"{(white == null ? "ordinary" : "HDR")} picture cut and placed: {At(px, 300, 12, 22):x6} {At(px, 300, 31, 31):x6}");
+                Check(!s.Grab(px), "nothing changed: no new picture");
+                brush.Color = Windows.UI.Color.FromArgb(255, 0, 200, 80);
+                await Task.Delay(300);
+                Check(s.Grab(px) && Near(At(px, 300, 31, 31), 0x00c850), $"a change is seen: {At(px, 300, 31, 31):x6}");
+                brush.Color = Windows.UI.Color.FromArgb(255, 255, 160, 0);
+                await Task.Delay(200);
+            }
+            var light = GraphicsSource.Light(2.5);
+            Check(light[BitConverter.HalfToUInt16Bits((Half)2.5)] == 255 && light[BitConverter.HalfToUInt16Bits((Half)9)] == 255 && Math.Abs(light[BitConverter.HalfToUInt16Bits((Half)(2.5 * .2140))] - 128) <= 1 && light[0] == 0,
+                "HDR white at 200 nits becomes 255, half grey 128, brighter stays white");
+
+            foreach (var builtIn in Media.Available ? new[] { true, false } : [true])
+            {
+                var source = new GraphicsSource(GraphicsCaptureItem.CreateFromVisual(root), new RectInt32(0, 0, 400, 300), 0, 0, 400, true, null);
+                await Task.Run(source.WaitForPicture);
+                var r = new Recorder(source, 400, 300, new RecordOptions(), null, builtIn);
+                r.Start();
+                for (int i = 0; i < 20; i++) { mark.Offset = new(i * 10, 50, 0); await Task.Delay(50); }
+                r.Stop();
+                double seconds = r.Elapsed.TotalSeconds;
+                var file = await r.Save();
+                Check(new FileInfo(file).Length > 1000 && Math.Abs(r.Pictures - seconds * Recorder.Fps) <= 1, $"{(builtIn ? "Media Foundation" : "ffmpeg")}: {r.Pictures} pictures in {seconds:0.00} s → {Path.GetFileName(file)}");
+            }
+            foreach (var mic in new[] { false, true })
+                try { using var s = new SoundSource(mic); report.Add("     " + (mic ? "microphone" : "computer sound") + " opens"); }
+                catch (InvalidOperationException ex) { report.Add("     " + ex.Message); }
+            report.Add("     monitors: " + string.Join(", ", Displays.All().Select(d => $"{d.Rect.Width}×{d.Rect.Height}{(Displays.White(d.Name) is { } w ? $" {(w.Hdr ? "HDR" : "SDR")} white {w.White}" : "")}")));
+        }
+        catch (Exception ex) { Check(false, ex.ToString()); }
+        report.Add(failed == 0 ? "ALL PASS" : $"{failed} FAILED");
+        File.WriteAllLines(Path.Combine(dir, "results.txt"), report);
+        foreach (var line in report) Console.WriteLine(line);
+        return failed == 0;
+    }
+}

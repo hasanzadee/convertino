@@ -95,6 +95,13 @@ public partial class App : Application
         }
 
         // the setup's uninstaller takes the right-click menu out with this
+        if (e.Args.Length == 2 && e.Args[0] == "--record-selftest")
+        {
+            AttachConsole(-1);
+            Shutdown(await DevRecord.RecordSelfTest(System.IO.Path.GetFullPath(e.Args[1])) ? 0 : 1);
+            return;
+        }
+
         if (e.Args is ["--explorer-menu", "remove" or "selftest"])
         {
             AttachConsole(-1);
