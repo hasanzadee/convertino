@@ -108,7 +108,7 @@ public sealed partial class TrayPanel
         var body = new StackPanel();
         var all = Plugins.All();
         body.Children.Add(FoldHead("plugin", all.Count == 0 ? L.T("Petals made by others") : L.N(all.Count, "{0} plugin", "{0} plugins"),
-            all.Count == 0 ? L.T("from the catalogue, a .zip or a folder") : string.Join(" · ", all.Select(p => p.Manifest?.Name ?? p.Id)), _pluginsOpen, () => { _pluginsOpen = !_pluginsOpen; Unstage(); }));
+            all.Count == 0 ? PluginCatalogue.Offered ? L.T("from the catalogue, a .zip or a folder") : L.T("from a .zip or a folder") : string.Join(" · ", all.Select(p => p.Manifest?.Name ?? p.Id)), _pluginsOpen, () => { _pluginsOpen = !_pluginsOpen; Unstage(); }));
         if (!_pluginsOpen) return Card(body, new Thickness(0));
         _ = Desk;
 

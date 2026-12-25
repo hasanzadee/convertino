@@ -126,6 +126,8 @@ Copy-Item -LiteralPath $manifest $layout
 if ($NoPluginCatalogue) { New-Item -ItemType File (Join-Path $layout 'no-plugin-catalogue') | Out-Null }
 
 $file = Join-Path $Out "Convertino-$Version-x64$(if ($made) { '-placeholder' }).msix"
+# deleted first: replacing one that something still looks at (a virus scanner) can leave makeappx waiting for good
+if (Test-Path -LiteralPath $file) { Remove-Item -Force -LiteralPath $file }
 Invoke-Tool makeappx.exe @('pack', '/d', $layout, '/p', $file, '/o') # checks the manifest against its schema and that every file it names is there
 Remove-Item -Recurse -Force -LiteralPath $work
 Write-Host "$file  ($([Math]::Round((Get-Item -LiteralPath $file).Length / 1MB)) MB, $Name $four)"
