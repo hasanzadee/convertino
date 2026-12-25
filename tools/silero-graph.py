@@ -2,7 +2,7 @@
 # ONNX Runtime. Not one weight is in it: each is a reference to its place in the original file, which the app downloads
 # as it is. Compares the result with the original on the way. Only needed again for another version of the voice.
 #   pip install torch onnx onnxruntime numpy
-#   python tools/silero-graph.py v5_cis_base.pt silero-cis.graph <name of the downloaded file in the app>
+#   python tools/silero-graph.py v5_cis_base_nostress.jit silero-cis.graph silero-cis.jit
 import torch, sys, onnx, zipfile, numpy as np, time
 import torch.nn.functional as F
 src, dst = sys.argv[1], sys.argv[2]

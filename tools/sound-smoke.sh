@@ -173,4 +173,15 @@ E
   case "$m" in *sound) [ "$(ffprobe -v error -select_streams a -show_entries stream=codec_name -of csv=p=0 "$f" | tr -d '\r')" = aac ] || fail "sound of $m"; echo "ok   $m has sound" ;; esac
 done
 if [ -n "$modes" ]; then rm -rf rec; "$BIN" record-selftest rec discard > rec.log 2>&1 || { cat rec.log; fail discard; }; [ -z "$(find rec -type f)" ] || { ls -R rec; fail "a discarded recording left files"; }; echo "ok   discarded leaves nothing"; fi
+if [ -n "$modes" ]; then
+  rm -rf rec; "$BIN" record-selftest rec sound hang > hang.log 2>&1 & P=$!
+  for _ in $(seq 60); do grep -q recording hang.log && break; sleep .5; done; sleep 4
+  kill -9 $P; wait $P 2> /dev/null || true; sleep 1
+  [ -z "$(find rec -name '*.mp4' ! -name '*.part.mp4')" ] || fail "a killed recording can't be finished"
+  "$BIN" record-selftest rec recover > rec.log 2>&1 || { cat rec.log; fail recover; }
+  f="$(find rec -name '*.mp4' | head -1)"; [ -s "$f" ] && [ "$(find rec -type f | wc -l | tr -d ' ')" = 1 ] || { ls -R rec; fail "recovering a killed recording"; }
+  ffmpeg -v error -xerror -i "$f" -f null - || fail "a recovered recording doesn't play"
+  [ "$(ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "$f" | tr -d '\r' | sort | tr '\n' ' ')" = "audio video " ] || fail "a recovered recording lost its sound"
+  echo "ok   a killed recording is kept: $(DUR "$f") s with sound"
+fi
 echo "ALL OK"

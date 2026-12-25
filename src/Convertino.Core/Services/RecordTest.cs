@@ -2,7 +2,7 @@ namespace Convertino.Services;
 
 /// <summary>
 /// The recorder's self-test: made-up pictures and a made-up tone through the real clock, encoder and files, so nothing on
-/// the screen is ever read. "convertino record-selftest FOLDER [builtin] [gif] [sound] [discard] [hang] [WxH]", for tools/sound-smoke.sh.
+/// the screen is ever read. "convertino record-selftest FOLDER [builtin] [gif] [sound] [discard] [hang] [recover] [steps] [WxH]", for tools/sound-smoke.sh.
 /// Red, then green, then blue; the pause between green and blue shows magenta, which must not be in the video.
 /// </summary>
 public static class RecordTest
@@ -134,6 +134,13 @@ public static class RecordTest
         if (args.Length == 0) return 2;
         Recordings.FolderOverride = Path.GetFullPath(args[0]);
         if (args.Contains("steps")) return await Steps();
+        if (args.Contains("recover"))
+        {
+            // as the next start of the app finds them, a minute later
+            foreach (var f in Directory.GetFiles(Recordings.Folder)) File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddMinutes(-5));
+            Recordings.Recover();
+            return 0;
+        }
         int w = 640, h = 360;
         if (args.FirstOrDefault(a => a.Split('x') is [var x, var y] && int.TryParse(x, out _) && int.TryParse(y, out _)) is { } size) (w, h) = (int.Parse(size.Split('x')[0]), int.Parse(size.Split('x')[1]));
         uint colour = 0xffff0000;

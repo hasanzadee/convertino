@@ -10,6 +10,9 @@ namespace Convertino.Services;
 /// <param name="Model">The download a neural voice needs (<see cref="Models"/>); null for a voice of the system.</param>
 public sealed record SpeakVoice(string Id, string Name, string Language, string? Model = null)
 {
+    /// <summary>How far it is from the usual way to speak its language: 0 the usual one, higher a dialect.</summary>
+    public int Rank { get; init; }
+
     /// <summary>"Irina · Russian (Russia)" would say it twice: the region only when it matters.</summary>
     public string Region => Language.Contains('-') ? Language[(Language.IndexOf('-') + 1)..].ToUpperInvariant() : "";
 }
@@ -45,7 +48,7 @@ public static class SpeakVoices
 
     /// <summary>Everything that speaks this language, the system's own first; neural ones that aren't downloaded only while AI petals are on.</summary>
     public static IReadOnlyList<SpeakVoice> For(string language) =>
-        [.. System().Where(v => Languages.Same(v.Language, language)).OrderByDescending(v => v.Language.Equals(language, StringComparison.OrdinalIgnoreCase)), .. NeuralVoices.For(language)];
+        [.. System().Where(v => Languages.Same(v.Language, language)).OrderByDescending(v => v.Language.Equals(language, StringComparison.OrdinalIgnoreCase)).ThenBy(v => v.Rank), .. NeuralVoices.For(language)];
 
     /// <summary>The languages something here can read, for the window's list.</summary>
     public static IReadOnlyList<string> Spoken() => [.. System().Select(v => Languages.Base(Languages.Norm(v.Language) ?? v.Language)).Concat(NeuralVoices.Languages).Distinct().OrderBy(c => Languages.Name(c), StringComparer.CurrentCulture)];
@@ -146,7 +149,11 @@ public sealed partial class CommandVoices : ISystemVoices
         {
             var c = l.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (c.Length < 5 || c[1].Length < 2 || c[4].StartsWith("mb/", StringComparison.Ordinal) || r.Any(v => v.Id == c[1])) continue;
-            r.Add(new(c[1], "eSpeak " + c[3].Replace('_', ' '), c[1]));
+            // "(en 2)": how good it is as plain English
+            var plain = $"({c[1].Split('-')[0]} ";
+            int at = l.IndexOf(plain, StringComparison.Ordinal);
+            int rank = !c[1].Contains('-') ? 0 : at > 0 && int.TryParse(l.AsSpan(at + plain.Length, Math.Max(0, l.IndexOf(')', at) - at - plain.Length)), out var n) ? n : 50;
+            r.Add(new(c[1], "eSpeak " + c[3].Replace('_', ' '), c[1]) { Rank = rank });
         }
         return r;
     }
