@@ -97,6 +97,8 @@ sealed class WinJobUi : IJobUi
         return new View(t);
     }
 
+    public IBatchView Batch(ScreenPoint where, string? icon, Action pause, Action stop) => new BatchView(where, icon, pause, stop);
+
     public Task<bool> Ask(ScreenPoint where, string title, string text, string? icon, string yes, string no, string? tip)
     {
         var answer = new TaskCompletionSource<bool>();

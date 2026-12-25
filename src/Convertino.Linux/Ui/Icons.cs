@@ -75,6 +75,7 @@ public static class Icons
         ["blurfaces"] = "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M8 9h3v3H8z M13 9h3v3h-3z M8 15h8",
         ["pickfaces"] = "M4 8V5a1 1 0 0 1 1-1h3 M16 4h3a1 1 0 0 1 1 1v3 M20 16v3a1 1 0 0 1-1 1h-3 M8 20H5a1 1 0 0 1-1-1v-3 M9 10h.01 M15 10h.01 M9 14.5a4 4 0 0 0 6 0",
         ["check"] = "M20 6L9 17l-5-5",
+        ["pause"] = "M8 5v14 M16 5v14", ["play"] = "M7 4l13 8-13 8z",
         ["search"] = "M11 3a8 8 0 1 0 0 16a8 8 0 1 0 0-16z M21 21l-4.35-4.35",
         ["chevron"] = "M6 9l6 6 6-6",
         ["chevronup"] = "M6 15l6-6 6 6",

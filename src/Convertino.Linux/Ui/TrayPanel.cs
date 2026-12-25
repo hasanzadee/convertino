@@ -294,6 +294,9 @@ public sealed partial class TrayPanel : Window
             },
         }, new Thickness(0, 14, 0, 0)));
 
+        // big batches, while there are any (QueueUi.cs)
+        stack.Children.Add(QueueSection());
+
         // theme picker
         stack.Children.Add(Label(L.T("Theme")));
         var themes = new UniformGrid { Columns = 4, Margin = new Thickness(-4, 0, -4, 0) };

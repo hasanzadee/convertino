@@ -46,7 +46,7 @@ public sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            desktop.Exit += (_, _) => { _input?.Dispose(); _server?.Dispose(); try { File.Delete(Ipc.SocketPath); } catch { } };
+            desktop.Exit += (_, _) => { JobQueue.Shutdown(); _input?.Dispose(); _server?.Dispose(); try { File.Delete(Ipc.SocketPath); } catch { } };
         }
 
         Settings.Load();
@@ -105,6 +105,7 @@ public sealed class App : Application
             platform.SetAutostart(Settings.Current.LaunchAtStartup);
             StartIpc();
             Watches.StartAll();
+            JobQueue.AppStarted(); // batches a crash or a restart cut short: asks, starts nothing
         }
         bool listen = ListenAccess();
         Log.Info($"Convertino {Cli.Version} (macOS {Environment.OSVersion.Version}, {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}) started; input-monitoring={listen}");
@@ -375,6 +376,8 @@ sealed class MacJobUi : IJobUi
         Toasts.Show(t);
         return new View(t);
     }
+
+    public IBatchView Batch(ScreenPoint where, string? icon, Action pause, Action stop) => new BatchView(where, icon, pause, stop);
 
     public Task<bool> Ask(ScreenPoint where, string title, string text, string? icon, string yes, string no, string? tip)
     {

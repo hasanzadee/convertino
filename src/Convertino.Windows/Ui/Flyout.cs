@@ -216,6 +216,9 @@ public sealed partial class Flyout : Window
             },
         }, new Thickness(0, 14, 0, 0)));
 
+        // big batches, while there are any (QueueUi.cs)
+        stack.Children.Add(QueueSection());
+
         // theme picker
         stack.Children.Add(Label(L.T("Theme")));
         var themes = new UniformGrid4();

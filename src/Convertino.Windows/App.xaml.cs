@@ -288,6 +288,7 @@ public partial class App : Application
             });
         }
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, UpdateCards.Start);
+        JobQueue.AppStarted(); // batches a crash or a restart cut short: asks, starts nothing
     }
 
     void Menu(IReadOnlyList<string> files)
@@ -322,6 +323,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        JobQueue.Shutdown();
         _shortcuts?.Dispose();
         _input?.Dispose();
         _tray?.Dispose();
