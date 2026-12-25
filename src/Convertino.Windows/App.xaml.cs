@@ -24,6 +24,7 @@ public partial class App : Application
     {
         base.OnStartup(e);
         Platform.Current = new WinPlatform();
+        Recorder.BuiltIn = (path, w, h, sound) => new MfWriter(path, w, h, sound);
 
         if (Cli.IsCommand(e.Args))
         {

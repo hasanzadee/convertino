@@ -15,7 +15,7 @@ public static class Cli
     public static readonly string Version = typeof(Cli).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
     public static bool IsCommand(string[] args) =>
-        args.Length > 0 && args[0] is "convert" or "run" or "pdf" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "rename" or "send" or "receive" or "plugin" or "petals" or "lang-check" or "media" or "translate" or "speak" or "photo-selftest" or "update" or "--help" or "-h" or "help" or "--version" or "-v" || AsksHelp(args);
+        args.Length > 0 && args[0] is "convert" or "run" or "pdf" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "rename" or "send" or "receive" or "plugin" or "petals" or "lang-check" or "media" or "translate" or "speak" or "photo-selftest" or "record-selftest" or "update" or "--help" or "-h" or "help" or "--version" or "-v" || AsksHelp(args);
 
     /// <summary>--help after a command explains it and does nothing else, whatever else is there.</summary>
     static bool AsksHelp(string[] args) => args.Skip(1).Any(a => a is "--help" or "-h");
@@ -112,6 +112,7 @@ public static class Cli
                     return await MediaCli.Run(args.Skip(1).ToArray(), o);
                 case "translate":
                     return await TranslateCli.Run(args[1..], o, outPlace);
+                case "record-selftest": return await RecordTest.Run(args[1..]);
                 case "speak":
                     return await SpeakCli.Run(args[1..], o, outPlace);
                 case "watch":
