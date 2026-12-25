@@ -1,4 +1,5 @@
 using Avalonia;
+using Convertino.Services;
 
 namespace Convertino;
 
@@ -20,8 +21,9 @@ static class Program
         if (args.Length == 2 && args[0] == "--browser-drop-selftest")
             return Overlay.AvaloniaDrag.SelfTest(Path.GetFullPath(args[1]));
 
+        if (Package.Flatpak) args = [.. args.Select(Package.RealPath)];
         // "Open with Convertino", or a file dropped on its icon
-        if (args.Length > 0 && !args[0].StartsWith('-') && args[0] != "menu" && args.All(a => File.Exists(a) || Directory.Exists(a))) args = ["menu", .. args];
+        if (args.Length > 0 && !args[0].StartsWith('-') && args[0] != "menu" && args.All(a => File.Exists(a) || Directory.Exists(a) || Package.Flatpak && a[0] == '/')) args = ["menu", .. args];
 
         if (args is ["menu", "--tab"])
         {
@@ -47,8 +49,16 @@ static class Program
         else if (args.Length > 0 && args[0] == "menu")
         {
             var files = args.Skip(1).Select(Path.GetFullPath).Where(p => File.Exists(p) || Directory.Exists(p)).ToArray();
-            if (files.Length == 0) { Console.Error.WriteLine("usage: convertino menu <files…>"); return 2; }
-            if (Ipc.Send("menu", files)) return 0;
+            if (files.Length == 0 && Package.Flatpak && args.Length > 1)
+            {
+                // a file from a folder the Flatpak can't see: the running app, or this one, says how to let it in
+                var hidden = Path.GetFullPath(args[1]);
+                Console.Error.WriteLine("not visible in the Flatpak: " + hidden + "\n" + Package.LetIn(Path.GetDirectoryName(hidden) ?? hidden));
+                if (Ipc.Send("hidden", [hidden])) return 1;
+                App.StartupHidden = hidden;
+            }
+            else if (files.Length == 0) { Console.Error.WriteLine("usage: convertino menu <files…>"); return 2; }
+            if (files.Length > 0 && Ipc.Send("menu", files)) return 0;
             App.StartupMenu = files;
         }
         else if ((Environment.GetEnvironmentVariable("CONVERTINO_EDIT_SELFTEST") ?? Environment.GetEnvironmentVariable("CONVERTINO_PDF_SELFTEST")) == null && Environment.GetEnvironmentVariable("CONVERTINO_HANDY_SELFTEST") == null && Ipc.Send("panel", []))

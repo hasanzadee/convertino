@@ -20,6 +20,8 @@ namespace Convertino;
 public sealed class App : Application
 {
     public static string[] StartupMenu = [];
+    /// <summary>A Flatpak was given a file it can't see.</summary>
+    public static string? StartupHidden;
     /// <summary>"convertino menu --shelf": open the shelf, with StartupMenu on it.</summary>
     public static bool StartupShelf;
     /// <summary>"clip" or "capture" from "convertino menu --clipboard / --capture" when it started the app.</summary>
@@ -199,6 +201,7 @@ public sealed class App : Application
         if (Environment.GetEnvironmentVariable("CONVERTINO_PANEL") is { Length: > 0 } panel)
             Dispatcher.UIThread.Post(() => OpenPanel(panel is "demo" or "langs" ? Stats.Demo() : null, langs: panel == "langs"), DispatcherPriority.Background);
         if (StartupShelf) Dispatcher.UIThread.Post(() => ToShelf(StartupMenu), DispatcherPriority.Background);
+        else if (StartupHidden is { } hidden) Dispatcher.UIThread.Post(() => Reach.Card(hidden), DispatcherPriority.Background);
         else if (StartupMenu.Length > 0) Dispatcher.UIThread.Post(() => _overlay.Menu(StartupMenu), DispatcherPriority.Background);
         else if (StartupVerb != null) Dispatcher.UIThread.Post(() => Verb(StartupVerb), DispatcherPriority.Background);
         else if (!Settings.Current.FirstRunDone)
@@ -394,6 +397,7 @@ public sealed class App : Application
                         while (!string.IsNullOrEmpty(line = r.ReadLine())) files.Add(line);
                         if (cmd == "menu") Dispatcher.UIThread.Post(() => _overlay?.Menu(files));
                         else if (cmd == "shelf") Dispatcher.UIThread.Post(() => ToShelf(files));
+                        else if (cmd == "hidden" && files.Count == 1) Dispatcher.UIThread.Post(() => Reach.Card(files[0]));
                         else if (cmd is "clip" or "capture" or "panel" or "tab") Dispatcher.UIThread.Post(() => Verb(cmd));
                     }
                     catch (ObjectDisposedException) { return; }

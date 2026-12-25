@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The Flatpak of this checkout as one file to install, built from source and offline as on Flathub.
 #   packaging/linux/make-flatpak.sh <output folder>
-# Needs flatpak and flatpak-builder with flathub added; what the manifest names is installed for this user (2 GB).
+# Needs flatpak, flatpak-builder and elfutils, with flathub added; what the manifest names is installed for this user (2 GB).
 # Its build folders are kept in $FLATPAK_BUILD (default: a temporary folder, removed at the end).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

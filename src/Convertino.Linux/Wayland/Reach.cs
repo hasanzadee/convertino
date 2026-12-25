@@ -30,12 +30,9 @@ public static class Reach
         var dir = Path.GetDirectoryName(path) ?? path;
         Log.Info($"not visible in the sandbox: {path}");
         var t = Toasts.Create(new ScreenPoint(0, 0));
-        var command = Command(dir);
+        var command = Package.LetIn(dir);
         t.SetChoice(L.T("This Flatpak can't see that folder"), L.T("Copy a command that lets it into “{0}”?", Path.GetFileName(dir) is { Length: > 0 } n ? n : dir), "lock", L.T("Copy"), L.T("Close"),
             yes => { if (yes) try { Platform.Current.SetClipboardText(command); } catch (Exception ex) { Log.Error("copy command", ex); } }, command);
         Toasts.Show(t);
     }
-
-    /// <summary>For the user's own terminal: the folder is quoted for the shell, whatever is in its name.</summary>
-    internal static string Command(string dir) => $"flatpak override --user --filesystem='{dir.Replace("'", "'\\''").Replace(":", "\\:")}' {Package.AppId}";
 }

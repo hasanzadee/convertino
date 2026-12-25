@@ -51,7 +51,7 @@ modules:
         url: https://github.com/DanBloomberg/leptonica/releases/download/1.87.0/leptonica-1.87.0.tar.gz
         sha256: c73363397f96eb1295602bf44d708a994ad42046c791bf03ea0505d829bdb6a7
     post-install:
-      - install -Dm644 leptonica-license.txt -t ${FLATPAK_DEST}/share/licenses/${FLATPAK_ID}/leptonica
+      - install -Dm644 ../leptonica-license.txt -t ${FLATPAK_DEST}/share/licenses/${FLATPAK_ID}/leptonica
 
   - name: tesseract
     buildsystem: cmake-ninja
@@ -67,7 +67,7 @@ modules:
         url: https://github.com/tesseract-ocr/tesseract/archive/refs/tags/5.5.6.tar.gz
         sha256: 0344a7f4dee60cb59aa3898537db71e704657e7ed5d1ab3d4abf21f15c8a6cdd
     post-install:
-      - install -Dm644 LICENSE -t ${FLATPAK_DEST}/share/licenses/${FLATPAK_ID}/tesseract
+      - install -Dm644 ../LICENSE -t ${FLATPAK_DEST}/share/licenses/${FLATPAK_ID}/tesseract
 
   # the languages Convertino looks for (Services/Ocr.cs)
   - name: tessdata

@@ -47,6 +47,26 @@ public static class Package
     /// <summary>What a Flatpak goes without, as it can't use the programs of the computer; null for every other copy.</summary>
     public static string? Lacks => Flatpak ? L.T("The Flatpak can't use programs of your computer, so it can't make PDFs smaller (Ghostscript) or keep the exact layout of office files and web pages (LibreOffice, a browser). The .deb and the AppImage can.") : null;
 
+    /// <summary>
+    /// "Open with" hands a Flatpak a file from a folder it can't see through a private door (/run/user/…/doc/…), where no result could
+    /// be put beside it. The desktop tells which file it really is.
+    /// </summary>
+    public static string RealPath(string path)
+    {
+        if (!Flatpak || !path.Contains("/doc/", StringComparison.Ordinal)) return path;
+        try
+        {
+            var b = new byte[4096];
+            var n = (int)getxattr(path, "user.document-portal.host-path", b, b.Length);
+            return n > 1 && System.Text.Encoding.UTF8.GetString(b, 0, n).TrimEnd('\0') is ['/', ..] real ? real : path;
+        }
+        catch (EntryPointNotFoundException) { return path; }
+    }
+
+    /// <summary>For the user's own terminal: lets the Flatpak into a folder. Quoted for the shell, whatever is in its name.</summary>
+    public static string LetIn(string dir) => $"flatpak override --user --filesystem='{dir.Replace("'", "'\\''").Replace(":", "\\:")}' {AppId}";
+
+    [System.Runtime.InteropServices.DllImport("libc")] static extern nint getxattr([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPUTF8Str)] string path, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPUTF8Str)] string name, byte[] value, nint size);
     [System.Runtime.InteropServices.DllImport("libc")] static extern IntPtr gnu_get_libc_version();
 
     /// <summary>whisper.cpp's build needs more than the rest of the app: a system older than glibc 2.34 (Debian 11, Ubuntu 20.04).</summary>
