@@ -31,21 +31,21 @@
       "id": "video-1-25", "name": "Speed 1.25x", "icon": "send",
       "for": ["video"], "output": "mp4", "timeout": 7200,
       "run": {
-        "any": {"program": "ffmpeg", "args": ["-hide_banner", "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", "{in}", "-map", "0:v:0", "-map", "0:a:0?", "-vf", "setpts=PTS/1.25,fps=source_fps,scale=trunc(iw/2)*2:trunc(ih/2)*2", "-af", "atempo=1.25", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "{out}"]}
+        "any": {"program": "ffmpeg", "args": ["-hide_banner", "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", "{in}", "-map", "0:v:0", "-map", "0:a:0?", "-vf", "setpts=PTS/1.25,fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2", "-af", "atempo=1.25", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "{out}"]}
       }
     },
     {
       "id": "video-1-5", "name": "Speed 1.5x", "icon": "send",
       "for": ["video"], "output": "mp4", "timeout": 7200,
       "run": {
-        "any": {"program": "ffmpeg", "args": ["-hide_banner", "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", "{in}", "-map", "0:v:0", "-map", "0:a:0?", "-vf", "setpts=PTS/1.5,fps=source_fps,scale=trunc(iw/2)*2:trunc(ih/2)*2", "-af", "atempo=1.5", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "{out}"]}
+        "any": {"program": "ffmpeg", "args": ["-hide_banner", "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", "{in}", "-map", "0:v:0", "-map", "0:a:0?", "-vf", "setpts=PTS/1.5,fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2", "-af", "atempo=1.5", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "{out}"]}
       }
     },
     {
       "id": "video-2", "name": "Speed 2x", "icon": "send",
       "for": ["video"], "output": "mp4", "timeout": 7200,
       "run": {
-        "any": {"program": "ffmpeg", "args": ["-hide_banner", "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", "{in}", "-map", "0:v:0", "-map", "0:a:0?", "-vf", "setpts=PTS/2,fps=source_fps,scale=trunc(iw/2)*2:trunc(ih/2)*2", "-af", "atempo=2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "{out}"]}
+        "any": {"program": "ffmpeg", "args": ["-hide_banner", "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", "{in}", "-map", "0:v:0", "-map", "0:a:0?", "-vf", "setpts=PTS/2,fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2", "-af", "atempo=2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "{out}"]}
       }
     }
   ]

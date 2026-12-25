@@ -31,7 +31,7 @@ function Get-Cleaned([string]$s) {
     $s.Substring(0, $q) + $(if ($kept.Count) { '?' + ($kept -join $between) }) + $tail
 }
 
-$text = [IO.File]::ReadAllText($In, $bytes)
+$text = $bytes.GetString([IO.File]::ReadAllBytes($In)) # ReadAllText would look for a mark at the start and switch
 if ($text.StartsWith("$([char]255)$([char]254)") -or $text.StartsWith("$([char]254)$([char]255)")) { throw "It's in UTF-16: save it as UTF-8 first" }
 if ($How -eq 'list') {
     $seen = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)

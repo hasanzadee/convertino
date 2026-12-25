@@ -264,7 +264,7 @@ public static partial class PluginCatalogue
         have.From != null && Last?.Plugins.FirstOrDefault(p => p.Id == have.Id) is { } p && StateOf(p, [have]) == Here.Update ? p : null;
 
     /// <summary>It came from the catalogue, which doesn't list it any more: taken out, perhaps for a reason.</summary>
-    public static bool Withdrawn(Plugins.Installed have) => have.From is "convertino" or "other" && Last is { Plugins.Count: > 0 } l && l.Plugins.All(p => p.Id != have.Id);
+    public static bool Withdrawn(Plugins.Installed have) => have.From != null && Last is { Plugins.Count: > 0 } l && l.Plugins.All(p => p.Id != have.Id);
 
     /// <summary>Fetch it, check it against the list and lay it out for the card; the caller shows that and calls Accept on a yes.</summary>
     public static async Task<Plugins.Staged> Get(Listed p, Action<double>? progress = null, CancellationToken ct = default)

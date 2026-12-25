@@ -4,7 +4,7 @@ param([string]$In, [string]$Out, [string]$Way, [long]$By)
 $ErrorActionPreference = 'Stop'
 trap { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
 $bytes = [Text.Encoding]::GetEncoding(28591)
-$text = [IO.File]::ReadAllText($In, $bytes)
+$text = $bytes.GetString([IO.File]::ReadAllBytes($In)) # ReadAllText would look for a mark at the start and switch
 if ($text.StartsWith("$([char]255)$([char]254)") -or $text.StartsWith("$([char]254)$([char]255)")) { throw "It's in UTF-16: save it as UTF-8 first" }
 if ($Way -ne 'later') { $By = -$By }
 $script:found = 0

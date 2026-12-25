@@ -172,9 +172,9 @@
      ]
     }
    ],
-   "size": 7116,
+   "size": 7187,
    "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/link-tools-1.0.0.zip",
-   "sha256": "581413027967c46571bc32e6ddf717940afc0264f186b478a2db91693d18f840"
+   "sha256": "44b929e36ac8bcef90b840ec9e54e82094852b85df1d176a5f3f6b83e9546819"
   },
   {
    "id": "log-digest",
@@ -272,9 +272,9 @@
      ]
     }
    ],
-   "size": 3231,
+   "size": 3207,
    "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/playback-speed-1.0.0.zip",
-   "sha256": "bbf391c976c219ae573db6d4b3903e76dad1a3cb340c347062da65e38c2cf7e3"
+   "sha256": "ad8d514021ecba49d2bfe7800c6295dd139ba7901b2e5fa767a11b9ada84ffc6"
   },
   {
    "id": "sound-picture",
@@ -384,9 +384,9 @@
      ]
     }
    ],
-   "size": 7182,
+   "size": 7253,
    "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/subtitle-shift-1.0.0.zip",
-   "sha256": "e576a4f29d5aa893e3ce6c3877f53e204f6c64b6b46dd8c42c495dad0c393f56"
+   "sha256": "45fdf1caefd8e93bd17c1669348e077fbdd7eecd5daf6cb754ffa553027e2898"
   },
   {
    "id": "text-tidy",

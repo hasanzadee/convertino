@@ -278,7 +278,7 @@ public static partial class Plugins
         public string? Difference => Replaces == null ? null
             : Before == null ? L.T("The version you have was changed on this computer: there's nothing to compare with")
             : (Enumerable.Range(0, Manifest.Petals.Count).All(i => Change(i) == null) && Gone == null ? L.T("The commands are the same as in version {0}.", Replaces) : L.T("The commands aren't the same as in version {0}: look at the marked ones.", Replaces))
-              + " " + L.N(FilesDiffer, "{0} file is different.", "{0} files are different.");
+              + (FilesDiffer == 0 ? "" : " " + L.N(FilesDiffer, "{0} file is different.", "{0} files are different."));
 
         /// <summary>Whose it is, as far as Convertino knows; not what the plugin says about itself.</summary>
         public string? Origin => From switch

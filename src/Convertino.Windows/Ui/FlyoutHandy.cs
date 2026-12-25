@@ -104,20 +104,23 @@ public sealed partial class Flyout
         var body = new StackPanel();
         var all = Plugins.All();
         body.Children.Add(FoldHead("plugin", all.Count == 0 ? L.T("Petals made by others") : L.N(all.Count, "{0} plugin", "{0} plugins"),
-            all.Count == 0 ? L.T("from a .zip or a folder") : string.Join(" · ", all.Select(p => p.Manifest?.Name ?? p.Id)), _pluginsOpen, () => { _pluginsOpen = !_pluginsOpen; Unstage(); }));
+            all.Count == 0 ? L.T("from the catalogue, a .zip or a folder") : string.Join(" · ", all.Select(p => p.Manifest?.Name ?? p.Id)), _pluginsOpen, () => { _pluginsOpen = !_pluginsOpen; Unstage(); }));
         if (!_pluginsOpen) return Card(body, new Thickness(0));
 
         if (_staged is { } s) { body.Children.Add(Consent(s)); return Card(body, new Thickness(0)); }
+        if (Desk.Open) { body.Children.Add(Catalogue()); return Card(body, new Thickness(0)); }
+        if (Desk.Said is { } said) body.Children.Add(Note(GlyphWarn, said, T.Danger));
         foreach (var p in all) body.Children.Add(PluginRow(p));
         if (_pluginSaid != null) body.Children.Add(Note(GlyphWarn, _pluginSaid, T.Danger));
         var buttons = new WrapPanel { Margin = new Thickness(-8, 2, 0, 0) };
+        if (PluginCatalogue.Offered) buttons.Children.Add(FooterButton(Ui.Icons.Glyph("search") ?? "", L.T("Browse plugins…"), Desk.Show));
         buttons.Children.Add(FooterButton(GlyphAdd, L.T("Add a .zip…"), () => PickPlugin(folder: false)));
         buttons.Children.Add(FooterButton(Ui.Icons.Glyph("folder") ?? "", L.T("Add a folder…"), () => PickPlugin(folder: true)));
         body.Children.Add(buttons);
         return Card(body, new Thickness(0));
     }
 
-    void Unstage() { _staged?.Dispose(); _staged = null; _pluginSaid = null; }
+    void Unstage() { _staged?.Dispose(); _staged = null; _pluginSaid = null; Desk.Said = null; }
 
     UIElement PluginRow(Plugins.Installed p)
     {
@@ -130,7 +133,7 @@ public sealed partial class Flyout
             {
                 Plugins.State.Changed => L.T("Its files have changed: off until you look at it again"),
                 Plugins.State.Broken => p.Problem ?? "",
-                _ => string.Join(", ", p.Manifest!.Petals.Select(x => x.Name)) + (p.State == Plugins.State.Off ? " · " + L.T("off") : ""),
+                _ => string.Join(", ", p.Manifest!.Petals.Select(x => x.Name).Distinct()) + (p.State == Plugins.State.Off ? " · " + L.T("off") : ""),
             },
             FontFamily = TextF, FontSize = 11, Foreground = B(bad ? T.Danger : T.SubText), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0),
         });
@@ -147,6 +150,7 @@ public sealed partial class Flyout
             on.Margin = new Thickness(0, 4, 0, 0);
             text.Children.Add(on);
         }
+        CatalogueNews(p, text);
         return Removable(Beside(IconBox(p.Manifest?.Petals.FirstOrDefault()?.Icon is { } i && Ui.Icons.Glyph(i) != null ? i : "plugin"), text), L.T("Remove the plugin"), () => Plugins.Remove(p.Id));
     }
 
@@ -163,17 +167,26 @@ public sealed partial class Flyout
         sp.Children.Add(Line(L.T("by {0}, as it says itself · licence {1}", m.Author, m.Licence), 11, dim: true));
         if (m.Description is { Length: > 0 } d) sp.Children.Add(Line(d, 12));
         if (s.Replaces is { } old) sp.Children.Add(Line(L.T("replaces version {0}", old), 11, dim: true));
-        sp.Children.Add(Note(GlyphWarn, L.T("This runs someone else's program with your rights: it can read, change and send any file you can. Convertino can't check it. Allow it only if you trust where it comes from."), T.Danger));
+        if (PluginCatalogue.TestNote is { } test) sp.Children.Add(Note(GlyphWarn, test, T.Danger));
+        if (s.Origin is { } origin) sp.Children.Add(Line(origin, 11.5));
+        if (s.Requires is { } needs) { if (s.Lacks) sp.Children.Add(Note(GlyphWarn, needs, T.Danger)); else sp.Children.Add(Line(needs, 11.5)); }
+        if (m.Network is { } net) sp.Children.Add(Note(GlyphWarn, L.T("It goes online. It says: {0}", net), T.Danger));
+        sp.Children.Add(Note(GlyphWarn, s.Warning, T.Danger));
+        if (s.Difference is { } diff) sp.Children.Add(Line(diff, 11.5));
         sp.Children.Add(Caption(L.T("What it runs:"), new Thickness(2, 8, 0, 0)));
+        int at = 0;
         foreach (var (petal, what, command) in s.Commands)
         {
+            var change = s.Change(at++);
             sp.Children.Add(Line($"{petal} · {L.T("for {0}", what)}", 11.5, strong: true));
+            if (change != null) sp.Children.Add(Note(GlyphWarn, change, T.Danger));
             sp.Children.Add(new Border
             {
                 CornerRadius = new CornerRadius(7), Background = B(A(T.SubText, .1)), Padding = new Thickness(8, 5, 8, 6), Margin = new Thickness(0, 3, 0, 3),
                 Child = new TextBlock { Text = command, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 10.5, Foreground = B(T.Text), TextWrapping = TextWrapping.Wrap },
             });
         }
+        if (s.Gone is { } gone) sp.Children.Add(Line(gone, 11.5));
         sp.Children.Add(Caption(L.N(s.FileCount, "{0} file in it. If it changes later, Convertino asks again.", "{0} files in it. If one changes later, Convertino asks again."), new Thickness(2, 4, 0, 0)));
         if (_pluginSaid != null) sp.Children.Add(Note(GlyphWarn, _pluginSaid, T.Danger));
         var buttons = new WrapPanel { Margin = new Thickness(-2, 8, 0, 0) };
@@ -242,6 +255,7 @@ public sealed partial class Flyout
         if (card == "petals") { _petalsOpen = true; _petal = "to-webp"; }
         if (card != "plugins") return;
         _pluginsOpen = true;
-        if (plugin != null) _staged = Plugins.Stage(plugin);
+        if (plugin?.StartsWith("catalogue") == true) Desk.Pretend(plugin);
+        else if (plugin != null) _staged = Plugins.Stage(plugin);
     }
 }
