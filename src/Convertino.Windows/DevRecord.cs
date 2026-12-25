@@ -18,20 +18,34 @@ static class DevRecord
         Directory.CreateDirectory(dir);
         Recordings.FolderOverride = Path.Combine(dir, "videos");
         Ui.Theme.Apply(theme);
-        async Task Shot(Overlay.RecordBar bar, string name)
+        Task Shot(Overlay.RecordBar bar, string name)
         {
             var view = bar.View();
             System.Windows.Documents.TextElement.SetFontFamily(view, bar.FontFamily);
-            view.Measure(new(bar.MaxWidth, double.PositiveInfinity));
+            return Draw(view, bar.MaxWidth, name);
+        }
+        async Task Draw(System.Windows.FrameworkElement view, double most, string name)
+        {
+            view.Measure(new(most, double.PositiveInfinity));
             view.Arrange(new(view.DesiredSize));
             view.UpdateLayout();
             await Task.Delay(300);
-            var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth * 1.5), (int)Math.Ceiling(view.ActualHeight * 1.5), 144, 144, System.Windows.Media.PixelFormats.Pbgra32);
+            var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(view.DesiredSize.Width * 1.5), (int)Math.Ceiling(view.DesiredSize.Height * 1.5), 144, 144, System.Windows.Media.PixelFormats.Pbgra32);
             bmp.Render(view);
             var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
             png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
             using var f = File.Create(Path.Combine(dir, name + ".png"));
             png.Save(f);
+        }
+        int n = 0;
+        foreach (var (title, text, icon, ask) in RecordTest.Cards())
+        {
+            var t = Ui.Toasts.Create(default);
+            t.Outputs.Add("x");
+            if (ask) t.SetChoice(title, text, Ui.Icons.Glyph(icon) ?? "", L.T("Download"), L.T("No"), _ => { });
+            else t.SetDone(title, text, null, Ui.Icons.Glyph(icon) ?? "");
+            await Draw((System.Windows.FrameworkElement)t.Content, t.Width, "card-" + ++n);
+            t.Close();
         }
         var session = RecordTest.Session(new Spot(0, 0, 1280, 720));
         var bar = new Overlay.RecordBar(session);
@@ -39,7 +53,7 @@ static class DevRecord
         await Shot(bar, "1-ready");
         session.Set(gif: true);
         await Shot(bar, "2-gif");
-        session.Set(gif: false, mic: true);
+        session.Set(gif: false, sound: true, mic: true);
         await Shot(bar, "3-mic");
         session.Start();
         await Task.Delay(300);

@@ -24,6 +24,8 @@ public sealed class ToastWindow : Window
     readonly Button _folder, _close, _copy;
     readonly StackPanel _buttons;
     readonly Border _card;
+    /// <summary>Of the card itself, without the room for its shadow.</summary>
+    public double Tall { get; private set; } = CardH;
     readonly DispatcherTimer _life = new();
     bool _closing, _asking;
 
@@ -164,7 +166,8 @@ public sealed class ToastWindow : Window
         if (thumb != null) _thumb.Source = thumb;
         _folder.IsVisible = Outputs.Count > 0;
         _copy.IsVisible = Outputs.Count > 0 && !error;
-        _life.Interval = TimeSpan.FromSeconds(seconds ?? (error ? 9 : 5));
+        Fit();
+        _life.Interval = TimeSpan.FromSeconds(Math.Max(seconds ?? (error ? 9 : 5), Math.Min(sub.Length / 14.0, 25)));
         _life.Start();
     }
 
@@ -176,8 +179,6 @@ public sealed class ToastWindow : Window
         _title.Text = title;
         _sub.Text = sub;
         _sub.IsVisible = !string.IsNullOrEmpty(sub);
-        _sub.TextWrapping = TextWrapping.Wrap;
-        _sub.MaxLines = 2;
         _track.IsVisible = false;
         _icon.Key = icon ?? "check";
         _folder.IsVisible = false;
@@ -187,6 +188,29 @@ public sealed class ToastWindow : Window
         if (tip != null) ToolTip.SetTip(_card, tip);
         _buttons.Children.Insert(0, TextButton(no, false, () => { answer(false); Dismiss(); }));
         _buttons.Children.Insert(0, TextButton(yes, true, () => { answer(true); Dismiss(); }));
+        // what is asked about stands in the title
+        _title.TextWrapping = TextWrapping.Wrap;
+        _title.MaxLines = 3;
+        Fit();
+    }
+
+    /// <summary>
+    /// A text that is longer than its line makes the card taller, up to nine lines: what was left out or where a file went has
+    /// to be readable, not end in dots. Short ones look as ever.
+    /// </summary>
+    void Fit()
+    {
+        var any = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        _sub.TextWrapping = TextWrapping.Wrap;
+        _sub.MaxLines = 9;
+        _buttons.Measure(any);
+        var room = new Size(CardW - 2 - 24 - 42 - 18 - _buttons.DesiredSize.Width, double.PositiveInfinity);
+        _title.Measure(room);
+        _sub.Measure(room);
+        Tall = Math.Max(CardH, Math.Ceiling(_title.DesiredSize.Height + _sub.DesiredSize.Height) + 22);
+        _card.Height = Tall;
+        Height = Tall + 20;
+        Toasts.Reflow();
     }
 
     static Button TextButton(string text, bool primary, Action click)
@@ -246,11 +270,11 @@ public static class Toasts
         var work = s?.WorkingArea ?? new PixelRect(0, 0, 1920, 1080);
         double scale = s?.Scaling ?? 1;
         int wpx = (int)Math.Round(w.Width * scale), hpx = (int)Math.Round(w.Height * scale);
-        int step = (int)Math.Round((ToastWindow.CardH + 10) * scale);
-        return new PixelPoint(work.Right - wpx - (int)(6 * scale), work.Bottom - hpx - (int)(6 * scale) - slot * step);
+        int below = (int)Math.Round(Live.Take(slot).Sum(t => t.Tall + 10) * scale);
+        return new PixelPoint(work.Right - wpx - (int)(6 * scale), work.Bottom - hpx - (int)(6 * scale) - below);
     }
 
-    static void Reflow()
+    internal static void Reflow()
     {
         for (int i = 0; i < Live.Count; i++) Live[i].Position = Slot(Live[i], i);
     }

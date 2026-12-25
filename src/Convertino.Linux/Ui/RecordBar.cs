@@ -266,6 +266,20 @@ public sealed class RecordBar : Window
             picker.Close();
         }
         Recordings.FolderOverride = Path.Combine(dir, "videos");
+        int n = 0;
+        foreach (var (title, text, icon, ask) in RecordTest.Cards())
+        {
+            var t = Toasts.Create(default);
+            t.Outputs.Add("x");
+            if (ask) t.SetChoice(title, text, icon, L.T("Download"), L.T("No"), _ => { });
+            else t.SetDone(title, text, null, icon);
+            Toasts.Show(t);
+            await Task.Delay(400);
+            using var card = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)t.Width, (int)t.Height));
+            card.Render(t);
+            card.Save(Path.Combine(dir, $"card-{++n}.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+            t.Close();
+        }
         var session = RecordTest.Session(new Spot(0, 0, 1280, 720));
         var bar = new RecordBar(session, null);
         bar.Show();
@@ -280,7 +294,7 @@ public sealed class RecordBar : Window
         await Shot("1-ready");
         session.Set(gif: true);
         await Shot("2-gif");
-        session.Set(gif: false, mic: true);
+        session.Set(gif: false, sound: true, mic: true);
         await Shot("3-mic");
         session.Start();
         await Shot("4-countdown");

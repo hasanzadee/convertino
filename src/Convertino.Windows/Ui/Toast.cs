@@ -19,6 +19,9 @@ public sealed class ToastWindow : Window
     public const double CardW = 360, CardH = 74, Margin_ = 18;
 
     readonly Border _card;
+    readonly Grid _layers;
+    /// <summary>Of the card itself, without the room for its shadow.</summary>
+    public double Tall { get; private set; } = CardH;
     readonly Image _backdrop;
     readonly Border _iconBox;
     readonly Image _thumb;
@@ -138,7 +141,7 @@ public sealed class ToastWindow : Window
         grid.Children.Add(text);
         grid.Children.Add(_buttons);
 
-        var layers = new Grid
+        var layers = _layers = new Grid
         {
             Children =
             {
@@ -246,7 +249,8 @@ public sealed class ToastWindow : Window
         if (thumb != null) { _thumb.Source = thumb; _thumb.Opacity = 0; _thumb.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(250))); }
         _folder.Visibility = Outputs.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         _copy.Visibility = Outputs.Count > 0 && !error ? Visibility.Visible : Visibility.Collapsed;
-        _life.Interval = TimeSpan.FromSeconds(error ? 9 : 5);
+        Fit();
+        _life.Interval = TimeSpan.FromSeconds(Math.Clamp(sub.Length / 14.0, error ? 9 : 5, 25));
         if (!_card.IsMouseOver) _life.Start();
         // little "pop" so the eye catches completion
         var s = new ScaleTransform(1, 1, 21, 21);
@@ -264,8 +268,6 @@ public sealed class ToastWindow : Window
         _title.Text = title;
         _sub.Text = sub;
         _sub.Visibility = string.IsNullOrEmpty(sub) ? Visibility.Collapsed : Visibility.Visible;
-        _sub.TextWrapping = TextWrapping.Wrap;
-        _sub.MaxHeight = 34; // two lines
         _barTrack.Visibility = Visibility.Collapsed;
         _glyph.Text = glyph;
         _folder.Visibility = Visibility.Collapsed;
@@ -275,6 +277,30 @@ public sealed class ToastWindow : Window
         if (tip != null) _card.ToolTip = tip;
         _buttons.Children.Insert(0, TextButton(no, false, () => { answer(false); Dismiss(); }));
         _buttons.Children.Insert(0, TextButton(yes, true, () => { answer(true); Dismiss(); }));
+        // what is asked about stands in the title
+        _title.TextWrapping = TextWrapping.Wrap;
+        _title.MaxHeight = 56;
+        Fit();
+    }
+
+    /// <summary>
+    /// A text that is longer than its line makes the card taller, up to nine lines: what was left out or where a file went has
+    /// to be readable, not end in dots. Short ones look as ever.
+    /// </summary>
+    void Fit()
+    {
+        var any = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        _sub.TextWrapping = TextWrapping.Wrap;
+        _sub.MaxHeight = 9 * 16 + 2;
+        _buttons.Measure(any);
+        var room = new Size(CardW - 2 - 24 - 42 - 18 - _buttons.DesiredSize.Width, double.PositiveInfinity);
+        _title.Measure(room);
+        _sub.Measure(room);
+        Tall = Math.Max(CardH, Math.Ceiling(_title.DesiredSize.Height + _sub.DesiredSize.Height) + 22);
+        _card.Height = Tall;
+        Height = Tall + Margin_ * 2;
+        _layers.Clip = new RectangleGeometry(new Rect(0, 0, CardW - 2, Tall - 2), 15, 15);
+        Toasts.Reflow();
     }
 
     static Button TextButton(string text, bool primary, Action click)
@@ -336,7 +362,7 @@ public static class Toasts
     public static void Show(ToastWindow w)
     {
         Live.Add(w);
-        var (rect, _) = SlotRect(w.Anchor, Live.Count - 1);
+        var (rect, _) = SlotRect(w, Live.Count - 1);
         var cardPx = Inset(rect, w);
         w.SetBackdrop(Backdrop.Capture(cardPx, 4, 6, 1.3));
         new WindowInteropHelper(w).EnsureHandle();
@@ -354,22 +380,22 @@ public static class Toasts
         return new RECT { Left = r.Left + m, Top = r.Top + m, Right = r.Right - m, Bottom = r.Bottom - m };
     }
 
-    static (RECT, double) SlotRect(POINT anchor, int slot)
+    static (RECT, double) SlotRect(ToastWindow card, int slot)
     {
-        var (work, _, scale) = Win32.MonitorAt(anchor);
+        var (work, _, scale) = Win32.MonitorAt(card.Anchor);
         int w = (int)Math.Round((ToastWindow.CardW + ToastWindow.Margin_ * 2) * scale);
-        int h = (int)Math.Round((ToastWindow.CardH + ToastWindow.Margin_ * 2) * scale);
-        int step = (int)Math.Round((ToastWindow.CardH + 10) * scale);
+        int h = (int)Math.Round((card.Tall + ToastWindow.Margin_ * 2) * scale);
+        int below = (int)Math.Round(Live.Take(slot).Sum(t => t.Tall + 10) * scale);
         int x = work.Right - w + (int)(4 * scale);
-        int y = work.Bottom - h + (int)(4 * scale) - slot * step;
+        int y = work.Bottom - h + (int)(4 * scale) - below;
         return (new RECT { Left = x, Top = y, Right = x + w, Bottom = y + h }, scale);
     }
 
-    static void Reflow()
+    internal static void Reflow()
     {
         for (int i = 0; i < Live.Count; i++)
         {
-            var (r, _) = SlotRect(Live[i].Anchor, i);
+            var (r, _) = SlotRect(Live[i], i);
             if (Live[i].Hwnd != IntPtr.Zero)
                 Win32.SetWindowPos(Live[i].Hwnd, Win32.HWND_TOPMOST, r.Left, r.Top, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
         }

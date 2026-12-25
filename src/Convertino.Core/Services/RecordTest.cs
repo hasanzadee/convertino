@@ -174,6 +174,18 @@ public static class RecordTest
         return 0;
     }
 
+    /// <summary>Texts for the snapshots of the card: a short one, what a reading left out, a recording that came back, and a question.</summary>
+    public static IEnumerable<(string Title, string Text, string Icon, bool Ask)> Cards()
+    {
+        var left = new SpeakLeft();
+        foreach (var (what, n) in new[] { (LeftOut.Notes, 340), (LeftOut.Marks, 27), (LeftOut.Edges, 210), (LeftOut.Hidden, 12), (LeftOut.Pages, 2) }) left.Add(what, n);
+        left.Unread("he", 58);
+        yield return (L.T("Read aloud"), "David · 0:42", "speak", false);
+        yield return (L.T("Read aloud"), $"David, Irina · 1:12:42. {left}", "speak", false);
+        yield return (L.T("A recording was recovered"), L.T("Convertino was closed before it was saved. It is here: {0}", @"C:\Users\somebody\Videos\Convertino\Screen recording 2026-12-25 17.21.32.mp4"), "record", false);
+        yield return (L.T("Download the voice {0}?", "Qamət · " + Languages.Name("az")), L.T("{0} is to be read by it. {1}, once; after that it works offline, on your computer.", "Səyahətnamə.epub", L.T("{0} from {1}", "141 MB", "models.silero.ai, raw.githubusercontent.com")), "speak", true);
+    }
+
     public static async Task<int> Run(string[] args)
     {
         if (args.Length == 0) return 2;
