@@ -31,6 +31,9 @@ finish-args:
   - --filesystem=/run/media
   - --filesystem=/mnt
   - --talk-name=org.kde.StatusNotifierWatcher
+  # the icon's own name: process 2 in here, the first icon, and the second when the bar was restarted
+  - --own-name=org.kde.StatusNotifierItem-2-0
+  - --own-name=org.kde.StatusNotifierItem-2-1
   - --env=DOTNET_ROOT=/app/lib/dotnet
   - --env=TESSDATA_PREFIX=/app/share/tessdata
 cleanup:
