@@ -125,7 +125,7 @@ public static class Cli
                 case "petals":
                     return Layouts.Command(args[1..], o);
                 case "plugin":
-                    return Plugins.Command(args[1..], o);
+                    return await Plugins.Command(args[1..], o);
                 case "send" or "receive":
                     return await Services.PhoneShare.Command(args, o);
                 case "rename":

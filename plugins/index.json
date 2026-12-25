@@ -1,0 +1,439 @@
+{
+ "format": 1,
+ "serial": 1,
+ "plugins": [
+  {
+   "id": "csv-check",
+   "name": "CSV check",
+   "version": "1.0.0",
+   "author": "Convertino",
+   "licence": "MIT",
+   "description": "Looks through a CSV table: empty cells, repeated rows, broken rows, and sums and averages of number columns. Can also drop the repeated rows.",
+   "madeBy": "convertino",
+   "systems": [
+    "windows",
+    "linux",
+    "mac"
+   ],
+   "needs": {
+    "linux": [
+     "python3"
+    ],
+    "mac": [
+     "python3"
+    ]
+   },
+   "petals": [
+    {
+     "name": "Table check",
+     "for": [
+      "csv",
+      "tsv"
+     ]
+    },
+    {
+     "name": "No repeats",
+     "for": [
+      "csv"
+     ]
+    },
+    {
+     "name": "No repeats",
+     "for": [
+      "tsv"
+     ]
+    }
+   ],
+   "size": 11196,
+   "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/csv-check-1.0.0.zip",
+   "sha256": "a538340e905cc59beeacb4e7f43117238f5cb618f3ffa66fef88b5a20ba0fbfd"
+  },
+  {
+   "id": "file-list",
+   "name": "File list",
+   "version": "1.0.0",
+   "author": "Convertino",
+   "licence": "MIT",
+   "description": "What's in a folder and all its subfolders: a table with sizes and dates for a spreadsheet, or a tree to read.",
+   "madeBy": "convertino",
+   "systems": [
+    "windows",
+    "linux",
+    "mac"
+   ],
+   "needs": {
+    "linux": [
+     "python3"
+    ],
+    "mac": [
+     "python3"
+    ]
+   },
+   "petals": [
+    {
+     "name": "File list",
+     "for": [
+      "folder"
+     ]
+    },
+    {
+     "name": "Folder tree",
+     "for": [
+      "folder"
+     ]
+    }
+   ],
+   "size": 8441,
+   "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/file-list-1.0.0.zip",
+   "sha256": "71ac3ea0b956726086b379be8b3861a4e385cc40ec20291a12d06e73fe270262"
+  },
+  {
+   "id": "folder-checksums",
+   "name": "Folder checksums",
+   "version": "1.0.0",
+   "author": "Convertino",
+   "licence": "MIT",
+   "description": "SHA-256 of every file in a folder, as a list that sha256sum and Convertino's Verify read: see later whether a copy or backup is intact.",
+   "madeBy": "convertino",
+   "systems": [
+    "windows",
+    "linux",
+    "mac"
+   ],
+   "needs": {
+    "linux": [
+     "python3"
+    ],
+    "mac": [
+     "python3"
+    ]
+   },
+   "petals": [
+    {
+     "name": "Checksums",
+     "for": [
+      "folder"
+     ]
+    }
+   ],
+   "size": 3792,
+   "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/folder-checksums-1.0.0.zip",
+   "sha256": "3f896a43a335e1a2a605ce7dd451d028a5024306cedb5ac65d14a5a1b6c7a832"
+  },
+  {
+   "id": "link-tools",
+   "name": "Link tools",
+   "version": "1.0.0",
+   "author": "Convertino",
+   "licence": "MIT",
+   "description": "Lists the web links in a text, or takes the tracking parts (utm_source, fbclid, gclid and the like) out of them. Opens none of them.",
+   "madeBy": "convertino",
+   "systems": [
+    "windows",
+    "linux",
+    "mac"
+   ],
+   "needs": {
+    "linux": [
+     "python3"
+    ],
+    "mac": [
+     "python3"
+    ]
+   },
+   "petals": [
+    {
+     "name": "Links",
+     "for": [
+      "txt",
+      "md",
+      "html",
+      "csv",
+      "log",
+      "json"
+     ]
+    },
+    {
+     "name": "No trackers",
+     "for": [
+      "txt"
+     ]
+    },
+    {
+     "name": "No trackers",
+     "for": [
+      "md"
+     ]
+    },
+    {
+     "name": "No trackers",
+     "for": [
+      "html"
+     ]
+    }
+   ],
+   "size": 7116,
+   "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/link-tools-1.0.0.zip",
+   "sha256": "581413027967c46571bc32e6ddf717940afc0264f186b478a2db91693d18f840"
+  },
+  {
+   "id": "log-digest",
+   "name": "Log digest",
+   "version": "1.0.0",
+   "author": "Convertino",
+   "licence": "MIT",
+   "description": "A long log on one page: how many errors and warnings, from when to when, and the messages that repeat most.",
+   "madeBy": "convertino",
+   "systems": [
+    "windows",
+    "linux",
+    "mac"
+   ],
+   "needs": {
+    "linux": [
+     "python3"
+    ],
+    "mac": [
+     "python3"
+    ]
+   },
+   "petals": [
+    {
+     "name": "Log digest",
+     "for": [
+      "log",
+      "txt"
+     ]
+    }
+   ],
+   "size": 5926,
+   "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/log-digest-1.0.0.zip",
+   "sha256": "2b4fda5f1ff001a8200af995432b91747730809835fc172f33cb23ef4af82695"
+  },
+  {
+   "id": "playback-speed",
+   "name": "Playback speed",
+   "version": "1.0.0",
+   "author": "Convertino",
+   "licence": "MIT",
+   "description": "Lectures, podcasts and videos at 1.25, 1.5 or 2 times the speed, for players that can't do it. Voices keep their pitch.",
+   "madeBy": "convertino",
+   "systems": [
+    "windows",
+    "linux",
+    "mac"
+   ],
+   "needs": {
+    "windows": [
+     "ffmpeg"
+    ],
+    "linux": [
+     "ffmpeg"
+    ],
+    "mac": [
+     "ffmpeg"
+    ]
+   },
+   "petals": [
+    {
+     "name": "Speed 1.25x",
+     "for": [
+      "audio"
+     ]
+    },
+    {
+     "name": "Speed 1.5x",
+     "for": [
+      "audio"
+     ]
+    },
+    {
+     "name": "Speed 2x",
+     "for": [
+      "audio"
+     ]
+    },
+    {
+     "name": "Speed 1.25x",
+     "for": [
+      "video"
+     ]
+    },
+    {
+     "name": "Speed 1.5x",
+     "for": [
+      "video"
+     ]
+    },
+    {
+     "name": "Speed 2x",
+     "for": [
+      "video"
+     ]
+    }
+   ],
+   "size": 3231,
+   "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/playback-speed-1.0.0.zip",
+   "sha256": "bbf391c976c219ae573db6d4b3903e76dad1a3cb340c347062da65e38c2cf7e3"
+  },
+  {
+   "id": "sound-picture",
+   "name": "Sound picture",
+   "version": "1.0.0",
+   "author": "Convertino",
+   "licence": "MIT",
+   "description": "Draws the sound of a recording or video: its waveform, or a spectrogram that shows hum, clipping and music files blown up from a poor copy.",
+   "madeBy": "convertino",
+   "systems": [
+    "windows",
+    "linux",
+    "mac"
+   ],
+   "needs": {
+    "windows": [
+     "ffmpeg"
+    ],
+    "linux": [
+     "ffmpeg"
+    ],
+    "mac": [
+     "ffmpeg"
+    ]
+   },
+   "petals": [
+    {
+     "name": "Waveform",
+     "for": [
+      "audio",
+      "video"
+     ]
+    },
+    {
+     "name": "Spectrogram",
+     "for": [
+      "audio",
+      "video"
+     ]
+    }
+   ],
+   "size": 1240,
+   "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/sound-picture-1.0.0.zip",
+   "sha256": "8942f45bbfd726ca3b49ce4b1ec8430c995e9cc19db13d0ee3fb389d77e07a8d"
+  },
+  {
+   "id": "subtitle-shift",
+   "name": "Subtitle shift",
+   "version": "1.0.0",
+   "author": "Convertino",
+   "licence": "MIT",
+   "description": "Subtitles too early or too late? Moves every line by 1 or 0.2 seconds; use it again on the result to go further.",
+   "madeBy": "convertino",
+   "systems": [
+    "windows",
+    "linux",
+    "mac"
+   ],
+   "needs": {},
+   "petals": [
+    {
+     "name": "Later 1 s",
+     "for": [
+      "srt"
+     ]
+    },
+    {
+     "name": "Later 0.2 s",
+     "for": [
+      "srt"
+     ]
+    },
+    {
+     "name": "Earlier 1 s",
+     "for": [
+      "srt"
+     ]
+    },
+    {
+     "name": "Earlier 0.2 s",
+     "for": [
+      "srt"
+     ]
+    },
+    {
+     "name": "Later 1 s",
+     "for": [
+      "vtt"
+     ]
+    },
+    {
+     "name": "Later 0.2 s",
+     "for": [
+      "vtt"
+     ]
+    },
+    {
+     "name": "Earlier 1 s",
+     "for": [
+      "vtt"
+     ]
+    },
+    {
+     "name": "Earlier 0.2 s",
+     "for": [
+      "vtt"
+     ]
+    }
+   ],
+   "size": 7182,
+   "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/subtitle-shift-1.0.0.zip",
+   "sha256": "e576a4f29d5aa893e3ce6c3877f53e204f6c64b6b46dd8c42c495dad0c393f56"
+  },
+  {
+   "id": "text-tidy",
+   "name": "Text tidy",
+   "version": "1.0.0",
+   "author": "Convertino",
+   "licence": "MIT",
+   "description": "Takes out invisible characters, odd spaces and extra blank lines that copying from web pages and PDFs leaves; sorts lines and drops repeated ones.",
+   "madeBy": "convertino",
+   "systems": [
+    "windows",
+    "linux",
+    "mac"
+   ],
+   "needs": {
+    "linux": [
+     "python3"
+    ],
+    "mac": [
+     "python3"
+    ]
+   },
+   "petals": [
+    {
+     "name": "Tidy",
+     "for": [
+      "txt"
+     ]
+    },
+    {
+     "name": "Sorted lines",
+     "for": [
+      "txt",
+      "log"
+     ]
+    },
+    {
+     "name": "No repeats",
+     "for": [
+      "txt",
+      "log"
+     ]
+    }
+   ],
+   "size": 5895,
+   "url": "https://raw.githubusercontent.com/hasanzadee/convertino/main/plugins/packages/text-tidy-1.0.0.zip",
+   "sha256": "2fd3a2dd3e60e18a3e9a52713f5db9e31acd61a98073fa947343af396d054fba"
+  }
+ ]
+}
