@@ -54,6 +54,14 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length == 3 && e.Args[0] == "--packaged-selftest") // from, to: what a first start of the Store copy takes over
+        {
+            AttachConsole(-1);
+            Console.WriteLine($"packaged {Packaged.Is}, real {Packaged.Real}, imported {Packaged.Import(System.IO.Path.GetFullPath(e.Args[1]), System.IO.Path.GetFullPath(e.Args[2]))}");
+            Shutdown();
+            return;
+        }
+
         if (e.Args.Length == 2 && e.Args[0] == "--write-icon")
         {
             AppIcon.WriteIco(e.Args[1]);
@@ -236,7 +244,8 @@ public partial class App : Application
         }
         if (!first)
         {
-            _wake.Set(); // already running: just pop the flyout there
+            // at sign-in both a normal copy and the Store's may start: the second one leaves without opening the panel
+            if (!StoreStart.AtSignIn()) _wake.Set(); // already running: just pop the flyout there
             Shutdown();
             return;
         }
@@ -250,8 +259,9 @@ public partial class App : Application
         TaskScheduler.UnobservedTaskException += (_, ex) => { Log.Error("task", ex.Exception); ex.SetObserved(); };
 
         Settings.Load();
+        if (Packaged.Fresh) { Settings.Current.LaunchAtStartup = false; Settings.Current.Save(); } // the Store wants that to be the user's own choice
         Theme.Apply(Settings.Current.Theme);
-        Log.Info($"Convertino {Cli.Version} starting");
+        Log.Info($"Convertino {Cli.Version} starting{(Packaged.Is ? " (Store)" : "")}");
         Images.WarmUp();
         Task.Run(Renames.Recover); // a rename the power cut in half
 
@@ -288,6 +298,18 @@ public partial class App : Application
             });
         }
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, UpdateCards.Start);
+        if (Packaged.Is && !Settings.Current.OtherCopySaid && Packaged.NormalCopyThere)
+        {
+            Settings.Current.OtherCopySaid = true;
+            Settings.Current.Save();
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+            {
+                var t = Toasts.Create(Win32.Cursor);
+                t.OnClick = () => Shell.Open("ms-settings:appsfeatures");
+                t.SetDone(L.T("Two copies of Convertino"), L.T("This one took over your settings. Uninstall the other one: only one can run at a time."), AppIcon.Render(84), "");
+                Toasts.Show(t);
+            });
+        }
     }
 
     void Menu(IReadOnlyList<string> files)

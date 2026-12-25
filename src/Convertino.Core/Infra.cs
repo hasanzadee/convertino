@@ -16,7 +16,7 @@ public static class Paths
         if (string.IsNullOrEmpty(over)) over = Environment.GetEnvironmentVariable("CONVERTINO_HOME");
         if (!string.IsNullOrEmpty(over)) dir = Path.GetFullPath(over);
         else if (OperatingSystem.IsWindows())
-            dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Convertino");
+            dir = Services.Packaged.Settings ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Convertino");
         else if (OperatingSystem.IsMacOS())
             dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support", "Convertino");
         else
@@ -178,6 +178,8 @@ public sealed class Settings
     public DateTime LastUpdateCheck { get; set; }
     /// <summary>The newest version already announced, so the same release isn't shown again.</summary>
     public string? LastNotifiedVersion { get; set; }
+    /// <summary>The Microsoft Store copy has said once that a normal copy is installed too.</summary>
+    public bool OtherCopySaid { get; set; }
     /// <summary>Where results go (<see cref="Output"/>): "beside" the original, a "subfolder" of its folder named <see cref="SaveSubfolder"/>, or one fixed "folder".</summary>
     public string SaveTo { get; set; } = "beside";
     public string SaveSubfolder { get; set; } = "Converted";

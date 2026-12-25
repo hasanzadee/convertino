@@ -369,4 +369,14 @@ kill $PID; wait $PID 2> /dev/null || true; PID=
 "$BIN" plugin remove text-tidy > /dev/null
 no "$BIN" plugin install text-tidy --yes; [ ! -d settings/plugins/text-tidy ] || fail "installed from nowhere"; ok "nothing to install offline"
 if grep -rq "$AT" settings/plugins.json; then fail "plugins.json"; fi
+if [ "${OS:-}" = Windows_NT ]; then
+    echo "== the Microsoft Store copy"
+    CONVERTINO_PRETEND_PACKAGED=1 "$BIN" update > out.txt; says "from the Microsoft Store" out.txt "it doesn't update itself, and asks nobody"
+    "$BIN" --packaged-selftest none taken > out.txt; says "packaged False, real False, imported False" out.txt "this copy isn't one, and nothing comes of nothing"
+    mkdir -p old/models old/keys old/plugins/x old/plugins/.new-1; for f in settings.json convertino.log rename.json models/big.onnx keys/deepl.dpapi plugins/x/plugin.json plugins/.new-1/y recipes.json; do echo "$f" > "old/$f"; done
+    find old -type f | xargs cat > before.txt
+    "$BIN" --packaged-selftest old taken > out.txt; says "imported True" out.txt "a first start takes over the settings of a normal copy"
+    [ "$(cd taken && find . -type f | LC_ALL=C sort | tr '\n' ' ')" = "./keys/deepl.dpapi ./plugins/x/plugin.json ./recipes.json ./settings.json " ] || { find taken -type f; fail "took over the wrong files"; }; ok "without models, the log and unfinished things"
+    find old -type f | xargs cat | cmp -s - before.txt || fail "the normal copy's settings changed"; [ ! -e taken.new ] || fail leftovers; ok "which stay as they are"
+fi
 echo "plugins smoke: all good"
