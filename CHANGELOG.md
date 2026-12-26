@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.8.0 — unreleased
+## 1.8.0 — 2026-12-26
 
 **Do it**: write what you want done with the dropped files, in your own words, and get a chain of petals.
 - The steps are shown first, and nothing runs before you press Run. If a part of the request isn't covered, it says so and doesn't run.
