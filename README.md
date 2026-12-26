@@ -11,7 +11,7 @@ A radial converter & quick editor for Windows, Linux and macOS. Start dragging a
 [![Build](https://github.com/hasanzadee/convertino/actions/workflows/ci.yml/badge.svg)](https://github.com/hasanzadee/convertino/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/hasanzadee/convertino?color=cba6f7&label=release)](https://github.com/hasanzadee/convertino/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-f5c2e7.svg)](LICENSE)
-![Platforms](https://img.shields.io/badge/platforms-Windows%2010%2F11%20%C2%B7%20Linux%20(X11)%20%C2%B7%20macOS%2013%2B-89b4fa)
+![Platforms](https://img.shields.io/badge/platforms-Windows%2010%2F11%20%C2%B7%20Linux%20%C2%B7%20macOS%2013%2B-89b4fa)
 
 <img src="docs/demo.gif" width="860" alt="Dragging a photo and tapping Shift: the Convertino flower opens, Shift turns to the tools, typing finds Erase, and an island is painted out of the photo" />
 
@@ -131,14 +131,20 @@ Convertino installs per-user to `%LOCALAPPDATA%\Programs\Convertino` (no admin r
 
 ### Linux
 
-1. Download **`convertino-linux-x64.tar.gz`** from the [latest release](https://github.com/hasanzadee/convertino/releases/latest).
-2. Unpack and install (per-user, into `~/.local`):
+Take one file from the [latest release](https://github.com/hasanzadee/convertino/releases/latest) (`X` is the version):
 
-   ```bash
-   tar xf convertino-linux-x64.tar.gz && cd convertino && ./install.sh
-   ```
+| File | For | How |
+|---|---|---|
+| `convertino_X_amd64.deb`, `_arm64.deb` | Debian 12+, Ubuntu 22.04+ (x64 also Ubuntu 20.04, without speech to text) | `sudo apt install ./convertino_X_amd64.deb`; for an update install the next one over it |
+| `Convertino-X-x86_64.AppImage`, `-aarch64` | any distribution with glibc 2.29 or later (speech to text needs 2.34) | make it executable and start it; `--add-to-menu` puts it into the menu and the file managers |
+| `Convertino-X-x86_64.flatpak` | everything with Flatpak | `flatpak install --user Convertino-X-x86_64.flatpak`; the same with the next file for an update |
+| `convertino-linux-x64.tar.gz` | per user, no root, updates itself | `tar xf convertino-linux-x64.tar.gz && cd convertino && ./install.sh` |
 
-The installer adds the `convertino` command, a desktop entry, autostart, and a **Convertino** entry in the right-click menu of Nautilus, Nemo, Dolphin and Caja. Click the tray icon (or **Open panel**, the first item of its menu) for the panel: activity, theme, options, recent files. Optional helpers it will offer to install:
+- **AppImage** without FUSE: `APPIMAGE_EXTRACT_AND_RUN=1 ./Convertino-X-x86_64.AppImage`. `--remove-from-menu` takes it out of the menu again.
+- **Flatpak** sees Desktop, Documents, Downloads, Pictures, Videos, Music and mounted drives; for another folder run `flatpak override --user --filesystem=/that/folder io.github.hasanzadee.Convertino`. ffmpeg and text recognition (12 languages) are inside. It can't use Ghostscript, LibreOffice or a browser, so no smaller PDFs, no HTML → PDF and no exact office layout.
+- Convertino never makes itself the program that opens your files by double click.
+
+The `install.sh` of the `.tar.gz` adds the `convertino` command, a desktop entry, autostart, and a **Convertino** entry in the right-click menu of Nautilus, Nemo, Dolphin, Caja, Thunar (Send To) and PCManFM; the .deb and the AppImage bring the same. Click the tray icon (or **Open panel**, the first item of its menu) for the panel: activity, theme, options, recent files. Optional helpers it will offer to install:
 
 ```bash
 sudo apt install ffmpeg poppler-utils tesseract-ocr libreoffice ghostscript   # Debian / Ubuntu
@@ -150,7 +156,7 @@ sudo pacman -S ffmpeg poppler tesseract tesseract-data-eng libreoffice-fresh   #
 
 <img src="docs/linux-tools.png" width="300" align="right" alt="The Tools ring on Linux (Avalonia build) over a file manager" />
 
-> **X11 vs Wayland.** The drag + <kbd>Shift</kbd> gesture needs to see the pointer and keyboard globally, which X11 allows and Wayland (by design) does not. On a Wayland session it works over X11/XWayland apps; everywhere else use **right-click → Convertino** (or `convertino menu <files>`), or copy the files and open the [clipboard flower](#clipboard--screenshots) — same flower, click a petal.
+> **Wayland.** The drag + <kbd>Shift</kbd> gesture needs to see the pointer and keyboard everywhere, which X11 allows and Wayland (by design) does not, so there it works only over X11 apps. Instead: a **drop tab** at the edge of the screen that opens the flower while you hold files over it (panel → *Drop tab at the edge*, or `convertino menu --tab`); **shortcuts** given by the desktop (KDE Plasma 6, GNOME 48+), or bound by hand to `convertino menu --clipboard`, `--capture` and `--record`; and **right-click → Convertino**. A note at the first start says what works on your desktop. sway and other wlroots desktops need `wl-clipboard` for the clipboard.
 
 ### macOS 13 or later (Apple silicon or Intel)
 
@@ -480,7 +486,7 @@ On Windows the executable is `Convertino.exe` (in `%LOCALAPPDATA%\Programs\Conve
 | Job | Windows | Linux | macOS |
 |---|---|---|---|
 | Images | [Magick.NET](https://github.com/dlemstra/Magick.NET) | Magick.NET | Magick.NET |
-| PDF render | Windows.Data.Pdf | poppler `pdftoppm` (or Ghostscript) | CoreGraphics (poppler / Ghostscript fallback) |
+| PDF render | Windows.Data.Pdf | poppler `pdftoppm`, Ghostscript or the built-in PDFium | CoreGraphics (poppler / Ghostscript fallback) |
 | PDF text / merge / split | PdfPig · PDFsharp | PdfPig · PDFsharp | PdfPig · PDFsharp |
 | Office documents | Microsoft Office (COM), else LibreOffice | LibreOffice (headless) | LibreOffice (headless); Word, RTF, ODT, TXT, Markdown without it: `textutil` + AppKit printing |
 | Documents without one, HTML, books, mail | built in, printed by Chrome / Edge / Brave… | same (Chromium) | same; else `textutil` + AppKit |

@@ -31,16 +31,8 @@ public static class Paths
 
     public static string Settings => Path.Combine(AppData, "settings.json");
     public static string LogFile => Path.Combine(AppData, "convertino.log");
-    public static string Temp
-    {
-        get
-        {
-            var d = Path.Combine(Path.GetTempPath(), "convertino");
-            // /tmp is everybody's: nobody else may read what is being worked on, and somebody else's folder of that name is no place for it
-            try { return Private(d); }
-            catch (Exception e) when (e is UnauthorizedAccessException or IOException && !OperatingSystem.IsWindows()) { return Private(d + "-" + Environment.UserName); }
-        }
-    }
+    /// <summary>Working files, in a folder of this user's own (<see cref="Services.OwnFolder"/>).</summary>
+    public static string Temp => Services.OwnFolder.Temp();
 
     /// <summary>"dir/name.ext", or "dir/name (2).ext" … if taken.</summary>
     public static string Unique(string dir, string baseName, string ext)
@@ -201,6 +193,12 @@ public sealed class Settings
     public bool AiPetals { get; set; } = true;
     /// <summary>Let the graphics chip encode video where the size isn't the point (<see cref="Services.HardwareVideo"/>).</summary>
     public bool HardwareVideo { get; set; } = true;
+    /// <summary>Linux, Wayland: the drop tab at the edge of the screen.</summary>
+    public bool DropTab { get; set; }
+    /// <summary>Linux, Wayland: the user said yes to shortcuts handed out by the desktop.</summary>
+    public bool PortalShortcuts { get; set; }
+    /// <summary>Linux, Wayland: the window about what works here has been shown.</summary>
+    public bool WaylandNoteDone { get; set; }
     /// <summary>Daily check for a newer release: null until the user answers the one-time card, and nothing goes out before.</summary>
     public bool? CheckForUpdates { get; set; }
     public DateTime LastUpdateCheck { get; set; }

@@ -10,7 +10,8 @@ cd "$W"
 CONVERTINO_APPDATA="$W/appdata"; mkdir -p "$CONVERTINO_APPDATA"; if command -v cygpath > /dev/null; then CONVERTINO_APPDATA="$(cygpath -w "$CONVERTINO_APPDATA")"; fi; export CONVERTINO_APPDATA # never the real settings
 fail() { echo "FAIL: $*"; exit 1; }
 conv() { "$BIN" convert "$1" --to "$2" || fail "$1 -> $2"; [ -s "$3" ] || fail "$1 -> $2: no $3"; echo "ok   $1 -> $3"; }
-pdf() { conv "$1" pdf "$2"; [ "$(head -c 5 "$2")" = "%PDF-" ] || fail "$2 isn't a PDF"; }
+# a Flatpak has no browser to print with
+pdf() { if [ -f /.flatpak-info ]; then echo "skip $1 -> pdf (Flatpak)"; return 0; fi; conv "$1" pdf "$2"; [ "$(head -c 5 "$2")" = "%PDF-" ] || fail "$2 isn't a PDF"; }
 has() { grep -q -- "$2" "$1" || { echo "--- $1"; head -c 2000 "$1"; fail "$1 lacks: $2"; }; echo "ok   $1 has $2"; }
 
 PY="$(command -v python3 || command -v python)"
@@ -35,8 +36,10 @@ E
 
 echo "== HTML -> PDF, several -> one"
 pdf page1.html page1.pdf
+if [ ! -f /.flatpak-info ]; then
 "$BIN" run mergepdf page10.html page2.html page1.html || fail mergepdf
 ls page*+2.pdf > /dev/null || fail "no merged PDF"
+fi
 conv page1.html md page1.md; has page1.md '\*\*bold\*\*'
 
 echo "== documents without an office suite"

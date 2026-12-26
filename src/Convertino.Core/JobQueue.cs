@@ -357,6 +357,9 @@ public static class JobQueue
         Do(b, verb);
     }
 
+    /// <summary>A batch is at work or in line.</summary>
+    public static bool Working { get { lock (Gate) return Mine.Any(b => b.State is BatchState.Waiting or BatchState.Running or BatchState.Pausing); } }
+
     /// <summary>The app is closing: stop where we are. Files in the works are dropped, the list stays for the next start.</summary>
     public static void Shutdown()
     {

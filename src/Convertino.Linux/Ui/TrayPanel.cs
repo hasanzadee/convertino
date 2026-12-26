@@ -27,7 +27,13 @@ public sealed partial class TrayPanel : Window
     const double W = 340, Pad = 18, BarsH = 58;
 
     /// <summary>Where the pointer is now; the panel opens next to it (the tray icon, the menu-bar item).</summary>
-    public Func<ScreenPoint>? Pointer { get; init; }
+    public Func<ScreenPoint?>? Pointer { get; set; }
+
+    /// <summary>Wayland: opens the panel the way the tray does, after a dialog of its own. Null elsewhere: there it stays open beside one.</summary>
+    public Action? Reopen { get; set; }
+
+    /// <summary>Wayland: shows or hides the drop tab after its setting changed. Null where there is none.</summary>
+    public static Action? TabChanged { get; set; }
 
     /// <summary>Thumbnail for a recent file (path, size in DIPs), called off the UI thread.</summary>
     public Func<string, int, Bitmap?>? Thumbnail { get; init; }
@@ -179,7 +185,7 @@ public sealed partial class TrayPanel : Window
     {
         var screens = (Toasts.ScreensHost ?? this).Screens;
         var p = _anchor;
-        var s = (p is { } a ? screens?.ScreenFromPoint(new PixelPoint(a.X, a.Y)) : null) ?? screens?.Primary;
+        var s = (p is { } a ? screens?.ScreenFromPoint(new PixelPoint(a.X, a.Y)) : null) ?? screens?.Primary ?? screens?.All.FirstOrDefault();
         var work = s?.WorkingArea ?? new PixelRect(0, 0, 1920, 1080);
         double scale = s?.Scaling ?? 1;
         int wpx = (int)Math.Round(Width * scale);
@@ -318,6 +324,7 @@ public sealed partial class TrayPanel : Window
                 ToggleRow(L.T("Enabled"), s.Enabled, v => { s.Enabled = v; Subtitle(); Hotkey.Changed(); }),
                 TriggerRow(key),
                 LanguageRow(),
+                TabChanged == null ? new Panel() : ToggleRow(L.T("Drop tab at the edge"), s.DropTab, v => { s.DropTab = v; TabChanged(); }),
                 ToggleRow(L.T("Notifications"), s.Notifications, v => s.Notifications = v),
                 ToggleRow(L.T("Live preview"), s.LivePreview, v => s.LivePreview = v),
                 aiRow,
@@ -345,14 +352,17 @@ public sealed partial class TrayPanel : Window
             },
         };
         if (ClipShortcuts.Current is { HasHotkeys: false } || (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland"))
-            shots.Children.Add(new TextBlock
+            if (ClipShortcuts.Current?.Shown("clipboard") == null) shots.Children.Add(new TextBlock
             {
                 Text = L.T("Wayland: bind “convertino menu --clipboard” and “convertino menu --capture” to keys in your desktop's keyboard settings"),
                 FontSize = 11, Foreground = B(T.SubText), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 4),
             });
+        if (ClipShortcuts.Current?.Change is { } change) shots.Children.Add(FooterButton("keyboard", L.T("What works on Wayland…"), () => { HideAnimated(); change(); }));
         shots.Children.Add(FooterButton("folder", OperatingSystem.IsMacOS() ? L.T("Open Pictures/Convertino") : L.T("Open the captures folder"),
             () => { Platform.Current.Open(Captures.Folder); HideAnimated(); }));
         stack.Children.Add(Card(shots, new Thickness(0)));
+
+        if (Package.Lacks is { } lacks) stack.Children.Add(new TextBlock { Text = lacks, FontSize = 11, Foreground = B(T.SubText), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 10, 4, 0) });
 
         // files as they are (TrayPanelHandy.cs)
         stack.Children.Add(Label(L.T("Shelf & phone")));
@@ -655,32 +665,34 @@ public sealed partial class TrayPanel : Window
     Control HotkeyRow(string text, bool capture)
     {
         var s = Settings.Current;
-        return HotkeyRow(text, capture ? s.CaptureHotkeyOn : s.ClipboardHotkeyOn, capture ? s.CaptureKey : s.ClipboardKey, capture ? Hotkey.CaptureProblem : Hotkey.ClipboardProblem, k => k.Next(capture),
+        return HotkeyRow(text, capture ? s.CaptureHotkeyOn : s.ClipboardHotkeyOn, capture ? s.CaptureKey : s.ClipboardKey, capture ? Hotkey.CaptureProblem : Hotkey.ClipboardProblem, k => k.Next(capture), capture ? "capture" : "clipboard",
             k => { if (capture) s.CaptureHotkey = k; else s.ClipboardHotkey = k; }, v => { if (capture) s.CaptureHotkeyOn = v; else s.ClipboardHotkeyOn = v; });
     }
 
     Control RecordRow()
     {
         var s = Settings.Current;
-        return HotkeyRow(L.T("Record an area"), s.RecordHotkeyOn, s.RecordKey, Hotkey.RecordProblem, k => k.NextRecord(), k => s.RecordHotkey = k, v => s.RecordHotkeyOn = v);
+        return HotkeyRow(L.T("Record an area"), s.RecordHotkeyOn, s.RecordKey, Hotkey.RecordProblem, k => k.NextRecord(), "record", k => s.RecordHotkey = k, v => s.RecordHotkeyOn = v);
     }
 
     /// <summary>A global shortcut: what it does, its keys (a click steps to the next choice), and a switch.</summary>
-    Control HotkeyRow(string text, bool on, Hotkey key, string? problem, Func<Hotkey, Hotkey> next, Action<string> use, Action<bool> turn)
+    Control HotkeyRow(string text, bool on, Hotkey key, string? problem, Func<Hotkey, Hotkey> next, string id, Action<string> use, Action<bool> turn)
     {
         var s = Settings.Current;
         if (!on) problem = null;
         IBrush rest = B(A(T.SubText, .12));
+        var given = ClipShortcuts.Current?.Shown(id);
         var chip = new Border
         {
             CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 2, 7, 3), Background = rest, Cursor = new Cursor(StandardCursorType.Hand),
-            Child = new TextBlock { Text = key.Label, FontSize = 11.5, Foreground = B(T.Text) },
+            Child = new TextBlock { Text = given is { Length: > 0 } ? given : key.Label, FontSize = 11.5, Foreground = B(T.Text) },
         };
-        ToolTip.SetTip(chip, L.T("Click for another shortcut"));
+        ToolTip.SetTip(chip, given != null ? L.T("Your desktop gave these keys and changes them") : L.T("Click for another shortcut"));
         chip.PointerEntered += (_, _) => chip.Background = B(A(T.SubText, .22));
         chip.PointerExited += (_, _) => chip.Background = rest;
         chip.PointerReleased += (_, e) =>
         {
+            if (given != null) { HideAnimated(); ClipShortcuts.Current?.Change?.Invoke(); return; }
             use(next(key).ToString());
             s.Save();
             Hotkey.Changed();
@@ -900,15 +912,19 @@ public sealed partial class TrayPanel : Window
         _picking = true;
         try
         {
-            var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            var asked = StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
                 Title = L.T("New files in this folder will be converted automatically"), AllowMultiple = false,
             });
+            // Wayland: with the panel goes the layer around it, which would lie over the dialog
+            if (Reopen != null) Hide();
+            var picked = await asked;
             if (picked.Count > 0 && picked[0].TryGetLocalPath() is { } path) _pendingWatch = path;
         }
         catch (Exception ex) { Log.Error("folder picker", ex); }
         finally { _picking = false; }
-        if (IsVisible && !_hiding) { Rebuild(); Activate(); }
+        if (Reopen != null) Reopen();
+        else if (IsVisible && !_hiding) { Rebuild(); Activate(); }
         else { _hiddenAt = -1e9; Open(); }
     }
 

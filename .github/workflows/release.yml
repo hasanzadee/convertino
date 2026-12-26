@@ -56,11 +56,68 @@ jobs:
       - name: Publish
         run: |
           dotnet publish src/Convertino.Linux -c Release -r linux-x64 --self-contained -o out/convertino/app
-          cp -r packaging/linux/install.sh packaging/linux/convertino.desktop packaging/linux/icons README.md LICENSE THIRD-PARTY-NOTICES.md out/convertino/
+          cp -r packaging/linux/install.sh packaging/linux/convertino.desktop packaging/linux/icons packaging/linux/actions README.md LICENSE THIRD-PARTY-NOTICES.md out/convertino/
           chmod +x out/convertino/install.sh out/convertino/app/convertino
           tar -C out -czf convertino-linux-x64.tar.gz convertino
+      - name: .deb and AppImage
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq patchelf squashfs-tools lintian appstream desktop-file-utils > /dev/null
+          chmod +x packaging/linux/*.sh
+          dotnet publish src/Convertino.Linux -c Release -r linux-arm64 --self-contained -p:ConvertinoArch=arm64 -o out/arm64
+          packaging/linux/make-deb.sh out/convertino/app packages x64
+          packaging/linux/make-appimage.sh out/convertino/app packages x64
+          packaging/linux/make-deb.sh out/arm64 packages arm64
+          packaging/linux/make-appimage.sh out/arm64 packages arm64
+          lintian --fail-on error,warning packages/*.deb
+          desktop-file-validate packaging/linux/convertino.desktop
+          bash tools/linux-smoke.sh out/convertino/app/convertino
+      - name: The .deb installs, runs and leaves
+        run: |
+          sudo apt-get install -y ./packages/convertino_*_amd64.deb > /dev/null
+          cp packaging/linux/icons/convertino-256.png pkg.png
+          convertino convert pkg.png --to webp && test -s pkg.webp
+          sudo apt-get remove -y convertino > /dev/null
+          ! command -v convertino
+          APPIMAGE_EXTRACT_AND_RUN=1 ./packages/Convertino-*-x86_64.AppImage convert pkg.png --to jpg && test -s pkg.jpg
       - uses: actions/upload-artifact@v7
-        with: { name: linux, path: convertino-linux-x64.tar.gz }
+        with: { name: linux, path: "convertino-linux-x64.tar.gz\npackages/*" }
+
+  linux-arm64:
+    needs: linux
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: linux, path: got }
+      - name: The arm64 packages start
+        run: |
+          cp packaging/linux/icons/convertino-256.png pkg.png
+          sudo apt-get update -qq
+          sudo apt-get install -y ./got/packages/convertino_*_arm64.deb > /dev/null
+          convertino convert pkg.png --to webp && test -s pkg.webp
+          chmod +x got/packages/*aarch64.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 ./got/packages/Convertino-*-aarch64.AppImage convert pkg.png --to jpg && test -s pkg.jpg
+
+  flatpak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Flatpak
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq flatpak flatpak-builder elfutils > /dev/null
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          chmod +x packaging/linux/*.sh
+          dbus-run-session -- packaging/linux/make-flatpak.sh packages
+      - name: It installs and runs
+        run: |
+          dbus-run-session -- flatpak install --user -y ./packages/*.flatpak > /dev/null
+          mkdir -p ~/Downloads && cp packaging/linux/icons/convertino-256.png ~/Downloads/pkg.png
+          dbus-run-session -- flatpak run io.github.hasanzadee.Convertino convert ~/Downloads/pkg.png --to webp && test -s ~/Downloads/pkg.webp
+      - uses: actions/upload-artifact@v7
+        with: { name: flatpak, path: packages/*.flatpak }
 
   macos:
     strategy:
@@ -88,7 +145,8 @@ jobs:
           path: convertino-macos-${{ matrix.arch }}.zip
 
   publish:
-    needs: [windows, linux, macos]
+    needs: [windows, linux, linux-arm64, flatpak, macos]
+    if: startsWith(github.ref, 'refs/tags/')   # started by hand: everything is built and tried, nothing is published
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
@@ -99,6 +157,10 @@ jobs:
             Convertino-Setup.exe
             convertino-win-x64.zip
             convertino-linux-x64.tar.gz
+            packages/*.deb
+            packages/*.AppImage
+            *.flatpak
             convertino-macos-arm64.zip
             convertino-macos-x64.zip
+          fail_on_unmatched_files: true
           generate_release_notes: true

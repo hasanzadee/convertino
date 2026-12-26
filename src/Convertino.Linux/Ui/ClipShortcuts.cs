@@ -8,6 +8,8 @@ public interface IHotkeys
     /// <summary>Null when it worked, otherwise why not ("another app uses it" …).</summary>
     string? Register(Hotkey key, Action action);
     void Clear();
+    /// <summary>The keys the desktop gave instead of ours for "clipboard", "capture" or "record", in its own words (Wayland); null where ours count.</summary>
+    string? Shown(string id) => null;
 }
 
 /// <summary>
@@ -42,6 +44,12 @@ public sealed class ClipShortcuts
 
     /// <summary>Whether this session has global shortcuts at all (the panel says how to get them otherwise).</summary>
     public bool HasHotkeys => _keys != null;
+    public string? Shown(string id) => _keys?.Shown(id);
+    /// <summary>The desktop owns the keys: opens its settings for them, or says where they are.</summary>
+    public Action? Change { get; init; }
+
+    /// <summary>The clipboard had nothing for a flower: what was put up to read it can go.</summary>
+    public Action? NoFlower { get; init; }
 
     void Apply(bool announce)
     {
@@ -78,10 +86,11 @@ public sealed class ClipShortcuts
         catch (Exception ex)
         {
             Log.Error("clipboard flower", ex);
+            NoFlower?.Invoke();
             Card(L.T("Couldn't read the clipboard"), Jobs.Friendly(ex), "clipboard");
             return;
         }
-        if (offer == null) { Card(L.T("The clipboard is empty"), L.T("Copy a file, a picture or some text first"), "clipboard"); return; }
+        if (offer == null) { NoFlower?.Invoke(); Card(L.T("The clipboard is empty"), L.T("Copy a file, a picture or some text first"), "clipboard"); return; }
         _open(offer, null);
     }
 

@@ -22,6 +22,13 @@
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.24.4" />
     <!-- whisper.cpp for "Speech to text", 2-3 MB; only this system's files are kept (Directory.Build.targets) -->
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
+    <!-- PDF pages without poppler-utils (Native/Pdfium.cs); Apache-2.0 package of BSD PDFium, 8 MB -->
+    <PackageReference Include="bblanchon.PDFium.Linux" Version="162.0.8230" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- goes wherever libpdfium.so goes: tarball, .deb, AppImage, Flatpak -->
+    <None Include="..\..\packaging\linux\notices\PDFium.txt" Link="licenses\PDFium.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -31,6 +38,10 @@
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
+
+  <Target Name="CheckArch" BeforeTargets="PrepareForBuild" Condition="'$(RuntimeIdentifier)' == 'linux-arm64' and '$(ConvertinoArch)' != 'arm64'">
+    <Error Text="Add -p:ConvertinoArch=arm64: the picture library has one package per processor." />
+  </Target>
 
   <!-- ONNX Runtime's build targets also copy its Windows DLLs (~14 MB); dead weight on Linux -->
   <Target Name="DropWindowsNatives" AfterTargets="Publish">

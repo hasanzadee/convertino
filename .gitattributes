@@ -11,6 +11,8 @@ PKGBUILD text eol=lf
 tools/*.txt text eol=lf
 tools/*.py text eol=lf
 *.webp binary
+packaging/linux/** text eol=lf
+packaging/linux/icons/*.png binary
 # plugin sources: the packages are made with LF, so that's what a checkout shows too
 plugins/** text eol=lf
 plugins/packages/*.zip binary

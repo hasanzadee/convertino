@@ -1,0 +1,31 @@
+.TH CONVERTINO 1 "" "Convertino" "User Commands"
+.SH NAME
+convertino \- convert and edit files from a radial menu
+.SH SYNOPSIS
+.B convertino
+[\fIfile\fR...]
+.br
+.B convertino menu
+[\fB\-\-clipboard\fR | \fB\-\-capture\fR | \fB\-\-tab\fR | \fB\-\-shelf\fR] [\fIfile\fR...]
+.br
+.B convertino convert
+\fIfile\fR... \fB\-\-to\fR \fIformat\fR
+.SH DESCRIPTION
+Without arguments Convertino starts in the background, or opens its panel when it is already running.
+With files it opens the flower for them.
+Results are written beside the originals, which are never changed.
+.SH OPTIONS
+.TP
+.B menu \-\-clipboard
+Open the flower for the copied file, picture or text. Bind this to a key where the desktop gives apps no global shortcuts.
+.TP
+.B menu \-\-capture
+Capture an area of the screen and open the flower for it.
+.TP
+.B menu \-\-tab
+Show or hide the drop tab at the edge of the screen.
+.TP
+.B \-\-help
+List all commands.
+.SH SEE ALSO
+https://hasanzadee.github.io/convertino/

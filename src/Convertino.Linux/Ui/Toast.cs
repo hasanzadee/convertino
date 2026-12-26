@@ -308,7 +308,7 @@ public static class Toasts
     static (Services.CardStack.Card, double) Card(ToastWindow w)
     {
         var screens = (ScreensHost ?? w).Screens!;
-        var s = screens.ScreenFromPoint(new PixelPoint(w.Anchor.X, w.Anchor.Y)) ?? screens.Primary;
+        var s = screens.ScreenFromPoint(new PixelPoint(w.Anchor.X, w.Anchor.Y)) ?? screens.Primary ?? screens.All.FirstOrDefault();
         var work = s?.WorkingArea ?? new PixelRect(0, 0, 1920, 1080);
         double scale = s?.Scaling ?? 1;
         int Px(double x) => (int)Math.Round(x * scale);

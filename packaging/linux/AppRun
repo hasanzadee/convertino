@@ -1,0 +1,84 @@
+#!/bin/sh
+# Starts Convertino from inside the AppImage. Two options of its own:
+#   --add-to-menu        an entry in the application menu and in the file managers' menus, for this file where it lies now
+#   --remove-from-menu   takes them away again
+HERE="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+MARK="# made by Convertino.AppImage --add-to-menu"
+ID=io.github.hasanzadee.Convertino
+
+files() {
+  echo "$DATA/applications/convertino.desktop"
+  echo "$DATA/nemo/actions/convertino.nemo_action"
+  echo "$DATA/kio/servicemenus/convertino.desktop"
+  echo "$DATA/nautilus/scripts/Convertino"
+  echo "$DATA/Thunar/sendto/convertino.desktop"
+  echo "$DATA/file-manager/actions/convertino.desktop"
+}
+
+# a file of that name which --add-to-menu didn't make: the user's own, or install.sh's. It stays as it is
+foreign() { { [ -e "$1" ] || [ -L "$1" ]; } && ! grep -qsF "$MARK" "$1"; }
+
+remove() {
+  files | while IFS= read -r f; do
+    if grep -qsF "$MARK" "$f"; then rm -f "$f"; fi
+  done
+  # the hidden entry the app writes for the desktop's shortcuts, when it is for this file
+  if [ -n "${APPIMAGE:-}" ] && grep -qsxF "TryExec=$APPIMAGE" "$DATA/applications/$ID.desktop"; then rm -f "$DATA/applications/$ID.desktop"; fi
+  if [ ! -e "$DATA/applications/convertino.desktop" ]; then
+    for s in 64 128 256 512; do
+      i="icons/hicolor/${s}x$s/apps/convertino.png"
+      if cmp -s "$HERE/usr/share/$i" "$DATA/$i"; then rm -f "$DATA/$i"; fi
+    done
+  fi
+}
+
+case "${1:-}" in
+  --add-to-menu)
+    if [ -z "${APPIMAGE:-}" ]; then echo "this only works from the .AppImage file itself" >&2; exit 1; fi
+    if [ -e "$DATA/convertino/convertino" ]; then
+      echo "Convertino is already installed in $DATA/convertino, and that copy has the menu entries. Remove it first (install.sh --uninstall)." >&2; exit 1
+    fi
+    case "$APPIMAGE" in *[\"\`\$\\%]*|*"
+"*) echo "please rename the file or its folder: a menu entry can't hold the characters in $APPIMAGE" >&2; exit 1;; esac
+    T="$(mktemp -d)" || exit 1
+    trap 'rm -rf "$T"' EXIT
+    remove
+    n=0
+    { sed "s|^Exec=.*|Exec=\"@FILE@\" %F|; s|^\[Desktop Entry\]|&\nTryExec=@FILE@|" "$HERE/usr/share/applications/convertino.desktop"; echo "$MARK"; } > "$T/1"
+    printf '%s\n[Nemo Action]\nName=Convertino\nComment=Convert or edit with Convertino\nExec="@FILE@" menu %%F\nIcon-Name=convertino\nSelection=notnone\nExtensions=any;\n' "$MARK" > "$T/2"
+    printf '%s\n[Desktop Entry]\nType=Service\nMimeType=all/allfiles;inode/directory;\nActions=convertino\nX-KDE-Priority=TopLevel\n\n[Desktop Action convertino]\nName=Convertino…\nIcon=convertino\nExec="@FILE@" menu %%F\n' "$MARK" > "$T/3"
+    printf '#!/bin/sh\n%s\nIFS="\n"\nset -f\nexec "@FILE@" menu $NAUTILUS_SCRIPT_SELECTED_FILE_PATHS\n' "$MARK" > "$T/4"
+    printf '%s\n[Desktop Entry]\nType=Application\nName=Convertino\nIcon=convertino\nExec="@FILE@" menu %%F\nTryExec=@FILE@\n' "$MARK" > "$T/5"
+    printf '%s\n[Desktop Entry]\nType=Action\nName=Convertino\nIcon=convertino\nProfiles=files;\n\n[X-Action-Profile files]\nMimeTypes=all/allfiles;inode/directory;\nExec="@FILE@" menu %%F\n' "$MARK" > "$T/6"
+    chmod 755 "$T/3" "$T/4"
+    files | { while IFS= read -r f; do
+      n=$((n + 1))
+      if foreign "$f"; then echo "left as it is, it isn't from this option: $f" >&2; continue; fi
+      mkdir -p "$(dirname "$f")"
+      # the path goes in as plain text, whatever it holds
+      FILE="$APPIMAGE" awk '{ while ((i = index($0, "@FILE@")) > 0) $0 = substr($0, 1, i - 1) ENVIRON["FILE"] substr($0, i + 6); print }' "$T/$n" > "$T/new" && cp "$T/new" "$f" || exit 1
+      [ "$n" -lt 3 ] || chmod 755 "$f"
+    done; } || exit 1
+    for s in 64 128 256 512; do
+      i="icons/hicolor/${s}x$s/apps/convertino.png"
+      if [ ! -e "$DATA/$i" ]; then mkdir -p "$DATA/icons/hicolor/${s}x$s/apps"; cp "$HERE/usr/share/$i" "$DATA/$i"; fi
+    done
+    if foreign "$DATA/applications/convertino.desktop"; then echo "The menu already had a Convertino of its own; the rest is added." >&2; exit 1; fi
+    if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database "$DATA/applications" >/dev/null 2>&1; fi
+    echo "Convertino is in the menu, started from $APPIMAGE (after moving the file, do this again)."
+    exit 0;;
+  --remove-from-menu) remove; echo "Convertino is out of the menu."; exit 0;;
+esac
+
+# .NET stops without ICU, which nearly every desktop has; without it the app still runs, only sorting and dates are plainer
+if [ -z "${DOTNET_SYSTEM_GLOBALIZATION_INVARIANT:-}" ]; then
+  found=
+  for d in /usr/lib/*-linux-gnu /usr/lib64 /usr/lib /lib64 /lib/*-linux-gnu /usr/local/lib; do
+    for l in "$d"/libicuuc.so.*; do if [ -e "$l" ]; then found=1; break 2; fi; done
+  done
+  if [ -z "$found" ] && ! { ldconfig -p 2>/dev/null || /sbin/ldconfig -p 2>/dev/null; } | grep -q libicuuc; then
+    export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 DOTNET_SYSTEM_GLOBALIZATION_PREDEFINED_CULTURES_ONLY=0
+  fi
+fi
+exec "$HERE/usr/lib/convertino/convertino" "$@"

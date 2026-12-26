@@ -1,0 +1,7 @@
+[Nemo Action]
+Name=Convertino
+Comment=Convert or edit with Convertino
+Exec=convertino menu %F
+Icon-Name=convertino
+Selection=notnone
+Extensions=any;

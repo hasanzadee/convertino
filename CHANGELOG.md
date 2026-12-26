@@ -31,6 +31,12 @@
 - Video uses the graphics chip's encoder when it really works on your computer (switch it off in the panel). The files come out somewhat bigger; Compress and Fit into a size still use x264.
 - Pictures in a batch are converted side by side, and huge Excel files take a fraction of the memory.
 
+**Linux**
+- **Wayland**: a drop tab at the edge of the screen opens the flower while you hold files over it, shortcuts come from the desktop on KDE Plasma and GNOME 48+, and screenshots go through the desktop. A one-time note says what works.
+- **.deb** and **AppImage** for x64 and arm64, **Flatpak** for x64. The .tar.gz stays.
+- PDF pages become pictures without poppler-utils. Starting Convertino a second time opens its panel, and `convertino file…` opens the flower.
+- Working files are in a folder only you can read.
+
 **Plugin catalogue**: browse, search and install reviewed plugins from inside the app, nine to start with. Every one shows its commands and waits for your yes. The catalogue is on GitHub and is only asked when you open it.
 
 **Fixes**

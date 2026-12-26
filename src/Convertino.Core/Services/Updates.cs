@@ -38,7 +38,7 @@ public static class Updates
 
     static void Clean() { try { if (Directory.Exists(Work)) Directory.Delete(Work, true); } catch { } }
 
-    public static bool CanInstall(Release r) => !Packaged.Is && r.Package != null && r.Sha256 != null
+    public static bool CanInstall(Release r) => !Packaged.Is && Services.Package.Current == Services.Package.Form.Own && r.Package != null && r.Sha256 != null
         && string.Equals(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), Home, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 
     public static string InstallText => L.T("Installs in a minute and starts again; settings stay");
@@ -118,7 +118,7 @@ public static class Updates
     }
 
     public static string AnnounceTitle(Release r) => L.T("Convertino {0} is out", r.Version.ToString());
-    public static string AnnounceText => L.T("You have {0} · click to open the release", Current.ToString());
+    public static string AnnounceText => Services.Package.HowToUpdate ?? L.T("You have {0} · click to open the release", Current.ToString());
 
     public static Version Current => Parse(Cli.Version) ?? new Version(0, 0, 0);
 

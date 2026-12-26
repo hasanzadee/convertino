@@ -13,7 +13,7 @@ TMP="${TMPDIR:-/tmp}"
 cd "$W"
 cp "$ROOT/packaging/linux/icons/convertino-256.png" photo.png
 fail() { echo "FAIL: $*"; exit 1; }
-no_work_left() { test -z "$(ls -d "$TMP"/convertino/recipe-* 2>/dev/null)" || fail "a recipe work folder was left in $TMP/convertino"; }
+no_work_left() { test -z "$(ls -d "$TMP"/convertino*/recipe-* 2>/dev/null)" || fail "a recipe work folder was left in $TMP/convertino"; }
 
 # commands only ever come from recipes.json, written by hand (comments allowed)
 mkdir -p "$CONVERTINO_APPDATA"

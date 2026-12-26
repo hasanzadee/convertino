@@ -35,6 +35,8 @@ Convertino is MIT-licensed. It builds on these projects (all used unmodified, vi
 | [silero-stress](https://github.com/snakers4/silero-stress) | MIT | stress of Russian words (downloaded on request) |
 | Paradee-8M | Apache-2.0 | English voice (downloaded on request) |
 | [misaki](https://github.com/hexgrad/misaki) dictionaries | Apache-2.0 | how English words are said (downloaded on request). The project doesn't state where the entries come from |
+| [PDFium](https://pdfium.googlesource.com/pdfium/), built by [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) (bblanchon.PDFium.Linux 162.0.8230) | BSD-3-Clause / Apache-2.0; with FreeType, OpenJPEG, libjpeg-turbo, Little CMS, ICU and others, all texts in `licenses/PDFium.txt` beside the program | Linux: drawing PDF pages where poppler-utils isn't installed |
+| [Tmds.DBus.Protocol](https://github.com/tmds/Tmds.DBus) 0.94.1 | MIT | Linux: talking to the desktop's portals |
 | [Avalonia](https://github.com/AvaloniaUI/Avalonia) | MIT | Linux and macOS user interface |
 | [Inter](https://github.com/rsms/inter) (via Avalonia.Fonts.Inter) | OFL-1.1 | Linux / macOS UI font |
 | [Catppuccin](https://github.com/catppuccin/catppuccin) palette | MIT | colour themes |

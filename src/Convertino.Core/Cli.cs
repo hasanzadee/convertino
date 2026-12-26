@@ -26,7 +26,7 @@ public static class Cli
         {
             "pdf" => PdfCli.Usage + PdfPagesCli.Usage, "media" => MediaCli.Usage, "translate" => TranslateCli.Usage, "speak" => SpeakCli.Usage, "recipe" => RecipeUsage, "watch" => WatchUsage,
             "clip" => ClipUsage, "fetch" => FetchUsage, "queue" => QueueCli.Usage, "petals" => Layouts.Usage, "plugin" => Plugins.Usage, "send" or "receive" => Services.PhoneShare.Usage,
-            "rename" => Services.Renames.Usage, "update" => "usage: convertino update [--check]   install the latest release (--check: only look)", _ => null,
+            "rename" => Services.Renames.Usage, "update" => "usage: convertino update [--check]   install the latest release (--check: only look)" + (Package.HowToUpdate is { } how ? "\n" + how : ""), _ => null,
         };
         if (usage != null) o.WriteLine(usage); else Help(o);
     }
@@ -64,6 +64,7 @@ public static class Cli
                     if (r.Version <= Updates.Current) { Console.WriteLine($"{Version} is the latest version"); return 0; }
                     Console.WriteLine($"{r.Version} is out (this is {Version}): {r.Url}");
                     if (args.Contains("--check")) return 0;
+                    if (Package.HowToUpdate is { } how) { Console.WriteLine(how); return 0; }
                     if (!Updates.CanInstall(r)) { Console.Error.WriteLine("error: this copy wasn't put here by Convertino's installer, so it can't replace itself; get the new version from the link"); return 1; }
                     await Updates.Install(r);
                     Console.WriteLine("checksum ok, installing; Convertino starts again in a moment");
@@ -156,6 +157,7 @@ public static class Cli
         {
             if (PdfCli.Instead(id) is { } instead) { o.WriteLine(instead); return 2; }
             o.WriteLine($"'{id}' isn't available for these files. Try: convertino actions {string.Join(' ', files.Select(Quote))}");
+            if (Package.Lacks is { } lacks) o.WriteLine(lacks);
             return 2;
         }
         if (action.Interactive) { o.WriteLine(PdfCli.Instead(id) ?? $"'{id}' opens an editor — use the desktop app (drag + Shift)."); return 2; }
@@ -490,7 +492,7 @@ public static class Cli
         foreach (var raw in paths)
         {
             var p = Path.GetFullPath(raw);
-            if (!File.Exists(p) && !Directory.Exists(p)) { o.WriteLine($"not found: {raw}"); return null; }
+            if (!File.Exists(p) && !Directory.Exists(p)) { o.WriteLine($"not found: {raw}"); if (Package.Flatpak) o.WriteLine("If it is there, the Flatpak can't see its folder. This lets it in: " + Package.LetIn([p])); return null; }
             list.Add(p);
         }
         if (list.Count == 0) { o.WriteLine("no files given"); return null; }
