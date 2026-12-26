@@ -66,7 +66,7 @@ public static class DoIt
     }
 
     static DoWords.Heard Hear(string request, IReadOnlyList<string> files) =>
-        DoWords.Hear(request, Kinds.Of(files[0]), Types(files));
+        DoWords.Hear(files.Count == 2 ? System.Text.RegularExpressions.Regex.Replace(request, @"\b(both|оба|обе|(hər|her) (ikisini|iki))\b", "all", System.Text.RegularExpressions.RegexOptions.IgnoreCase) : request, Kinds.Of(files[0]), Types(files));
 
     static List<string> Types(IReadOnlyList<string> files) => [.. files.Select(f => Kinds.Ext(f) switch { "jpeg" or "jfif" => "jpg", "tif" => "tiff", "htm" => "html", "doc" => "docx", "xls" => "xlsx", var e => e }).Distinct()];
 
@@ -88,6 +88,7 @@ public static class DoIt
         ("sign", Kind.Pdf) => L.T("Sign"),
         ("lock", Kind.Pdf) => L.T("Password"),
         ("pages", Kind.Pdf) => L.T("Pages"),
+        ("speak", Kind.Pdf or Kind.Word or Kind.Text or Kind.Markdown or Kind.Web or Kind.Book or Kind.Subtitles) => L.T("Read aloud"),
         ("rename", _) => L.T("Rename"),
         _ => null,
     };
@@ -124,7 +125,7 @@ public static class DoIt
         // steps with nothing to do (a JPG to JPG) aren't worth a line
         var real = walk.Where(s => s.Action != null).ToList();
         if (real.Count == 0 && hand.Count == 0) return new() { Steps = [], By = by, Problem = L.T("The files are like that already") };
-        return new() { Steps = [.. real.Select(s => s.Id)], Words = [.. real.Select(s => s.Action!.Verb)], ByHand = hand, By = by, Problem = Rest(hand) };
+        return new() { Steps = [.. real.Select(s => s.Id)], Words = [.. real.Select(s => s.Action!.Verb)], ByHand = hand, By = by, Problem = real.Count > 0 ? Rest(hand) : null };
     }
 
     /// <summary>The steps are shown, but to have only them the person has to take the rest back.</summary>
@@ -234,7 +235,10 @@ public static class DoIt
     {
         if (!plan.Runs) throw new InvalidOperationException(plan.Problem ?? L.T("No petal does that with these files"));
         // checked once more: the plan may have been shown for a while
-        return Recipes.PetalFor(Chain(plan.Steps, files, L.T("Do it")), files, out var problem) ?? throw new InvalidOperationException(problem);
+        var petal = Recipes.PetalFor(Chain(plan.Steps, files, L.T("Do it")), files, out var problem) ?? throw new InvalidOperationException(problem);
+        // never a batch of the queue: that keeps an id only, and by it would find a recipe the user happened to call "Do it", or none after a restart
+        petal.PerFile = false;
+        return petal;
     }
 
     /// <summary>Keep the chain as a recipe for files of this kind.</summary>

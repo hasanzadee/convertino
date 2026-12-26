@@ -216,6 +216,17 @@ public sealed partial class Flyout : Window
             },
         }, new Thickness(0, 14, 0, 0)));
 
+        // big batches, while there are any (QueueUi.cs)
+        stack.Children.Add(QueueSection());
+
+        if (Packaged.NotTaken(Paths.AppData) is { } notTaken)
+        {
+            void Seen() { Packaged.Seen(Paths.AppData); Build(); }
+            var fine = Keyed(Pill(L.T("Got it"), false, Seen), Seen);
+            fine.HorizontalAlignment = HorizontalAlignment.Left;
+            stack.Children.Add(Card(new StackPanel { Children = { Note(GlyphWarn, notTaken, T.Text), fine } }, new Thickness(0, 14, 0, 0)));
+        }
+
         // theme picker
         stack.Children.Add(Label(L.T("Theme")));
         var themes = new UniformGrid4();
@@ -236,9 +247,11 @@ public sealed partial class Flyout : Window
                 ToggleRow(L.T("Notifications"), s.Notifications, v => { s.Notifications = v; s.Save(); }),
                 ToggleRow(L.T("Live preview"), s.LivePreview, v => { s.LivePreview = v; s.Save(); }),
                 aiRow,
-                ToggleRow(L.T("Right-click menu in Explorer"), s.ExplorerMenu, v => { s.ExplorerMenu = v; s.Save(); Task.Run(ExplorerMenu.Sync); }, L.T("Your most used conversions for each type of file. On Windows 11 it's under “Show more options”.")),
-                ToggleRow(L.T("Tell me about new versions"), s.CheckForUpdates == true, Updates.Answer),
+                ToggleRow(L.T("Video on the graphics chip"), s.HardwareVideo, v => { s.HardwareVideo = v; s.Save(); }, L.T("Faster, and the processor stays free; the files come out somewhat bigger. Compress and Fit into a size always use the processor.")),
+                Packaged.Is ? new Border() : ToggleRow(L.T("Right-click menu in Explorer"), s.ExplorerMenu, v => { s.ExplorerMenu = v; s.Save(); Task.Run(ExplorerMenu.Sync); }, L.T("Your most used conversions for each type of file. On Windows 11 it's under “Show more options”.")),
+                Packaged.Is ? new Border() : ToggleRow(L.T("Tell me about new versions"), s.CheckForUpdates == true, Updates.Answer),
                 ToggleRow(L.T("Start with Windows"), s.LaunchAtStartup, v => { s.LaunchAtStartup = v; s.Save(); AutoStart.Apply(v); }),
+                StoreStart.Blocked && s.LaunchAtStartup ? Note(GlyphWarn, L.T("Switched off in Windows' own settings: Settings > Apps > Startup"), T.Danger) : new Border(),
             },
         };
         int ai = 1 + options.Children.IndexOf(aiRow);
@@ -253,6 +266,7 @@ public sealed partial class Flyout : Window
             {
                 HotkeyRow(L.T("Flower for the clipboard"), capture: false),
                 HotkeyRow(L.T("Capture an area"), capture: true),
+                RecordRow(),
                 FooterButton(Ui.Icons.Glyph("folder") ?? "", L.T(@"Open Pictures\Convertino"), () => { Shell.Open(Captures.Folder); HideAnimated(); }),
             },
         }, new Thickness(0)));
@@ -529,13 +543,24 @@ public sealed partial class Flyout : Window
         return dp;
     }
 
-    /// <summary>A global shortcut: what it does, its keys (a click steps to the next choice), and a switch.</summary>
     UIElement HotkeyRow(string text, bool capture)
     {
         var s = Settings.Current;
-        bool on = capture ? s.CaptureHotkeyOn : s.ClipboardHotkeyOn;
-        var key = capture ? s.CaptureKey : s.ClipboardKey;
-        var problem = on ? capture ? Hotkey.CaptureProblem : Hotkey.ClipboardProblem : null;
+        return HotkeyRow(text, capture ? s.CaptureHotkeyOn : s.ClipboardHotkeyOn, capture ? s.CaptureKey : s.ClipboardKey, capture ? Hotkey.CaptureProblem : Hotkey.ClipboardProblem, k => k.Next(capture),
+            k => { if (capture) s.CaptureHotkey = k; else s.ClipboardHotkey = k; }, v => { if (capture) s.CaptureHotkeyOn = v; else s.ClipboardHotkeyOn = v; });
+    }
+
+    UIElement RecordRow()
+    {
+        var s = Settings.Current;
+        return HotkeyRow(L.T("Record an area"), s.RecordHotkeyOn, s.RecordKey, Hotkey.RecordProblem, k => k.NextRecord(), k => s.RecordHotkey = k, v => s.RecordHotkeyOn = v);
+    }
+
+    /// <summary>A global shortcut: what it does, its keys (a click steps to the next choice), and a switch.</summary>
+    UIElement HotkeyRow(string text, bool on, Hotkey key, string? problem, Func<Hotkey, Hotkey> next, Action<string> use, Action<bool> turn)
+    {
+        var s = Settings.Current;
+        if (!on) problem = null;
         var chip = new Border
         {
             CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 2, 7, 3), Margin = new Thickness(0, 4, 0, 0), Cursor = Cursors.Hand,
@@ -546,8 +571,7 @@ public sealed partial class Flyout : Window
         chip.MouseLeave += (_, _) => chip.Background = B(A(T.SubText, .12));
         chip.MouseLeftButtonUp += (_, e) =>
         {
-            var next = key.Next(capture).ToString();
-            if (capture) s.CaptureHotkey = next; else s.ClipboardHotkey = next;
+            use(next(key).ToString());
             s.Save();
             Hotkey.Changed();
             Build();
@@ -562,7 +586,7 @@ public sealed partial class Flyout : Window
         var dp = new DockPanel { Margin = new Thickness(0, 6, 0, 6) };
         var sw = Switch(on, v =>
         {
-            if (capture) s.CaptureHotkeyOn = v; else s.ClipboardHotkeyOn = v;
+            turn(v);
             s.Save();
             Hotkey.Changed();
         });
@@ -791,6 +815,7 @@ public static class AutoStart
 
     public static void Apply(bool on)
     {
+        if (Packaged.Is) { _ = StoreStart.Apply(on); return; }
         try
         {
             using var k = Registry.CurrentUser.OpenSubKey(RunKey, true)!;
@@ -850,6 +875,9 @@ public sealed class TrayIcon : IDisposable
         var area = Item(L.T("Capture an area"), () => Overlay.Shortcuts.Current?.Capture(delayMs: 250));
         area.ShortcutKeyDisplayString = s.CaptureHotkeyOn ? s.CaptureKey.Label : null;
         m.Items.Add(area);
+        var record = Item(Services.RecordSession.Active is { Stage: Services.RecordStage.Countdown or Services.RecordStage.Recording or Services.RecordStage.Paused } ? L.T("Stop recording") : L.T("Record an area"), () => Overlay.Shortcuts.Current?.Record(delayMs: 250));
+        record.ShortcutKeyDisplayString = s.RecordHotkeyOn ? s.RecordKey.Label : null;
+        if (Services.Recorder.CanRecord) m.Items.Add(record);
         m.Items.Add(Item(L.T("Open the shelf"), () => ShelfWindow.Open()));
         m.Items.Add(Item(L.T("Receive from a phone…"), HandyHost.Receive));
         m.Items.Add(new System.Windows.Forms.ToolStripSeparator());
@@ -869,7 +897,7 @@ public sealed class TrayIcon : IDisposable
             langs.DropDownItems.Add(Item(lang.Name, () => { s.Language = lang.Code; s.Save(); L.Use(lang.Code); }, !auto && string.Equals(lang.Code, s.Language, StringComparison.OrdinalIgnoreCase)));
         m.Items.Add(langs);
         m.Items.Add(Item(L.T("Notifications"), () => { s.Notifications = !s.Notifications; s.Save(); }, s.Notifications));
-        m.Items.Add(Item(L.T("Tell me about new versions"), () => Updates.Answer(s.CheckForUpdates != true), s.CheckForUpdates == true));
+        if (!Packaged.Is) m.Items.Add(Item(L.T("Tell me about new versions"), () => Updates.Answer(s.CheckForUpdates != true), s.CheckForUpdates == true));
         m.Items.Add(Item(L.T("Start with Windows"), () => { s.LaunchAtStartup = !s.LaunchAtStartup; s.Save(); AutoStart.Apply(s.LaunchAtStartup); }, s.LaunchAtStartup));
         m.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         m.Items.Add(Item(L.T("Check for updates…"), UpdateCards.CheckNow));

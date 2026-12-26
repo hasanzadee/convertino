@@ -289,13 +289,16 @@ public sealed class Html
             if (n.Tag == "svg" && image != null && Only(n) is { } pic)
             {
                 if (image(pic["xlink:href"] is { Length: > 0 } x ? x : pic["href"]) is { } u) sb.Append("<img src=\"").Append(Esc(Clean(u))).Append("\"/>");
+                else sb.Append(Docs.Lost(pic["xlink:href"] is { Length: > 0 } y ? y : pic["href"]));
                 return;
             }
-            if (n.Tag == "img" && image != null && (shown = image(n["src"])) == null) return;
+            if (n.Tag == "img" && image != null && (shown = image(n["src"])) == null) { if (!Docs.KeepLost) return; shown = "lost:" + n["src"]; }
             sb.Append('<').Append(n.Tag);
             foreach (var (a, v0) in n.Attr)
             {
                 var v = v0;
+                // what a book calls a part of itself (a note, a list of contents); a colon can't stay
+                if (a.Equals("epub:type", StringComparison.OrdinalIgnoreCase)) { if (!n.Attr.ContainsKey("data-type")) sb.Append(" data-type=\"").Append(Esc(Clean(v))).Append('"'); continue; }
                 if (a.StartsWith("on", StringComparison.OrdinalIgnoreCase) || !Regex.IsMatch(a, "^[A-Za-z][A-Za-z0-9-]*$") || a.Equals("srcset", StringComparison.OrdinalIgnoreCase)) continue;
                 if (n.Tag == "img" && a.Equals("src", StringComparison.OrdinalIgnoreCase))
                 {

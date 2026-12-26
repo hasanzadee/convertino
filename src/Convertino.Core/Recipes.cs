@@ -605,7 +605,10 @@ public static class Recipes
         if (!Matches(r.For, files)) { problem = L.T("{0} is for {1}", r.Name, ForText(r.For)); return null; }
         var (walk, _) = Walk(r.Steps, files, file, [.. Catalog.Builtin(files), .. Commands.For(files, file)]);
         problem = FirstProblem(walk);
-        return problem == null ? Petal(r, walk) : null;
+        if (problem != null) return null;
+        var petal = Petal(r, walk);
+        petal.PerFile = JobQueue.Splits(files, r);
+        return petal;
     }
 
     static PetalAction Petal(Recipe r, List<Step> walk) => new()
@@ -632,6 +635,9 @@ public static class Recipes
     static async Task Run(Recipe r, Job job)
     {
         var file = Load();
+        // in a batch the results go to its folder; the steps keep to ours
+        var into = Paths.Into;
+        Paths.Into = null;
         int n = r.Steps.Count;
         if (Interlocked.Exchange(ref _swept, 1) == 0) _ = Task.Run(Sweep);
         var root = Path.Combine(Paths.Temp, "recipe-" + Guid.NewGuid().ToString("N")[..12]);
@@ -682,7 +688,7 @@ public static class Recipes
                 // where they stay, so a copied path keeps working; or the originals, when no step changed anything
                 if (last && (action.Quick || Makes(action, TypeOf(current[0]), file) == NoFile))
                 {
-                    current = changed ? Finish(r, job, current, root) : [.. job.Inputs];
+                    current = changed ? Finish(r, job, current, root, into) : [.. job.Inputs];
                     finished = true;
                 }
                 int at = s;
@@ -714,7 +720,7 @@ public static class Recipes
                 }
             }
             // nothing changed at all: no copy of the original under the recipe's name
-            if (!finished && changed) Finish(r, job, current, root);
+            if (!finished && changed) Finish(r, job, current, root, into);
             else if (!finished) job.Title = L.T("{0}: nothing to change", r.Name);
             job.Report(1);
         }
@@ -777,7 +783,7 @@ public static class Recipes
         Path.GetFullPath(path).StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Move the results out of the work folder to where the job's results go (beside the originals they came from, by default); they become its outputs.</summary>
-    static List<string> Finish(Recipe r, Job job, List<string> current, string root)
+    static List<string> Finish(Recipe r, Job job, List<string> current, string root, string? into)
     {
         var done = new List<string>();
         foreach (var c in current)
@@ -786,7 +792,7 @@ public static class Recipes
             if (IsUnder(c, root))
             {
                 var (dir, name) = FinalPlace(r, job.Inputs, c);
-                moved = Output.MoveInto(c, Output.DirFor(job.Place, dir), name);
+                moved = Output.MoveInto(c, into ?? Output.DirFor(job.Place, dir), name);
             }
             job.Outputs.Add(moved);
             done.Add(moved);

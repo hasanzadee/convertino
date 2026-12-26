@@ -125,7 +125,7 @@ public static class Catalog
     public static Pages Full(IReadOnlyList<string> files)
     {
         var p = Base(files);
-        return p with { Recipes = Convertino.Recipes.Petals(files, p), Plugins = Convertino.Plugins.Petals(files), More = [.. p.More, .. Handy.Petals(files)] };
+        return JobQueue.Mark(files, p with { Recipes = Convertino.Recipes.Petals(files, p), Plugins = Convertino.Plugins.Petals(files), More = [.. p.More, .. Handy.Petals(files)] });
     }
 
     static Pages Base(IReadOnlyList<string> files)
@@ -167,6 +167,8 @@ public static class Catalog
         [
             locked ? Editor("unlock", "Unlock", "unlock", "Remove the password") : null,
             single && !locked ? Editor("sign", "Sign", "sign", "Put your signature or stamp on it") : null,
+            Editor("pages", "Pages", "pages", "Arrange the pages"),
+            single ? Editor("certsign", "Certificate", "certsign", "Sign with a certificate") : null,
             single && PdfFacts.Of(files[0]).Form ? Editor("fillform", "Fill in", "form", "Fill in the form") : null,
             !locked && Searchable.Available ? Tool("searchable", "Searchable", "searchable", "Make a scan searchable", Searchable.Run) : null,
             locked ? null : Editor("lock", "Password", "lock", "Set a password"),
@@ -549,6 +551,12 @@ public static class Catalog
 
         if (Translate.Fits(files, conv) && Editor("translate", "Translate", "translate", "Translate into another language") is { } translate)
             (tools.Count > 0 ? tools : conv).Insert(0, translate);
+
+        if (Speak.Fits(files) && Speak.Offered && Editor("speak", "Read aloud", "speak", "Read it aloud into a sound file") is { } speak)
+        {
+            var ring = tools.Count > 0 ? tools : conv;
+            ring.Insert(ring.Count > 0 && ring[0].Id == "translate" ? 1 : 0, speak);
+        }
 
         if (CompareA(files) is { } compare)
         {

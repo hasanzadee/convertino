@@ -20,12 +20,19 @@ public sealed class ToastWindow : Window
     readonly IconView _icon = new() { Width = 20, Height = 20 };
     readonly Image _thumb = new() { Stretch = Stretch.UniformToFill };
     readonly TextBlock _title, _sub;
+    readonly ScrollViewer _scroll;
     readonly Border _bar, _track;
     readonly Button _folder, _close, _copy;
     readonly StackPanel _buttons;
     readonly Border _card;
+    /// <summary>Of the card itself, without the room for its shadow.</summary>
+    public double Tall { get; private set; } = CardH;
     readonly DispatcherTimer _life = new();
     bool _closing, _asking;
+    Button? _pause; // a batch's
+
+    public bool Gone => _closing;
+    public bool Asks => _asking;
 
     public ScreenPoint Anchor { get; init; }
     public Action? OnCancel { get; set; }
@@ -62,7 +69,8 @@ public sealed class ToastWindow : Window
         _sub = new TextBlock { FontSize = 12, Foreground = B(t.SubText), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) };
         _bar = new Border { Height = 4, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left, Width = 0, Background = t.AccentGradient() };
         _track = new Border { Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 7, 0, 0), Background = B(Skin.WithA(t.SubText, .16)), Child = _bar };
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0), Children = { _title, _sub, _track } };
+        _scroll = new ScrollViewer { Content = _sub, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, AllowAutoHide = false };
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0), Children = { _title, _scroll, _track } };
 
         _folder = IconButton("folder", L.T("Show in folder"));
         _folder.Click += (_, _) => { if (Outputs.Count > 0) Platform.Current.Reveal(Outputs[0]); Dismiss(); };
@@ -123,7 +131,7 @@ public sealed class ToastWindow : Window
 
     static bool IsInButton(Visual v)
     {
-        for (Visual? x = v; x != null; x = x.GetVisualParent()) if (x is Button) return true;
+        for (Visual? x = v; x != null; x = x.GetVisualParent()) if (x is Button or Avalonia.Controls.Primitives.ScrollBar) return true;
         return false;
     }
 
@@ -158,14 +166,49 @@ public sealed class ToastWindow : Window
         _sub.Text = sub;
         _sub.IsVisible = !string.IsNullOrEmpty(sub);
         _track.IsVisible = false;
+        if (_pause != null) _pause.IsVisible = false;
+        ToolTip.SetTip(_close, L.T("Close"));
+        ToolTip.SetTip(_card, null);
         _icon.Key = error ? "alert" : icon ?? "check";
         _icon.InvalidateVisual();
         if (error) _iconBox.Background = B(Skin.Current.Danger);
         if (thumb != null) _thumb.Source = thumb;
         _folder.IsVisible = Outputs.Count > 0;
         _copy.IsVisible = Outputs.Count > 0 && !error;
-        _life.Interval = TimeSpan.FromSeconds(seconds ?? (error ? 9 : 5));
+        Fit();
+        _life.Interval = TimeSpan.FromSeconds(Math.Max(seconds ?? (error ? 9 : 5), Math.Min(sub.Length / 14.0, 25)));
         _life.Start();
+    }
+
+    /// <summary>A batch's running card: a pause button before the x, which stops it; a click elsewhere hides the card.</summary>
+    public void SetBatch(Action pause)
+    {
+        _pause = IconButton("pause", L.T("Pause"));
+        _pause.Click += (_, _) => pause();
+        _buttons.Children.Insert(0, _pause);
+        ToolTip.SetTip(_close, L.T("Stop"));
+        ToolTip.SetTip(_card, L.T("Click to hide the card; the panel keeps the queue"));
+    }
+
+    public void Update(BatchLook look)
+    {
+        if (_closing || !Running) return;
+        _title.Text = look.Title;
+        _sub.Text = look.Line;
+        ToolTip.SetTip(_card, look.Line + "\n" + L.T("Click to hide the card; the panel keeps the queue"));
+        SetProgress(look.Progress);
+        if (_pause?.Content is not IconView icon || icon.Key == (look.Paused ? "play" : "pause")) return;
+        icon.Key = look.Paused ? "play" : "pause";
+        icon.InvalidateVisual();
+        ToolTip.SetTip(_pause, look.Paused ? L.T("Continue") : L.T("Pause"));
+    }
+
+    /// <summary>After <see cref="SetDone"/> with failures: what failed, and one button.</summary>
+    public void SetRetry(string text, Action click)
+    {
+        _folder.IsVisible = false;
+        _buttons.Children.Insert(0, TextButton(text, true, () => { click(); Dismiss(); }));
+        Fit(); // the button takes room from the text
     }
 
     /// <summary>A question with two answers that stays until answered; the text may take two lines.</summary>
@@ -176,8 +219,6 @@ public sealed class ToastWindow : Window
         _title.Text = title;
         _sub.Text = sub;
         _sub.IsVisible = !string.IsNullOrEmpty(sub);
-        _sub.TextWrapping = TextWrapping.Wrap;
-        _sub.MaxLines = 2;
         _track.IsVisible = false;
         _icon.Key = icon ?? "check";
         _folder.IsVisible = false;
@@ -187,7 +228,32 @@ public sealed class ToastWindow : Window
         if (tip != null) ToolTip.SetTip(_card, tip);
         _buttons.Children.Insert(0, TextButton(no, false, () => { answer(false); Dismiss(); }));
         _buttons.Children.Insert(0, TextButton(yes, true, () => { answer(true); Dismiss(); }));
+        // what is asked about stands in the title
+        _title.TextWrapping = TextWrapping.Wrap;
+        _title.MaxLines = 3;
+        Fit();
     }
+
+    /// <summary>
+    /// A text that is longer than its line makes the card taller, up to nine lines, and what is longer still can be scrolled: what
+    /// was left out or where a file went has to be readable, not end in dots. Short ones look as ever.
+    /// </summary>
+    void Fit()
+    {
+        var any = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        _sub.TextWrapping = TextWrapping.Wrap;
+        _scroll.MaxHeight = Most;
+        _buttons.Measure(any);
+        var room = new Size(CardW - 2 - 24 - 42 - 18 - _buttons.DesiredSize.Width, double.PositiveInfinity);
+        _title.Measure(room);
+        _sub.Measure(room);
+        Tall = Math.Max(CardH, Math.Ceiling(_title.DesiredSize.Height + Math.Min(Most, _sub.DesiredSize.Height)) + 22);
+        _card.Height = Tall;
+        Height = Tall + 20;
+        Toasts.Reflow();
+    }
+
+    const double Most = 9 * 16 + 2;
 
     static Button TextButton(string text, bool primary, Action click)
     {
@@ -233,25 +299,27 @@ public static class Toasts
     public static void Show(ToastWindow w)
     {
         Live.Add(w);
-        w.Position = Slot(w, Live.Count - 1);
+        Reflow();
         w.Show();
-        w.Position = Slot(w, Live.IndexOf(w));
+        Reflow();
         w.Opacity = 1;
     }
 
-    static PixelPoint Slot(ToastWindow w, int slot)
+    static (Services.CardStack.Card, double) Card(ToastWindow w)
     {
         var screens = (ScreensHost ?? w).Screens!;
         var s = screens.ScreenFromPoint(new PixelPoint(w.Anchor.X, w.Anchor.Y)) ?? screens.Primary;
         var work = s?.WorkingArea ?? new PixelRect(0, 0, 1920, 1080);
         double scale = s?.Scaling ?? 1;
-        int wpx = (int)Math.Round(w.Width * scale), hpx = (int)Math.Round(w.Height * scale);
-        int step = (int)Math.Round((ToastWindow.CardH + 10) * scale);
-        return new PixelPoint(work.Right - wpx - (int)(6 * scale), work.Bottom - hpx - (int)(6 * scale) - slot * step);
+        int Px(double x) => (int)Math.Round(x * scale);
+        return (new(new(work.X, work.Y, work.Width, work.Height), Px(ToastWindow.CardW), Px(w.Tall), Px(16), Px(10), w.Asks), scale);
     }
 
-    static void Reflow()
+    internal static void Reflow()
     {
-        for (int i = 0; i < Live.Count; i++) Live[i].Position = Slot(Live[i], i);
+        var cards = Live.Select(Card).ToList();
+        var at = Services.CardStack.Place([.. cards.Select(c => c.Item1)]);
+        // around the card is room for its shadow
+        for (int i = 0; i < Live.Count; i++) Live[i].Position = new(at[i].X - (int)Math.Round(10 * cards[i].Item2), at[i].Y - (int)Math.Round(10 * cards[i].Item2));
     }
 }

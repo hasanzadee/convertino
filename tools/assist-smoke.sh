@@ -170,7 +170,7 @@ wanted = [
     ('p.pdf', 'convert the 5 MB PDF to JPG', 'to-jpg'), ('p.png', 'convert to jpg and to webp', None), ('p.png', 'в jpg и в webp', None), ('p.png', 'jpg və webp et', None), ('p.png', 'jpg ve webp yap', None), ('p.png', 'delete it', None),
     ('p.pdf', 'split into single pages', 'split'), ('p.pdf', 'split it into separate pages', 'split'), ('p.pdf', 'раздели на отдельные страницы', 'split'), ('p.pdf', 'сделай из этого ворд', 'to-docx'), ('p.docx', 'сделай из него пдф', 'to-pdf'), ('p.pdf', 'bundan word yap', 'to-docx'),
     ('p.pdf', 'word to pdf', None), ('p.pdf', 'convert word to pdf', None), ('p.pdf', 'word-ü pdf-ə çevir', None), ('p.pdf', 'из ворда в пдф', None), ('p.docx', 'word to pdf', 'to-pdf'), ('p.pdf', 'pdf to word', 'to-docx'), ('p.docx', 'сделай из этого ворда пдф', 'to-pdf'),
-    ('p.png', 'read the text in this picture', None), ('p.png', 'resize to 800 px', None), ('p.pdf', 'delete page 2', None), ('p.pdf', 'удали страницу 2', None), ('p.pdf', 'set a password', None),
+    ('p.png', 'read the text in this picture', None), ('p.png', 'resize to 800 px', None), ('p.pdf', 'delete page 2', None), ('p.pdf', 'удали страницу 2', None), ('p.pdf', 'set a password', None), ('p.pdf', 'lock it with a password', None), ('p.pdf', 'remove the metadata from all pages', 'clean'), ('p.pdf', 'extract pages 2-4', None), ('p.docx', 'read it aloud', None),
     ('p.docx', 'translate to Russian and delete the original', None), ('p.png', "make it smaller, don't compress", None), ('p.png', 'ağ-qara etmə', None), ('p.png', 'make it gray. no', None), ('p.docx', 'переведи на русский и отправь Ане', None),
 ]
 two = {'p.pdf': {'en': [('the metadata', 'clean'), ('the page numbers', None), ('the text', None)], 'ru': [('метаданные', 'clean'), ('номера страниц', None), ('текст', None)], 'az': [('metadatanı', 'clean'), ('səhifə nömrələrini', None), ('mətni', None)], 'tr': [('konumu', 'clean'), ('sayfa numaralarını', None), ('metni', None)]},
@@ -185,11 +185,13 @@ mixed += [('p.png', t.format(d, n), {i}, True) for l in made for (d, i), n in it
 mixed += [('p.png', a + j + b, {x, y}, True) for l, j in (('en', ' and '), ('ru', ' и '), ('az', ' və '), ('tr', ' ve ')) for (a, x), (b, y) in itertools.permutations(made[l], 2)]
 if not os.environ.get('ASSIST_ALL'): mixed = mixed[::5]
 files = here()
+names = {'read the text in this picture': 'Text: ', 'resize to 800 px': 'Adjust: ', 'delete page 2': 'Pages: ', 'удали страницу 2': 'Pages: ', 'extract pages 2-4': 'Pages: ', 'set a password': 'Password: ', 'lock it with a password': 'Password: ', 'read it aloud': 'Read aloud: '}
 def dry(t):
     code, said = run('do', t[1], t[0], '--dry-run', '--engine', 'none'); return code, set(re.findall(r'\[([\w.-]+)\]', said)), said
 with concurrent.futures.ThreadPoolExecutor(6) as pool:
     for (f, words, steps), (code, got, said) in zip(wanted, pool.map(dry, wanted)):
         # what can't run here (a missing helper program) is refused, which is right too, as long as it isn't something else
+        if words in names: check(f'do: {words}: names the petal that does it', names[words] in said, said)
         check(f'do: {words} -> {steps or "not understood"}', (code == 1 and not got) if steps is None else code == 0 and got == set(steps.split()), said)
     wrong, refused = [], 0
     for (f, words, steps, whole), (code, got, said) in zip(mixed, pool.map(dry, mixed)):

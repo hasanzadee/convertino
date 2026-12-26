@@ -13,9 +13,12 @@ APP="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 GUI="${2:-}"
 D="$APP/Contents/MacOS/convertino"
 OUT="$PWD/mac-smoke"
-LOG="$HOME/Library/Application Support/Convertino/convertino.log"
 rm -rf "$OUT"; mkdir -p "$OUT"
 WORK="$(mktemp -d)"
+DATA="$HOME/Library/Application Support/Convertino"
+# on somebody's own Mac never the real settings; CI also tests what Finder starts, which knows nothing of this folder
+if [ -z "${CI:-}" ]; then DATA="$WORK/settings"; mkdir -p "$DATA"; export CONVERTINO_APPDATA="$DATA"; fi
+LOG="$DATA/convertino.log"
 cd "$WORK"
 
 step() { printf '\n\033[1;35m== %s\033[0m\n' "$*"; }
@@ -152,7 +155,7 @@ pkill -f "Convertino.app/Contents/MacOS/convertino" || true
 sleep 1
 
 step "app: menu-bar panel (demo activity), pick a theme in it"
-SETTINGS="$HOME/Library/Application Support/Convertino/settings.json"
+SETTINGS="$DATA/settings.json"
 from=$(($(wc -l < "$LOG") + 1))
 CONVERTINO_DEBUG=1 CONVERTINO_PANEL=demo "$D" >> "$OUT/app-stdout.txt" 2>&1 &
 sleep 6

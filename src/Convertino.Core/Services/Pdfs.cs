@@ -32,7 +32,7 @@ public static class Pdfs
     {
         var pages = await RenderPages(pdf, dpi, job.Token, progress);
         var stem = Path.GetFileNameWithoutExtension(src);
-        var dir = Path.GetDirectoryName(src)!;
+        var dir = Paths.HomeOf(src);
         string outDir = dir;
         if (pages.Count > 1)
         {
@@ -241,7 +241,7 @@ public static class Pdfs
         foreach (var src in job.Inputs)
         {
             var stem = Path.GetFileNameWithoutExtension(src);
-            var outDir = Paths.UniqueDir(Path.GetDirectoryName(src)!, $"{stem} (pages)");
+            var outDir = Paths.UniqueDir(Paths.HomeOf(src), $"{stem} (pages)");
             int count = 0;
             await Task.Run(() =>
             {
@@ -410,7 +410,7 @@ public static class Pdfs
         {
             var src = job.Inputs[f];
             var stem = Path.GetFileNameWithoutExtension(src);
-            var outDir = Paths.UniqueDir(Path.GetDirectoryName(src)!, $"{stem} (images)");
+            var outDir = Paths.UniqueDir(Paths.HomeOf(src), $"{stem} (images)");
             int count = 0;
             int fi = f;
             await Task.Run(() =>

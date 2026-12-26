@@ -99,7 +99,7 @@ static class DoWords
         (W.Extract, "extract|pull|get|read|прочита.*|прочти|вытащ.*|вытян.*|извле.*|достан.*|достать|al|oxu|oku"), (W.Save, "save|сохран.*|saxla|saxlayin|kaydet|kaydedin"),
         (W.Convert, "convert(ed|ing)?|conversion|turn(ed|ing)?|resiz(e|ing)|mak(e|ing)|export(ing)?|change|changing|transform|put|do|doing|конверт.*|преврат.*|сдела.*|преобраз.*|перегон.*|экспорт.*|cevir|cevirin|cevirmek|cevrilsin|cevirib|et|edin|ele|eyle|eleyin|etmek|yarat|donustur|donusturun|donusturmek|yap|yapin|yapmak|olsun|hazirla"),
         (W.Translate, "translat(e|ion|ing)|переве(ди|сти|дите)|перевод.*|tercume"),
-        (W.Put, "add|insert|добав.*|постав.*|налож.*|elave|qoy|qoyun|ekle|ekleyin|koy|koyun"),
+        (W.Put, "add|insert|set|добав.*|постав.*|налож.*|elave|qoy|qoyun|ekle|ekleyin|koy|koyun"),
         (W.Small, "small(er|est)?|compress(ed|ing|ion)?|shrink(ing)?|reduc(e|ing|tion)|lighter|lighten|squeeze|less|сжа(ть|той|тый|тое|ти[еяю]|тием)|сжим.*|сожм.*|уменьш.*|поменьше|меньше|меньш(ий|его|им)|менее|полегче|легче|облегч.*|ужать|ужм.*|ужим.*|kicilt|kiciltmek|kiciltin|kicik|kicikdir|balaca|balacalasdir|sixisdir|sixisdirmaq|sixisdirin|sixlasdir|six|azalt|azaltmaq|yungul|yungulles(dir|dirmek|dirin)?|kucult|kucultun|kucultmek|kucuk|sikistir|sikistirin|sikistirmak|azaltin|hafif|hafiflet|dusur|dusurun|indir"),
         (W.Big, "big(ger)?|enlarg(e|ing|ement)|upscal(e|ing)|sharp(er)?|увелич.*|побольше|четче|резче|крупнее|boyutmek|boyut_|boyuk|boyudun|buyut|buyutun|buyuk|keskinlesdir|netlestir"),
         (W.Size, "size|weight|weigh|weighs|размер.*|вес(а|у|ом|ить)?|объем.*|olcu.*|hecm.*|ceki.*|boyut.*"),
@@ -111,7 +111,7 @@ static class DoWords
         (W.Split, "split(ting)?|раздел.*|разбей|разбить|разбейте|bol|bolun|ayir|ayirin"), (W.Page, "pages?|страниц.*|постранично|sehife.*|sayfa.*"),
         (W.Square, "square|квадрат.*|kvadrat.*|kare"), (W.Loud, "louder|loudness|volume|normali[sz]e|громк.*|громче|нормализ.*"), (W.Silence, "silence|тишин.*|пауз.*|sessizlik.*|sukut.*"),
         (W.Zip, "zip|archive|зип.*|архив(е|а|ом)?|заархив.*|запак.*|arxiv|arxive|arxivle|arsiv|arsive|arsivle"), (W.Unzip, "unzip|unpack|распак.*|разархив.*"),
-        (W.Hand, "crop|обреж.*|обреза.*|кадрир.*|kirp|kirpin|sign|signature|подпиши.*|подпис.*|imzala|imza|password|парол.*|запарол.*|parol.*|sifre.*|rename|переимен.*|adjust|brighter|ярче|светлее|annotate"),
+        (W.Hand, "crop|обреж.*|обреза.*|кадрир.*|kirp|kirpin|sign|signature|подпиши.*|подпис.*|imzala|imza|lock|protect|encrypt|защит.*|зашифр.*|qoru|koru|sifrele.*|aloud|вслух|озвуч.*|ucadan|seslendir.*|password|парол.*|запарол.*|parol.*|sifre.*|rename|переимен.*|adjust|brighter|ярче|светлее|annotate"),
         (W.Pic, "pictures?|images?|photos?|фот.*|картин.*|изображен.*|снимк.*|снимок|sekil.*|foto.*|resim.*|resm.*|goruntu.*|sekl.*"),
         (W.To, "to|into|as|in|on|в|во|на|как"), (W.From, "=from|from|с|со|из|от"), (W.By, "by"), (W.With, "with"), (W.The, "the|this|these|those|my|эт[а-я]+|мо(й|е|и|ю|его|их)|bu|menim"),
         (W.Bit, "bit|little|slightly|немного|чуть|biraz|bir.?az"),
@@ -435,6 +435,7 @@ static class DoWords
                 if (Has(W.Silence)) Add(27, ["trim"], [W.Silence]);
                 // "page 2", not "from all pages"
                 if (kind == Kind.Pdf && all.Where(t => t.Word == W.Page && (done.Count == 0 || Nth(Next(t)))).ToList() is { Count: > 0 } pages) { hand.Add("pages"); pages.ForEach(Take); foreach (var t in all.Where(Nth)) used.Add(t); }
+                else if (done.Count > 0) Use(W.Page);
                 if (done.Count > 0) { Use(W.Remove, W.Thing); if (kind == Kind.Image) Use(W.Pic); }
                 foreach (var t in all.Where(t => t.Word == W.Format && exts.Contains(t.Value!) && (Close(t)?.Word is W.From or W.To))) used.Add(t);
                 foreach (var t in all.Where(t => !used.Contains(t)))
@@ -488,6 +489,7 @@ static class DoWords
             }
             if (Has(W.Speech)) Add(40, ["to-txt"], [W.Speech], W.Sound, W.Text, W.Convert);
             if (Has(W.Unzip)) Add(5, ["extract"], [W.Unzip], W.Zip);
+            if (kind == Kind.Pdf && Has(W.Extract) && all.Any(t => t.Word == W.Page && Nth(Next(t)))) { hand.Add("pages"); foreach (var t in all.Where(t => t.Word is W.Extract or W.Page || Nth(t))) Take(t); }
             if (Has(W.Split)) Add(65, ["split"], [W.Split], W.Page);
 
             // which language it is to be in, and which it is in
@@ -554,6 +556,7 @@ static class DoWords
                 hand.Add(ByHand(t.Text, kind));
                 Take(t);
                 Use(W.Put, W.Convert);
+                if (hand[^1] == "speak") Use(W.Extract, W.Text); // "read the text aloud"
             }
             // a bare "make" beside something understood says nothing more; alone it is a question
             if (done.Count > 0) Use(W.Convert);
@@ -615,7 +618,7 @@ static class DoWords
     const string Lang = "translate-";
 
     static string ByHand(string word, Kind kind) => Regex.IsMatch(word, "^(crop|обр|кадр|kirp)") ? kind is Kind.Video or Kind.Audio ? "cutvideo" : "crop" : Regex.IsMatch(word, "^(sign|подпис|подпиш|imza)") ? "sign"
-        : Regex.IsMatch(word, "^(password|парол|запарол|parol|sifre)") ? "lock" : Regex.IsMatch(word, "^(rename|переимен)") ? "rename" : word == "=watermark" ? "watermark" : word == "=idphoto" ? "idphoto" : word == "annotate" ? "annotate" : "adjust";
+        : Regex.IsMatch(word, "^(password|парол|запарол|parol|sifre|lock|protect|encrypt|защит|зашифр|qoru|koru)") ? "lock" : Regex.IsMatch(word, "^(rename|переимен)") ? "rename" : Regex.IsMatch(word, "^(aloud|вслух|озвуч|ucadan|seslendir)") ? "speak" : word == "=watermark" ? "watermark" : word == "=idphoto" ? "idphoto" : word == "annotate" ? "annotate" : "adjust";
 
     static Token Read(string raw)
     {

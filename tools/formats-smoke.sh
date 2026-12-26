@@ -7,6 +7,7 @@ export CONVERTINO_NO_OFFICE=1 CONVERTINO_LANG=en
 BIN="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 cd "$W"
+CONVERTINO_APPDATA="$W/appdata"; mkdir -p "$CONVERTINO_APPDATA"; if command -v cygpath > /dev/null; then CONVERTINO_APPDATA="$(cygpath -w "$CONVERTINO_APPDATA")"; fi; export CONVERTINO_APPDATA # never the real settings
 fail() { echo "FAIL: $*"; exit 1; }
 conv() { "$BIN" convert "$1" --to "$2" || fail "$1 -> $2"; [ -s "$3" ] || fail "$1 -> $2: no $3"; echo "ok   $1 -> $3"; }
 pdf() { conv "$1" pdf "$2"; [ "$(head -c 5 "$2")" = "%PDF-" ] || fail "$2 isn't a PDF"; }

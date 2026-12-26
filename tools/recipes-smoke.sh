@@ -101,14 +101,16 @@ echo "$out"; echo "$out" | grep -q "stopped at step 2"
 test ! -e "photo (Boom).webp"
 no_work_left
 
+# the log has the path as the system writes it: C:\… on Windows, where $W is /tmp/…
+echoed() { local p="$1"; if command -v cygpath > /dev/null; then p="$(cygpath -m "$p")"; fi; tr '\\' / < "$CONVERTINO_APPDATA/convertino.log" > echoed.log; grep -qF "echoed $p" echoed.log; }
 echo "== a last step that makes no file gets the real files; nothing changed, nothing made"
 "$C" recipe add Webp-echo --steps to-webp,cmd-echo
 "$C" recipe run Webp-echo photo.png
 test -s "photo (Webp-echo).webp"
-grep -q "echoed $W/photo (Webp-echo).webp" "$CONVERTINO_APPDATA/convertino.log" || fail "the last step didn't get the final file"
+echoed "$W/photo (Webp-echo).webp" || fail "the last step didn't get the final file"
 "$C" recipe add Echo-only --steps cmd-echo --for png
 "$C" recipe run Echo-only photo.png
-grep -q "echoed $W/photo.png" "$CONVERTINO_APPDATA/convertino.log" || fail "a recipe that changes nothing didn't hand on the original"
+echoed "$W/photo.png" || fail "a recipe that changes nothing didn't hand on the original"
 test ! -e "photo (Echo-only).png"
 "$C" recipe add Webp --steps to-webp
 cp "photo (Web-ready).webp" again.webp

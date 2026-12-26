@@ -9,6 +9,7 @@ BIN="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 SPEECH="${SPEECH:+$(cd "$(dirname "$SPEECH")" && pwd)/$(basename "$SPEECH")}"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 cd "$W"
+if [ -z "${CONVERTINO_APPDATA:-}" ]; then CONVERTINO_APPDATA="$W/appdata"; mkdir -p "$CONVERTINO_APPDATA"; if command -v cygpath > /dev/null; then CONVERTINO_APPDATA="$(cygpath -w "$CONVERTINO_APPDATA")"; fi; export CONVERTINO_APPDATA; fi # never the real settings
 PY="$(command -v python3 || command -v python)"
 fail() { echo "FAIL: $*"; exit 1; }
 run() { local id="$1"; shift; "$BIN" run "$id" "$@" || fail "$id $*"; }

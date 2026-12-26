@@ -3,7 +3,7 @@ namespace Convertino.Services;
 /// <summary>Dev: what the pictures of the assistant's windows are made with.</summary>
 public static class AssistSamples
 {
-    public static readonly string[] Requests = ["under 5 MB, without the GPS, in black and white", "поменьше, в чёрно-белом и убери метаданные", "make it look like a painting by the sea"];
+    public static readonly string[] Requests = ["under 5 MB, without the GPS, in black and white", "поменьше, в чёрно-белом и убери метаданные", "make it look like a painting by the sea", "black and white, as a PDF with a password"];
 
     public static readonly (string? Question, Asking.Reply Reply)[] Talk =
     [

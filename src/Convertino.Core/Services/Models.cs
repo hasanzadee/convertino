@@ -64,6 +64,8 @@ public static class Models
         .. Llama.Catalog(),
         // one per language, for Translate
         .. LocalTranslator.Packs,
+        // the better voices of Read aloud
+        .. NeuralVoices.Packs,
     ];
 
     public static Model Get(string id) => All.First(m => m.Id == id);

@@ -15,7 +15,7 @@ public static class Cli
     public static readonly string Version = typeof(Cli).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
     public static bool IsCommand(string[] args) =>
-        args.Length > 0 && args[0] is "convert" or "run" or "pdf" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "rename" or "send" or "receive" or "plugin" or "petals" or "lang-check" or "media" or "translate" or "do" or "ask" or "photo-selftest" or "update" or "--help" or "-h" or "help" or "--version" or "-v" || AsksHelp(args);
+        args.Length > 0 && args[0] is "convert" or "run" or "pdf" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "rename" or "send" or "receive" or "plugin" or "petals" or "queue" or "lang-check" or "media" or "translate" or "speak" or "do" or "ask" or "photo-selftest" or "record-selftest" or "update" or "--help" or "-h" or "help" or "--version" or "-v" || AsksHelp(args);
 
     /// <summary>--help after a command explains it and does nothing else, whatever else is there.</summary>
     static bool AsksHelp(string[] args) => args.Skip(1).Any(a => a is "--help" or "-h");
@@ -24,8 +24,8 @@ public static class Cli
     {
         string? usage = command switch
         {
-            "pdf" => PdfCli.Usage, "media" => MediaCli.Usage, "translate" => TranslateCli.Usage, "do" => AssistCli.DoUsage, "ask" => AssistCli.AskUsage, "recipe" => RecipeUsage, "watch" => WatchUsage,
-            "clip" => ClipUsage, "fetch" => FetchUsage, "petals" => Layouts.Usage, "plugin" => Plugins.Usage, "send" or "receive" => Services.PhoneShare.Usage,
+            "pdf" => PdfCli.Usage + PdfPagesCli.Usage, "media" => MediaCli.Usage, "translate" => TranslateCli.Usage, "speak" => SpeakCli.Usage, "do" => AssistCli.DoUsage, "ask" => AssistCli.AskUsage, "recipe" => RecipeUsage, "watch" => WatchUsage,
+            "clip" => ClipUsage, "fetch" => FetchUsage, "queue" => QueueCli.Usage, "petals" => Layouts.Usage, "plugin" => Plugins.Usage, "send" or "receive" => Services.PhoneShare.Usage,
             "rename" => Services.Renames.Usage, "update" => "usage: convertino update [--check]   install the latest release (--check: only look)", _ => null,
         };
         if (usage != null) o.WriteLine(usage); else Help(o);
@@ -40,7 +40,7 @@ public static class Cli
             if (AsksHelp(args)) { HelpFor(args[0], o); return 0; }
             // --out <place> for convert, run and recipe run: where results go (default: next to the original)
             string? outPlace = null;
-            if (args[0] is "convert" or "run" or "pdf" or "translate" or "do" || args is ["recipe", "run", ..])
+            if (args[0] is "convert" or "run" or "pdf" or "translate" or "speak" or "do" || args is ["recipe", "run", ..])
             {
                 int at = Array.IndexOf(args, "--out");
                 if (at > 0)
@@ -58,6 +58,7 @@ public static class Cli
             {
                 case "update":
                 {
+                    if (Packaged.Is) { Console.WriteLine(Updates.StoreText); return 0; }
                     var r = await Updates.Latest();
                     if (r == null) { Console.Error.WriteLine("error: couldn't reach GitHub"); return 1; }
                     if (r.Version <= Updates.Current) { Console.WriteLine($"{Version} is the latest version"); return 0; }
@@ -116,6 +117,9 @@ public static class Cli
                     return await AssistCli.Do(args[1..], o, outPlace);
                 case "ask":
                     return await AssistCli.Ask(args[1..], o);
+                case "record-selftest": return await RecordTest.Run(args[1..]);
+                case "speak":
+                    return await SpeakCli.Run(args[1..], o, outPlace);
                 case "watch":
                     return await Watch(args.Skip(1).ToArray(), o);
                 case "preview":
@@ -126,10 +130,12 @@ public static class Cli
                     return await FetchUrl(args.Skip(1).ToArray(), o);
                 case "clip":
                     return await Clip(args.Skip(1).ToArray(), o);
+                case "queue":
+                    return await QueueCli.Command(args[1..], o);
                 case "petals":
                     return Layouts.Command(args[1..], o);
                 case "plugin":
-                    return Plugins.Command(args[1..], o);
+                    return await Plugins.Command(args[1..], o);
                 case "send" or "receive":
                     return await Services.PhoneShare.Command(args, o);
                 case "rename":
@@ -163,6 +169,7 @@ public static class Cli
     /// <summary>Results stay next to the original unless --out (or the recipe itself) says otherwise: the panel's "Save results" is for drops.</summary>
     internal static async Task<int> RunJob(PetalAction action, List<string> files, TextWriter o, string? outPlace)
     {
+        if (action.PerFile && files.Count > 1) return await QueueCli.Run(action, files, o, Output.For(action, Output.Beside, outPlace));
         // Ctrl+C cancels like the card's button does, so nothing half-made stays behind; a second one ends it at once
         using var stop = new CancellationTokenSource();
         ConsoleCancelEventHandler h = (_, e) => { e.Cancel = !stop.IsCancellationRequested; stop.Cancel(); };
@@ -511,7 +518,7 @@ public static class Cli
             Command line:
               convertino convert <files…> --to <format>    e.g. convertino convert IMG_1234.HEIC --to jpg
               convertino run <action> <files…>             e.g. convertino run compress *.png
-              convertino pdf lock|unlock|sign|watermark|form …  passwords, signatures, watermarks and forms (see: convertino pdf --help)
+              convertino pdf lock|unlock|sign|pages|watermark|form …  passwords, signatures, watermarks and forms (see: convertino pdf --help)
               convertino actions <files…>                  list what's possible for these files
               convertino watch <folder> --to <format>      convert every new file in a folder (also: watch add|list|remove)
               convertino preview <images…> [--full]        what each petal would give: estimated, then exact sizes
@@ -519,6 +526,7 @@ public static class Cli
               convertino recipe add <name> --steps a,b,c   chain petals into one, e.g. --steps fithd,to-webp,meta
                                                            (also: recipe list|remove|run; custom commands: recipes.json)
               … --out <subfolder|full path>                convert, run, recipe run: put results there (default: next to the original)
+              convertino queue list|pause|resume|cancel|retry   big batches: what is running, was cut short or has failures
               convertino fetch <url> [--to <format>]       download into Downloads (http, https, data:), then convert
               convertino clip [--to <format>] [--out <dir>] save what's on the clipboard (a picture, text or copied files)
               convertino run fit-20 <files…>               make a video, photo or PDF fit into 20 MB (any number)
@@ -526,6 +534,7 @@ public static class Cli
               convertino translate <files…> --to ru [--as pdf]   the same file in another language ("convertino translate --help")
               convertino do "under 5 MB, as a PDF" <files…>   say what you want, see the steps, run them ("convertino do --help")
               convertino ask <file> "question"   an answer from a document, with its place ("convertino ask --help")
+              convertino speak <files…> [--to mp3]              a document, book, page or subtitles read aloud into a sound file ("convertino speak --help")
               convertino rename <files…> --pattern "{"{taken}_{n:3}"}" new names for many files; shows them first, --apply does it, --undo takes it back
               convertino send <files…>                     a QR code and address to fetch these files with a phone on the same Wi-Fi
               convertino receive [--to <folder>]           the other way: an upload page for the phone, saved to Downloads/Convertino

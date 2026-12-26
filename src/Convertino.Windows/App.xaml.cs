@@ -24,6 +24,7 @@ public partial class App : Application
     {
         base.OnStartup(e);
         Platform.Current = new WinPlatform();
+        Recorder.BuiltIn = (path, w, h, sound) => new MfWriter(path, w, h, sound);
 
         if (Cli.IsCommand(e.Args))
         {
@@ -50,6 +51,26 @@ public partial class App : Application
             var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
             enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
             using (var fs = System.IO.File.Create(System.IO.Path.Combine(e.Args[1], "wallpaper.png"))) enc.Save(fs);
+            Shutdown();
+            return;
+        }
+
+        if (e.Args.Length == 3 && e.Args[0] == "--packaged-selftest") // from, to: what a first start of the Store copy takes over
+        {
+            AttachConsole(-1);
+            Console.WriteLine($"packaged {Packaged.Is}, real {Packaged.Real}, imported {Packaged.FirstStart(System.IO.Path.GetFullPath(e.Args[1]), System.IO.Path.GetFullPath(e.Args[2]))}");
+            Console.WriteLine($"says: {Packaged.AboutOtherCopy(System.IO.Path.GetFullPath(e.Args[2]), false)}");
+            Console.WriteLine($"panel: {Packaged.NotTakenThere(System.IO.Path.GetFullPath(e.Args[2]))}");
+            Shutdown();
+            return;
+        }
+
+        if (e.Args.Length == 3 && e.Args[0] == "--set" && Environment.GetEnvironmentVariable("CONVERTINO_APPDATA") is { Length: > 0 }) // a setting changed as the panel does it
+        {
+            Settings.Load();
+            var p = typeof(Settings).GetProperty(e.Args[1])!;
+            p.SetValue(Settings.Current, System.ComponentModel.TypeDescriptor.GetConverter(p.PropertyType).ConvertFromInvariantString(e.Args[2]));
+            Settings.Current.Save();
             Shutdown();
             return;
         }
@@ -94,6 +115,21 @@ public partial class App : Application
         }
 
         // the setup's uninstaller takes the right-click menu out with this
+        if (e.Args.Length >= 2 && e.Args[0] == "--record-snapshot")
+        {
+            Settings.Load();
+            await DevRecord.Snapshot(System.IO.Path.GetFullPath(e.Args[1]), e.Args.Length > 2 ? e.Args[2] : "Mocha");
+            Shutdown();
+            return;
+        }
+
+        if (e.Args.Length == 2 && e.Args[0] == "--record-selftest")
+        {
+            AttachConsole(-1);
+            Shutdown(await DevRecord.RecordSelfTest(System.IO.Path.GetFullPath(e.Args[1])) ? 0 : 1);
+            return;
+        }
+
         if (e.Args is ["--explorer-menu", "remove" or "selftest"])
         {
             AttachConsole(-1);
@@ -136,6 +172,16 @@ public partial class App : Application
             Theme.Apply(e.Args.Length > 2 ? e.Args[2] : "Mocha");
             Dev.Snapshot(e.Args[1], e.Args.Length > 3 ? e.Args[3] : "img", e.Args.Length > 4 ? int.Parse(e.Args[4]) : 2,
                 e.Args.Length > 5 ? e.Args[5] : null, e.Args.Length > 6 ? e.Args[6] : null);
+            Shutdown();
+            return;
+        }
+
+        if (e.Args.Length >= 2 && e.Args[0] == "--queue-snapshot")
+        {
+            Settings.Load();
+            Theme.Apply(e.Args.Length > 2 ? e.Args[2] : Settings.Current.Theme);
+            if (e.Args.Length > 3) L.Use(e.Args[3]);
+            DevQueue.Snapshot(System.IO.Path.GetFullPath(e.Args[1]));
             Shutdown();
             return;
         }
@@ -236,7 +282,7 @@ public partial class App : Application
             ? e.Args.Skip(1).Select(System.IO.Path.GetFullPath).Where(p => System.IO.File.Exists(p) || System.IO.Directory.Exists(p)).ToArray()
             : [];
         // "Convertino.exe menu --clipboard" / "--capture": the same as the shortcuts, for launchers and mouse buttons
-        if (e.Args is ["menu", "--clipboard" or "--capture"]) menuFiles = [e.Args[1]];
+        if (e.Args is ["menu", "--clipboard" or "--capture" or "--record"]) menuFiles = [e.Args[1]];
         // "menu --shelf [files]" and, from Explorer's right-click menu, "menu --do <petal> <file>"
         else if (e.Args is ["menu", "--shelf", ..]) menuFiles = ["--shelf", .. menuFiles];
         else if (e.Args is ["menu", "--do", var petal, ..]) menuFiles = menuFiles.Length > 0 ? ["--do", petal, .. menuFiles] : [];
@@ -248,7 +294,8 @@ public partial class App : Application
         }
         if (!first)
         {
-            _wake.Set(); // already running: just pop the flyout there
+            // at sign-in both a normal copy and the Store's may start: the second one leaves without opening the panel
+            if (!StoreStart.AtSignIn()) _wake.Set(); // already running: just pop the flyout there
             Shutdown();
             return;
         }
@@ -263,10 +310,11 @@ public partial class App : Application
 
         Settings.Load();
         Theme.Apply(Settings.Current.Theme);
-        Log.Info($"Convertino {Cli.Version} starting");
+        Log.Info($"Convertino {Cli.Version} starting{(Packaged.Is ? " (Store)" : "")}");
         Images.WarmUp();
         Task.Run(Renames.Recover); // a rename the power cut in half
         _ = Task.Run(Services.Llama.Sweep); // a model left running when the app was killed
+        _ = Task.Run(() => { HalfMade.Sweep(); Recordings.Recover((title, text) => Dispatcher.BeginInvoke(() => Shortcuts.Card(title, text, "record"))); }); // a recording it cut short
 
         _input = new GlobalInput(Dispatcher);
         _input.Start();
@@ -301,12 +349,30 @@ public partial class App : Application
             });
         }
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, UpdateCards.Start);
+        JobQueue.AppStarted(); // batches a crash or a restart cut short: asks, starts nothing
+        if (Packaged.Is && Packaged.NormalCopyThere && Packaged.AboutOtherCopy(Paths.AppData, Settings.Current.OtherCopySaid) is { } about)
+        {
+            if (Packaged.OtherCopySaid(Paths.AppData))
+            {
+                Settings.Current.OtherCopySaid = true;
+                Settings.Current.Save();
+            }
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+            {
+                var t = Toasts.Create(Win32.Cursor);
+                t.OnClick = () => Shell.Open("ms-settings:appsfeatures");
+                t.SetDone(L.T("Two copies of Convertino"), about, AppIcon.Render(84), "");
+                t.Wrap();
+                Toasts.Show(t);
+            });
+        }
     }
 
     void Menu(IReadOnlyList<string> files)
     {
         if (files is ["--clipboard"]) _shortcuts?.Clipboard();
         else if (files is ["--capture"]) _shortcuts?.Capture(delayMs: 0);
+        else if (files is ["--record"]) _shortcuts?.Record();
         else if (files is ["--shelf", ..]) { Shelf.Add(files.Skip(1)); ShelfWindow.Open(); }
         else if (files is ["--do", var id, ..]) Gather(id, files.Skip(2));
         else _overlay?.Menu(files);
@@ -335,6 +401,8 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        JobQueue.Shutdown();
+        RecordSession.FinishNow();
         _shortcuts?.Dispose();
         _input?.Dispose();
         _tray?.Dispose();
