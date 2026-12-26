@@ -262,7 +262,7 @@ public static class Docs
             var id = i.A("href").TrimStart('#');
             if (!pics.TryGetValue(id, out var b)) return Lost(id);
             var ext = b.A("content-type") switch { "image/png" => "x.png", "image/gif" => "x.gif", _ => "x.jpg" };
-            try { return Inline(ext, Convert.FromBase64String(b.Value)) is { } u ? $"<img src=\"{u}\">" : Lost(id); } catch (FormatException) { return Lost(id); }
+            try { return Inline(ext, Convert.FromBase64String(b.Value)) is { } u ? $"<img src=\"{u}\">" : Lost(id); } catch { return Lost(id); }
         }
         string Node(XNode n, int level) => n switch
         {

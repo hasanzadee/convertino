@@ -194,8 +194,7 @@ rows += [b'\0' * (20 * i + 20) + b'\xff' * (W8 - 20 * i - 20) for i in range(3) 
 pictures('tables.pdf', [(word(4), [(400, 700, 120, 60, 127 + 8 * i, 8)]) for i in range(3)])
 pictures('stamp.pdf', [([(60, 815, -9, 'Received by the registry on the third of March, number 12345')], strips)])
 pictures('small.pdf', [(word(14), [(60, 300, 100, 17, 0, 127)])])
-cut = [k for k in range(0, 127, 8)]
-pictures('lines.pdf', [([(60, 815, 9, 'Page of thin lines')], [(20, 700 - 9 * i, 555, 5, k, min(6, 127 - k)) for i, k in enumerate(cut)])])
+pictures('lines.pdf', [([(60, 815, 9, 'Page of thin lines')], [(60, 700 - 12 * i, 150, 6.9, (28, 79)[i % 2], 35) for i in range(16)])])
 with zipfile.ZipFile('lost.docx', 'w') as z:
     src = zipfile.ZipFile('pics.docx')
     for n in src.namelist():
@@ -251,7 +250,8 @@ sees strips.pdf "parts of 1 page"; has strips.pdf "Case 1:24-cv-00512 Document 3
 n="$(grep -ci "scanned page says" strips.pdf.said || true)"; [ "$n" = 0 ] || [ "$n" = 8 ] || fail "$n of 8 strips of a scan are read"
 for x in tables.pdf:3; do reads "${x%:*}"; [ "$(grep -c "${x#*:} pictures without readable text" "${x%:*}.left")" = 1 ] || { cat "${x%:*}.said" "${x%:*}.left"; fail "${x%:*} has ${x#*:} different pictures"; }; echo "ok   ${x%:*}: other pictures at the same place count"; done
 sees stamp.pdf "part of 1 page\|1 page without"; sees small.pdf "1 picture without readable text"
-reads lines.pdf; grep -q "picture\|page" lines.pdf.left || [ "$(wc -w < lines.pdf.said)" -gt 8 ] || { cat lines.pdf.said; fail "a page of thin pictures is lost without a word"; }; echo "ok   lines.pdf: $(tr -d '\r' < lines.pdf.left)"
+reads lines.pdf; n=$(tr -s ' \r' '\n\n' < lines.pdf.said | grep -c "scanned\|harbour")
+[ "$n" -ge 14 ] || { cat lines.pdf.said lines.pdf.left; fail "only $n of 16 lines, each a picture of its own, are read"; }; echo "ok   lines.pdf: $n of 16 lines that are pictures"
 same lost.docx "Before the pictures."; left lost.docx "Left out: 5 pictures without readable text"
 same lost.epub "One Before. After."; left lost.epub "Left out: 1 picture without readable text"
 same marks.html "A first note, then π(r+1)² and 1024² tiles and this again."; left marks.html "Left out: 3 marks of notes"
