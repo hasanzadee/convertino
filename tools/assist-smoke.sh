@@ -250,6 +250,12 @@ check('data: the model helps', code == 0 and field(s, 'Total')[0] == 135 and fie
 check('data: what is not in the text is left out', not field(s, 'VAT')[0] and field(s, 'Number')[0] != '120' and not any('crown' in r['name'] or r['sum'] == 99 for r in lines(s)), s)
 check('data: what the model filled in is marked in its cells', field(s, 'Total')[1] and any('tiny' in str(v[0]) for r in s for v in r.values()), s)
 os.remove('odd (data).xlsx')
+# two totals under labels the rules don't know: what the model fills in elsewhere must not take the mark off the total
+invoice('levy.pdf', H[:3], [top, B, N], [('Total before levy', '35.00'), ('Plus levy', '7.00'), ('Total with levy', '42.00')])
+code, said = answer({'seller': '', 'document_number': '0123456789', 'currency': '', 'total': '35.00', 'vat': '', 'lines': []}, 'run', 'data-xlsx', 'levy.pdf'); s = book('levy (data).xlsx')['Data']; os.remove('levy (data).xlsx')
+check('data: the model leaves the doubt about the total standing', field(s, 'Total') == (35, True), s)
+code, said = answer({'seller': '', 'currency': '', 'total': '35.00', 'vat': '7.00', 'lines': []}, 'run', 'data-xlsx', 'levy.pdf'); s = book('levy (data).xlsx')['Data']; os.remove('levy (data).xlsx'); os.remove('levy.pdf')
+check('data: with the tax from the model, the total that includes it, marked', field(s, 'Total') == (42, True) and field(s, 'VAT') == (7, True), s)
 for what, how in {'garbage': 'what a nice invoice', 'an error': 500, 'an endless answer': 'endless', 'odd types': {'seller': ['a'], 'total': {'x': 1}, 'lines': [1, None, {'name': 5}]}}.items():
     code, said = answer(how, 'run', 'data-xlsx', 'bolt.pdf', '--out', 'out'); s = glob.glob('out/*.xlsx'); check(f'data: the model answers with {what}: the rules stay', code == 0 and len(s) == 1 and field(book(s[0])['Data'], 'Total')[0] == 574.8, said); os.remove(s[0])
 

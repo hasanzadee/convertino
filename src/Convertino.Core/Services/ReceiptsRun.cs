@@ -153,7 +153,10 @@ public static partial class Receipts
             else if (p.Total == null && other.Total != null) { p.Total = other.Total; mine.Add("total"); }
         }
         if (p.Vat == null && N(S("vat", 40)) is { } vat && !(p.Total is { } t && vat.Value >= t.Value) && !Regex.IsMatch(Fold(all), @"без\s*ндс")) { p.Vat = vat; mine.Add("vat"); }
-        foreach (var k in new[] { "total", "vat", "net" }) p.Notes.Remove(k);
+        // a doubt goes only with the value it was about: "the paper also says 5 465,56" still holds when the model filled in something else
+        foreach (var k in mine) p.Notes.Remove(k);
+        // with the tax known, another of the printed totals may be the one that adds up
+        if (mine.Contains("vat") && !mine.Contains("total") && p.Total is { } before) { p.Notes.Remove("total"); Total(p); if (p.Total?.Value != before.Value) mine.Add("total"); }
         Check(p);
         Doubts(p);
         foreach (var k in mine) p.Doubt(k, said);
