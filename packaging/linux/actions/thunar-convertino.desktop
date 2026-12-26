@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Convertino
+Icon=convertino
+Exec=convertino menu %F
+TryExec=convertino

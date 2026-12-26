@@ -6,6 +6,19 @@ public static class Jobs
     /// <param name="ready">The flower's run of this petal, if it already started one while the petal was hovered (<see cref="Preview"/>).</param>
     public static async Task Start(PetalAction action, IReadOnlyList<string> files, ScreenPoint where, Preview.Handoff? ready = null)
     {
+        Interlocked.Increment(ref _running);
+        try { await Work(action, files, where, ready); }
+        finally { Interlocked.Decrement(ref _running); }
+    }
+
+    static int _running;
+
+    /// <summary>A petal is at work, whether or not its card is still open: the app may not start itself again now.</summary>
+    public static bool Working => Volatile.Read(ref _running) > 0;
+
+    static async Task Work(PetalAction action, IReadOnlyList<string> files, ScreenPoint where, Preview.Handoff? ready)
+    {
+        if (ready == null && await JobQueue.Start(action, files, where)) return; // hundreds of files, each on its own: a batch
         var ui = Platform.Current.Ui;
         var cts = new CancellationTokenSource();
         IJobView? view = null;
@@ -104,17 +117,22 @@ public static class Jobs
         return job;
     }
 
-    public static string Friendly(Exception ex)
+    /// <summary>What went wrong, for the person, in the UI language.</summary>
+    public static string Friendly(Exception ex) => Cut(L.Saved(Reason(ex)));
+
+    static string Cut(string msg) => msg.Length > 140 ? msg[..140] + "…" : msg;
+
+    /// <summary>The same in English, for a list that is kept (shown through <see cref="L.Saved"/>). Exceptions carry English: it's what the log gets.</summary>
+    internal static string Reason(Exception ex)
     {
         var e = ex is AggregateException ae && ae.InnerException != null ? ae.InnerException : ex;
         var msg = e.Message;
-        if (e is UnauthorizedAccessException) return L.T("No permission to write next to the file");
-        if (e is IOException && msg.Contains("being used")) return L.T("The file is open in another app");
-        if (msg.Contains("NoDecodeDelegate") || msg.Contains("no decode delegate")) return L.T("This image format isn't supported");
-        if (e.HResult == unchecked((int)0x800401D0)) return L.T("The clipboard is locked (another app, or the screen is locked)");   // CLIPBRD_E_CANT_OPEN
-        // exceptions carry English (it's what the log gets): shown in the UI language
-        msg = L.Saved(msg);
-        return msg.Length > 140 ? msg[..140] + "…" : msg;
+        if (e is UnauthorizedAccessException) return L.En("No permission to write next to the file");
+        if (e is IOException && msg.Contains("being used")) return L.En("The file is open in another app");
+        if (msg.Contains("NoDecodeDelegate") || msg.Contains("no decode delegate")) return L.En("This image format isn't supported");
+        if (e is ImageMagick.MagickCorruptImageErrorException) return L.En("The picture is damaged, or it isn't a picture");
+        if (e.HResult == unchecked((int)0x800401D0)) return L.En("The clipboard is locked (another app, or the screen is locked)");   // CLIPBRD_E_CANT_OPEN
+        return msg;
     }
 
     static void TryDelete(string p)

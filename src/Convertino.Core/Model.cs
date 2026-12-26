@@ -29,6 +29,8 @@ public sealed class PetalAction
     /// <summary>Where its results go instead of the "Save results" setting (a recipe's own choice; see <see cref="Output"/>).</summary>
     public string? Out { get; init; }
     public required Func<Job, Task> Run { get; init; }
+    /// <summary>Treats every file on its own, so a big drop may be split into one job per file. Set by the catalogue from the list in <see cref="JobQueue"/>; anything else is never split.</summary>
+    public bool PerFile { get; internal set; }
 
     // the English of Label / Verb / Short, caught as they're set (straight after L.T made them): Recent and stats.json save
     // these, so they don't split per UI language, even where two English texts share one translation.

@@ -7,6 +7,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Convertino.Wayland;
 using Convertino.Services;
 using ImageMagick;
 using Orientation = Avalonia.Layout.Orientation;
@@ -25,14 +26,21 @@ public sealed class LinuxPlatform : IPlatform
     /// <summary>Any live window gives us the X11 clipboard; null in headless (CLI) mode.</summary>
     public static TopLevel? ClipboardHost { get; set; }
 
+    /// <summary>Wayland: gives one of our windows the focus, without which the compositor hides the clipboard from X11 apps.</summary>
+    public static Func<Task>? BeforeClipboard { get; set; }
+
     public static Func<string, Func<Job, Task>?>? Editors { get; set; }
 
     public IJobUi Ui { get; set; } = new ConsoleJobUi();
 
     public Task<List<byte[]>> RenderPdf(string path, double dpi, CancellationToken ct, Action<double>? progress = null, int maxPages = int.MaxValue)
-        => Poppler.Render(path, dpi, ct, progress, maxPages);
+        => OwnPdf ? Task.Run(() => Native.Pdfium.Render(path, 0, maxPages, dpi, ct, progress), ct) : Poppler.Render(path, dpi, ct, progress, maxPages);
 
-    public Task<byte[]> RenderPdfPage(string path, int page, double dpi, CancellationToken ct) => Poppler.Page(path, page, dpi, ct);
+    /// <summary>poppler where it is installed, as ever; PDFium, which we bring, where it isn't.</summary>
+    static bool OwnPdf => Paths.Which("pdftoppm") == null && Native.Pdfium.Available;
+
+    public Task<byte[]> RenderPdfPage(string path, int page, double dpi, CancellationToken ct) =>
+        OwnPdf ? Task.Run(() => Native.Pdfium.Render(path, page - 1, 1, dpi, ct, null)[0], ct) : Poppler.Page(path, page, dpi, ct);
 
     public Task<OcrResult> Ocr(byte[] image) => Tesseract.Recognize(image);
 
@@ -84,6 +92,12 @@ public sealed class LinuxPlatform : IPlatform
         if (x11 || !wayland) tools.Add(("xclip", "-selection clipboard -t image/png -i"));
         foreach (var (exe, args) in tools)
             if (Paths.Which(exe) is { } p && PipeBytes(p, args, png)) return;
+        // neither tool (a Flatpak has none): the running app holds it itself
+        if (ClipboardHost?.Clipboard is { } cb)
+        {
+            Dispatcher.UIThread.Invoke(async () => { using var ms = new MemoryStream(png); await cb.SetBitmapAsync(new Bitmap(ms)); }).Wait(3000);
+            return;
+        }
         throw new InvalidOperationException(wayland && !x11 ? L.En("Copy image needs {0}: {1}", "wl-clipboard", "sudo apt install wl-clipboard")
             : x11 && !wayland ? L.En("Copy image needs {0}: {1}", "xclip", "sudo apt install xclip")
             : L.En("Copy image needs wl-clipboard (Wayland) or xclip (X11)"));
@@ -98,6 +112,11 @@ public sealed class LinuxPlatform : IPlatform
         if (ClipboardHost?.Clipboard is { } cb)
         {
             // the data on the UI thread, decoding a big picture off it
+            if (BeforeClipboard is { } focus) await focus();
+            // sway and its kin keep the clipboard from an X11 window without a frame; wl-paste may read it there without any window
+            if (Session.Wayland && Session.Kind is Session.Desktop.Wlroots or Session.Desktop.Other)
+                return Paths.Which("wl-paste") != null ? await Task.Run(ReadWithTools)
+                    : throw new InvalidOperationException(Package.Flatpak ? L.En("This desktop doesn't let the Flatpak read the clipboard. Drag the file onto the tab at the edge instead") : L.En("Reading the clipboard needs {0}: {1}", "wl-clipboard", "sudo apt install wl-clipboard"));
             try { return await Task.Run(await Dispatcher.UIThread.InvokeAsync(() => ReadAvalonia(cb))); }
             // the session's tools may still manage
             catch (Exception ex) { Log.Error("clipboard (Avalonia)", ex); }
@@ -117,11 +136,14 @@ public sealed class LinuxPlatform : IPlatform
     /// <summary>Reads what's there (UI thread); the returned step decodes it (any thread).</summary>
     static async Task<Func<ClipContent?>> ReadAvalonia(IClipboard cb)
     {
-        var types = (await cb.GetDataFormatsAsync()).Select(f => f.Identifier).ToList();
+        var asked = cb.GetDataFormatsAsync();
+        // whoever holds the clipboard says at once what it is; with nobody there GNOME leaves Avalonia waiting for five seconds
+        if (Session.Wayland && await Task.WhenAny(asked, Task.Delay(1200)) != asked) return () => null;
+        var types = (await asked).Select(f => f.Identifier).ToList();
         if (Overlay.OverlayController.Diag) Log.Info("clipboard types: " + string.Join(", ", types));
         if (await cb.TryGetFilesAsync() is { Length: > 0 } items)
         {
-            var paths = items.Select(i => i.TryGetLocalPath()).OfType<string>().Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
+            var paths = Seen(items.Select(i => i.TryGetLocalPath()).OfType<string>()).Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
             if (paths.Count > 0) return () => new ClipContent.Files(paths);
         }
         var text = await cb.TryGetTextAsync();
@@ -140,6 +162,13 @@ public sealed class LinuxPlatform : IPlatform
                 };
         }
         return () => hasText ? new ClipContent.Text(text!, secret) : null;
+    }
+
+    /// <summary>Copied files a Flatpak can't see are said, not left out.</summary>
+    static List<string> Seen(IEnumerable<string> files)
+    {
+        var all = files.Select(Package.RealPath).ToList();
+        return Package.Hidden(all) is [var first, ..] ? throw new IOException(L.En("The Flatpak can't see “{0}”: its folder isn't open to it", Path.GetFileName(first))) : all;
     }
 
     static ClipContent? ReadWithTools()
@@ -216,6 +245,7 @@ public sealed class LinuxPlatform : IPlatform
 
     public void Reveal(string path)
     {
+        if (Package.Flatpak) { _ = Task.Run(async () => { if (!await Wayland.Portal.Reveal(path)) Open(Directory.Exists(path) ? path : Path.GetDirectoryName(path)!); }); return; }
         // freedesktop FileManager1 selects the file in Nautilus / Dolphin / Nemo / Thunar …
         var uri = new Uri(path).AbsoluteUri;
         if (Run("gdbus", $"call --session --dest org.freedesktop.FileManager1 --object-path /org/freedesktop/FileManager1 --method org.freedesktop.FileManager1.ShowItems \"['{uri}']\" \"\"")) return;
@@ -239,22 +269,37 @@ public sealed class LinuxPlatform : IPlatform
         catch { return false; }
     }
 
+    static bool? _autostart;
+
     public void SetAutostart(bool on)
     {
+        if (Package.Flatpak)
+        {
+            // called on every start too: the portal only hears of a change (it may ask the user), and on the first run
+            bool first = _autostart == null;
+            if (_autostart == on) return;
+            _autostart = on;
+            if (!first || on && !Settings.Current.FirstRunDone) _ = Wayland.Portal.Autostart(on);
+            return;
+        }
         try
         {
             var dir = Path.Combine(Environment.GetEnvironmentVariable("XDG_CONFIG_HOME") is { Length: > 0 } x ? x
                 : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config"), "autostart");
             var file = Path.Combine(dir, "convertino.desktop");
+            // another copy of Convertino that starts at login stays the one that does
+            if (!Package.MayReplace(file)) { Log.Info("start at login: the entry belongs to another copy"); return; }
             if (!on) { if (File.Exists(file)) File.Delete(file); return; }
             Directory.CreateDirectory(dir);
-            var exe = Environment.ProcessPath ?? "convertino";
+            // TryExec: nothing happens at login once the program is removed
+            var exe = Package.Launcher;
             File.WriteAllText(file, $"""
                 [Desktop Entry]
                 Type=Application
                 Name=Convertino
                 Comment=Drag a file, tap Shift — convert and edit from a radial menu
                 Exec="{exe}"
+                TryExec={exe}
                 Icon=convertino
                 Terminal=false
                 X-GNOME-Autostart-enabled=true
@@ -283,7 +328,7 @@ public sealed class LinuxPlatform : IPlatform
             byte[]? png = Kinds.Of(path) switch
             {
                 Kind.Image => FromMagick(path, px),
-                Kind.Pdf => Poppler.Render(path, 40, CancellationToken.None, null, 1).Result.FirstOrDefault(),
+                Kind.Pdf => Platform.Current.RenderPdf(path, 40, CancellationToken.None, null, 1).Result.FirstOrDefault(),
                 Kind.Video => VideoFrame(path, px),
                 _ => null,
             };

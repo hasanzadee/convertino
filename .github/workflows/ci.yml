@@ -6,6 +6,16 @@ on:
   pull_request:
 
 jobs:
+  catalogue:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Plugin catalogue
+        run: python3 tools/plugins-index.py check --base origin/main
+
   windows:
     runs-on: windows-latest
     steps:
@@ -35,7 +45,10 @@ jobs:
         run: choco install ffmpeg -y --no-progress | Select-Object -Last 3
       - name: PDF, photo, sound and handling
         shell: bash
-        run: for t in docs photo media handy hostile translate; do echo "== $t"; bash tools/$t-smoke.sh dist/win-x64/Convertino.exe > $t.log 2>&1 || { tail -40 $t.log; echo "::error::$t $(grep -iE 'fail|error' $t.log | tail -3 | tr '\n' ' ')"; exit 1; }; tail -1 $t.log; done
+        run: bad=; for t in docs photo media handy hostile translate plugins pages queue sound assist linux; do echo "== $t"; bash tools/$t-smoke.sh dist/win-x64/Convertino.exe > $t.log 2>&1 || { tail -40 $t.log; echo "::error::$t $(grep -iE 'fail|error' $t.log | tail -3 | tr '\n' ' ')"; bad="$bad $t"; }; tail -1 $t.log; done; [ -z "$bad" ] || { echo "failed:$bad"; exit 1; }
+      - name: Microsoft Store package
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File packaging/windows/build-msix.ps1
       - name: Browser drop self-test
         shell: pwsh
         run: |
@@ -96,7 +109,7 @@ jobs:
           ./dist/linux-x64/convertino preview smoke.png --take to-webp | tee preview.log
           grep -q 'to-avif' preview.log
           test -s 'smoke (2).webp'
-          test -z "$(ls -A /tmp/convertino/preview 2>/dev/null)"
+          test -z "$(ls -A "/tmp/convertino-$(id -u)/preview" 2>/dev/null)"
       - name: UI translations
         run: ./dist/linux-x64/convertino lang-check
       - name: Archives and file tools
@@ -106,9 +119,9 @@ jobs:
       - name: Documents, books, mail, CAD, fonts, 3D
         run: bash tools/formats-smoke.sh dist/linux-x64/convertino
       - name: ffmpeg
-        run: command -v ffmpeg || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg > /dev/null; }
+        run: sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg espeak-ng qpdf poppler-utils xvfb xdotool tesseract-ocr tesseract-ocr-rus tesseract-ocr-aze tesseract-ocr-tur > /dev/null
       - name: PDF, photo, sound and handling
-        run: for t in docs photo media handy hostile translate; do echo "== $t"; bash tools/$t-smoke.sh dist/linux-x64/convertino > $t.log 2>&1 || { tail -40 $t.log; echo "::error::$t $(grep -iE 'fail|error' $t.log | tail -3 | tr '\n' ' ')"; exit 1; }; tail -1 $t.log; done
+        run: bad=; for t in docs photo media handy hostile translate plugins pages queue sound assist linux; do echo "== $t"; bash tools/$t-smoke.sh dist/linux-x64/convertino > $t.log 2>&1 || { tail -40 $t.log; echo "::error::$t $(grep -iE 'fail|error' $t.log | tail -3 | tr '\n' ' ')"; bad="$bad $t"; }; tail -1 $t.log; done; [ -z "$bad" ] || { echo "failed:$bad"; exit 1; }
       - name: Browser drops (self-test, fetch)
         run: |
           ./dist/linux-x64/convertino --browser-drop-selftest webtest
@@ -133,7 +146,7 @@ jobs:
           - { runner: macos-latest, arch: arm64 }
           - { runner: macos-15-intel, arch: x64 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -170,7 +183,7 @@ jobs:
           for t in ffmpeg ffprobe; do gunzip -c $t-darwin-x64.gz > $t; chmod +x $t; done
           ./ffmpeg -version | head -1; echo "$HOME/ff" >> "$GITHUB_PATH"
       - name: PDF, photo, sound and handling
-        run: for t in docs photo media handy hostile translate; do echo "== $t"; bash tools/$t-smoke.sh dist/Convertino.app/Contents/MacOS/convertino > $t.log 2>&1 || { tail -40 $t.log; echo "::error::$t $(grep -iE 'fail|error' $t.log | tail -3 | tr '\n' ' ')"; exit 1; }; tail -1 $t.log; done
+        run: bad=; for t in docs photo media handy hostile translate plugins pages queue sound assist linux; do echo "== $t"; bash tools/$t-smoke.sh dist/Convertino.app/Contents/MacOS/convertino > $t.log 2>&1 || { tail -40 $t.log; echo "::error::$t $(grep -iE 'fail|error' $t.log | tail -3 | tr '\n' ' ')"; bad="$bad $t"; }; tail -1 $t.log; done; [ -z "$bad" ] || { echo "failed:$bad"; exit 1; }
       - name: Zip the app
         if: always()
         run: ditto -c -k --keepParent dist/Convertino.app convertino-macos-${{ matrix.arch }}-ci.zip

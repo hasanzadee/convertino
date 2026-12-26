@@ -20,9 +20,14 @@ public readonly record struct Hotkey(HotMods Mods, string Key)
     /// <summary>Why a shortcut couldn't be registered ("another app uses it" …) for the panels; null when it works or is off.</summary>
     public static string? ClipboardProblem { get; set; }
     public static string? CaptureProblem { get; set; }
+    public static string? RecordProblem { get; set; }
 
     public static Hotkey Clipboard => OperatingSystem.IsMacOS() ? new(HotMods.Ctrl | HotMods.Alt, "X") : new(HotMods.Super | HotMods.Shift, "X");
     public static Hotkey Capture => OperatingSystem.IsMacOS() ? new(HotMods.Ctrl | HotMods.Alt, "A") : new(HotMods.Super | HotMods.Shift, "A");
+
+    /// <summary>Not R on Windows: Win+Shift+R records in the Snipping Tool there.</summary>
+    public static Hotkey Record => OperatingSystem.IsMacOS() ? new(HotMods.Ctrl | HotMods.Alt, "R") : new(HotMods.Super | HotMods.Shift, "D");
+    public Hotkey NextRecord() => this == Record ? Record with { Key = OperatingSystem.IsMacOS() ? "W" : "G" } : Record;
 
     /// <summary>What a click on a shortcut in the panel steps through; settings.json takes any other.</summary>
     public static Hotkey[] Choices(bool capture)

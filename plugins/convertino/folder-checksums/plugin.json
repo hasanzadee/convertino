@@ -1,0 +1,18 @@
+{
+  "id": "folder-checksums",
+  "name": "Folder checksums",
+  "version": "1.0.0",
+  "author": "Convertino",
+  "licence": "MIT",
+  "description": "SHA-256 of every file in a folder, as a list that sha256sum and Convertino's Verify read: see later whether a copy or backup is intact.",
+  "petals": [
+    {
+      "id": "sha256", "name": "Checksums", "icon": "hash",
+      "for": ["folder"], "output": "sha256", "timeout": 7200,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/sums.ps1", "{in}", "{out}"]},
+        "any": {"program": "python3", "args": ["{plugin}/sums.py", "{in}", "{out}"]}
+      }
+    }
+  ]
+}

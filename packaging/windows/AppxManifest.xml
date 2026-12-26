@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Microsoft Store package; build-msix.ps1 fills in what is in {braces}. Why each part is here: STORE.md -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 uap5 desktop4 rescap">
+
+  <Identity Name="{Name}" Publisher="{Publisher}" Version="{Version}" ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>{DisplayName}</DisplayName>
+    <PublisherDisplayName>{PublisherDisplayName}</PublisherDisplayName>
+    <Description>Drag a file, tap Shift: convert and edit from a radial menu.</Description>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <!-- the program is for 10.0.19041 and newer (Convertino.Windows.csproj) -->
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+    <Resource Language="az-latn" />
+    <Resource Language="de" />
+    <Resource Language="es" />
+    <Resource Language="fr" />
+    <Resource Language="ja" />
+    <Resource Language="pt-br" />
+    <Resource Language="ru" />
+    <Resource Language="tr" />
+    <Resource Language="uk" />
+    <Resource Language="zh-hans" />
+  </Resources>
+
+  <Applications>
+    <Application Id="Convertino" Executable="Convertino.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="{DisplayName}" Description="Drag a file, tap Shift: convert and edit from a radial menu."
+        BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" Square71x71Logo="Assets\Square71x71Logo.png" Square310x310Logo="Assets\Square310x310Logo.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- off until the user turns "Start with Windows" on: Services/StoreStart.cs -->
+        <uap5:Extension Category="windows.startupTask" Executable="Convertino.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:StartupTask TaskId="ConvertinoStart" Enabled="false" DisplayName="{DisplayName}" />
+        </uap5:Extension>
+        <!-- "convertino convert photo.png" in a terminal -->
+        <uap5:Extension Category="windows.appExecutionAlias" Executable="Convertino.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:AppExecutionAlias desktop4:Subsystem="windows">
+            <uap5:ExecutionAlias Alias="convertino.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
+        <!-- Explorer's "Open with": the flower for these files, several at once are gathered (App.xaml.cs) -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="files" Parameters="menu --do flower &quot;%1&quot;">
+            <uap:DisplayName>Convertino</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.png</uap:FileType><uap:FileType>.jpg</uap:FileType><uap:FileType>.jpeg</uap:FileType><uap:FileType>.jfif</uap:FileType><uap:FileType>.webp</uap:FileType><uap:FileType>.heic</uap:FileType>
+              <uap:FileType>.heif</uap:FileType><uap:FileType>.avif</uap:FileType><uap:FileType>.bmp</uap:FileType><uap:FileType>.tif</uap:FileType><uap:FileType>.tiff</uap:FileType><uap:FileType>.gif</uap:FileType>
+              <uap:FileType>.psd</uap:FileType><uap:FileType>.svg</uap:FileType><uap:FileType>.jxl</uap:FileType><uap:FileType>.pdf</uap:FileType><uap:FileType>.docx</uap:FileType><uap:FileType>.doc</uap:FileType>
+              <uap:FileType>.rtf</uap:FileType><uap:FileType>.odt</uap:FileType><uap:FileType>.xlsx</uap:FileType><uap:FileType>.xls</uap:FileType><uap:FileType>.ods</uap:FileType><uap:FileType>.csv</uap:FileType>
+              <uap:FileType>.pptx</uap:FileType><uap:FileType>.ppt</uap:FileType><uap:FileType>.odp</uap:FileType><uap:FileType>.txt</uap:FileType><uap:FileType>.log</uap:FileType><uap:FileType>.md</uap:FileType>
+              <uap:FileType>.json</uap:FileType><uap:FileType>.yaml</uap:FileType><uap:FileType>.yml</uap:FileType><uap:FileType>.toml</uap:FileType><uap:FileType>.xml</uap:FileType><uap:FileType>.html</uap:FileType>
+              <uap:FileType>.mp4</uap:FileType><uap:FileType>.mov</uap:FileType><uap:FileType>.mkv</uap:FileType><uap:FileType>.webm</uap:FileType><uap:FileType>.avi</uap:FileType><uap:FileType>.m4v</uap:FileType>
+              <uap:FileType>.wmv</uap:FileType><uap:FileType>.mpg</uap:FileType><uap:FileType>.mp3</uap:FileType><uap:FileType>.wav</uap:FileType><uap:FileType>.flac</uap:FileType><uap:FileType>.ogg</uap:FileType>
+              <uap:FileType>.m4a</uap:FileType><uap:FileType>.aac</uap:FileType><uap:FileType>.opus</uap:FileType><uap:FileType>.wma</uap:FileType><uap:FileType>.zip</uap:FileType><uap:FileType>.7z</uap:FileType>
+              <uap:FileType>.rar</uap:FileType><uap:FileType>.tar</uap:FileType><uap:FileType>.gz</uap:FileType><uap:FileType>.epub</uap:FileType><uap:FileType>.fb2</uap:FileType><uap:FileType>.mobi</uap:FileType>
+              <uap:FileType>.cbz</uap:FileType><uap:FileType>.srt</uap:FileType><uap:FileType>.vtt</uap:FileType><uap:FileType>.ass</uap:FileType><uap:FileType>.eml</uap:FileType><uap:FileType>.msg</uap:FileType>
+              <uap:FileType>.vcf</uap:FileType><uap:FileType>.ics</uap:FileType><uap:FileType>.gpx</uap:FileType><uap:FileType>.kml</uap:FileType><uap:FileType>.geojson</uap:FileType><uap:FileType>.ipynb</uap:FileType>
+              <uap:FileType>.stl</uap:FileType><uap:FileType>.obj</uap:FileType>
+              <uap:FileType>.dxf</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

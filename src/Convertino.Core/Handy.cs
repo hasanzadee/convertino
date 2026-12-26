@@ -12,6 +12,8 @@ public static class Handy
     {
         if (!Enabled || Platform.Current is not { } os) yield break;
         PetalAction? Window(string id, string label, string icon, string verb) => os.Editor(id) is { } run ? Catalog.Tool(id, label, icon, verb, run, interactive: true) : null;
+        if (DoIt.Fits(files) && Window("do", "Do it", "wand", "In your own words") is { } doIt) yield return doIt;
+        if (Assistant.Offered && Asking.Fits(files) && Window("ask", "Ask", "ask", "Ask about the document") is { } ask) yield return ask;
         if (Window("rename", "Rename", "rename", files.Count == 1 ? L.T("Rename with a pattern") : L.T("Rename {0} files", files.Count)) is { } rename) yield return rename;
         if (files.Count <= PhoneShare.MaxFiles && files.All(f => Kinds.Of(f) != Kind.Folder) && Window("phone", "To phone", "phone", "Send to a phone (QR code)") is { } phone) yield return phone;
         if (Window("shelf", "Shelf", "shelf", "Put on the shelf") is { } shelf) yield return shelf;

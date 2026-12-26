@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Service
+MimeType=all/allfiles;inode/directory;
+Actions=convertino
+X-KDE-Priority=TopLevel
+
+[Desktop Action convertino]
+Name=Convertino…
+Icon=convertino
+Exec=convertino menu %F

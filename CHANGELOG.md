@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.8.0 — 2026-12-26
+
+**Do it**: write what you want done with the dropped files, in your own words, and get a chain of petals.
+- The steps are shown first, and nothing runs before you press Run. If a part of the request isn't covered, it says so and doesn't run.
+- Common requests in English, Russian, Azerbaijani and Turkish need no AI model. Save a chain you like as a recipe. Also `convertino do`.
+
+**Data**: a photo, scan or PDF of a receipt, invoice or waybill becomes an Excel workbook with real numbers and dates.
+- Doubtful values are marked and sums that don't add up are noted. Photos are much harder than PDFs, and an unmarked value isn't a checked one: look it over.
+
+**Ask**: a summary of a document, and answers with the quoted words and their page.
+- What the quotes don't bear out is shown as not confirmed. Also `convertino ask`.
+- Needs an AI model: on your computer (1.3 or 2.6 GB, only if you want it) or on a server you choose.
+
+**Pages** of a PDF, by mouse: drag them into order, turn, delete, duplicate, add blank pages, pictures or pages of another PDF, save a selection on its own. Links, bookmarks and form fields stay.
+
+**Certificate**: a digital signature (PAdES) on a PDF, from a `.p12` / `.pfx` file, the Windows certificate store or the macOS keychain. Visible or not, with a time server if you name one. Convertino signs; checking a signature is a PDF viewer's job.
+
+**Read aloud**: a document, book, page, PDF or subtitles becomes MP3, M4A, OPUS, WAV, or an M4B audiobook with chapters.
+- Your system's voices, or better ones for Russian, Azerbaijani and English, downloaded once after you agree (20 or 141 MB) and used offline.
+- Page numbers, running headers and menus aren't read out, and it says what was left out. Also `convertino speak book.epub --to m4b`.
+
+**Record an area** of the screen to MP4 or GIF: Win+Shift+D (Ctrl+Option+R on macOS), or the tray menu.
+- Countdown, pause, the pointer; the computer's sound (not on macOS) and the microphone only when you switch them on.
+- A crash or a full disk doesn't lose the recording.
+
+**Hundreds of files at once**: pause, stop, retry what failed, and go on after a restart without making finished files twice. Also `convertino queue`.
+
+**Faster and lighter**
+- Video uses the graphics chip's encoder when it really works on your computer (switch it off in the panel). The files come out somewhat bigger; Compress and Fit into a size still use x264.
+- Pictures in a batch are converted side by side, and huge Excel files take a fraction of the memory.
+
+**Linux**
+- **Wayland**: a drop tab at the edge of the screen opens the flower while you hold files over it, shortcuts come from the desktop on KDE Plasma and GNOME 48+, and screenshots go through the desktop. A one-time note says what works.
+- **.deb** and **AppImage** for x64 and arm64, **Flatpak** for x64. The .tar.gz stays.
+- PDF pages become pictures without poppler-utils. Starting Convertino a second time opens its panel, and `convertino file…` opens the flower.
+- Working files are in a folder only you can read.
+
+**Plugin catalogue**: browse, search and install reviewed plugins from inside the app, nine to start with. Every one shows its commands and waits for your yes. The catalogue is on GitHub and is only asked when you open it.
+
+**Fixes**
+- **Send to phone**: when all 24 connections were taken, a new one was closed without an answer. It now waits for a free place.
+- Text files in old Japanese, Chinese and Korean encodings are recognised.
+- Long texts on a card can be scrolled, and cards no longer run off a small screen.
+
 ## 1.7.0 — 2026-12-23
 
 **Translate**: drop a file, pick a language, and get the same file in that language beside it: `contract (ru).docx`.

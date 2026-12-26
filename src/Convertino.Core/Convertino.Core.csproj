@@ -10,7 +10,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Magick.NET-Q8-x64" Version="15.0.0" />
+    <PackageReference Include="Magick.NET-Q8-x64" Version="15.0.0" Condition="'$(ConvertinoArch)' != 'arm64'" />
+    <!-- Linux on arm64: publish with -r linux-arm64 -p:ConvertinoArch=arm64 (a referenced project isn't told the runtime) -->
+    <PackageReference Include="Magick.NET-Q8-arm64" Version="15.0.0" Condition="'$(ConvertinoArch)' == 'arm64'" />
     <PackageReference Include="Markdig" Version="1.4.1" />
     <PackageReference Include="MiniExcel" Version="1.46.0" />
     <PackageReference Include="PdfPig" Version="0.1.16" />
@@ -38,6 +40,7 @@
   <ItemGroup>
     <!-- UI translations (see L.cs); the macOS app embeds the same files under the same names -->
     <EmbeddedResource Include="Lang\*.json" LogicalName="Convertino.Lang.%(Filename).json" />
+    <EmbeddedResource Include="Services\silero-cis.graph" LogicalName="Convertino.silero-cis.graph" />
   </ItemGroup>
 
 </Project>

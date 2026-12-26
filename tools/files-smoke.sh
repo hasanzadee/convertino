@@ -5,8 +5,9 @@
 set -euo pipefail
 
 C="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
-W="$(mktemp -d)"
+W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 cd "$W"
+CONVERTINO_APPDATA="$W/appdata"; mkdir -p "$CONVERTINO_APPDATA"; if command -v cygpath > /dev/null; then CONVERTINO_APPDATA="$(cygpath -w "$CONVERTINO_APPDATA")"; fi; export CONVERTINO_APPDATA # never the real settings
 sha() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 
 mkdir -p "src/sub/Документы"

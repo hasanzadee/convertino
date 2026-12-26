@@ -27,14 +27,50 @@ stop_app() {
   kill -9 $pids 2>/dev/null || true
 }
 
+# Several copies can live side by side (this one, a .deb, an AppImage), and people write scripts of their own. A file is this
+# installer's when it starts the program from here or, for the scripts, holds the line this installer has always written.
+starts() { # what a .desktop file starts
+  local t
+  t="$(sed -n 's/^TryExec=//p' "$1" 2>/dev/null | head -1)"
+  [ -n "$t" ] || t="$(sed -n 's/^Exec=//p' "$1" 2>/dev/null | head -1 | sed 's/^"\([^"]*\)".*/\1/; t; s/ .*//')"
+  printf '%s\n' "$t"
+}
+ours() {
+  local t
+  [ -f "$1" ] || return 1
+  t="$(starts "$1")"
+  case "$t" in
+    "") grep -qsE '^exec convertino menu \$(NAUTILUS|CAJA)_SCRIPT_SELECTED_FILE_PATHS$' "$1" && ! grep -qs "Convertino.AppImage --add-to-menu" "$1";;
+    "$BIN_DIR/convertino"|"$APP_DIR/convertino") return 0;;
+    *) return 1;;
+  esac
+}
+# ours, or what it starts is gone
+dead_or_ours() {
+  local t
+  if ours "$1"; then return 0; fi
+  [ -f "$1" ] || return 1
+  t="$(starts "$1")"
+  case "$t" in "") return 1;; */*) [ ! -e "$t" ];; *) ! command -v "$t" >/dev/null 2>&1;; esac
+}
+free() { # may this name be written?
+  if { [ ! -e "$1" ] && [ ! -L "$1" ]; } || dead_or_ours "$1"; then return 0; fi
+  say "Left as it is, it isn't from this installer: $1"
+  return 1
+}
+take() { if ours "$1"; then rm -f "$1"; fi; }
+
 integrations() {
-  local action="$1"   # install | remove
+  local action="$1" f  # install | remove
   local nautilus="$HOME/.local/share/nautilus/scripts/Convertino"
   local nemo="$HOME/.local/share/nemo/actions/convertino.nemo_action"
   local dolphin="$HOME/.local/share/kio/servicemenus/convertino.desktop"
   local caja="$HOME/.config/caja/scripts/Convertino"
-  if [ "$action" = remove ]; then rm -f "$nautilus" "$nemo" "$dolphin" "$caja"; return; fi
-  mkdir -p "$(dirname "$nautilus")" "$(dirname "$nemo")" "$(dirname "$dolphin")"
+  local thunar="$HOME/.local/share/Thunar/sendto/convertino.desktop"
+  local pcmanfm="$HOME/.local/share/file-manager/actions/convertino.desktop"
+  if [ "$action" = remove ]; then for f in "$nautilus" "$nemo" "$dolphin" "$caja" "$thunar" "$pcmanfm"; do take "$f"; done; return; fi
+  mkdir -p "$(dirname "$nautilus")" "$(dirname "$nemo")" "$(dirname "$dolphin")" "$(dirname "$thunar")" "$(dirname "$pcmanfm")"
+  if free "$nautilus"; then
   cat > "$nautilus" <<'S'
 #!/bin/sh
 # Nautilus → right-click → Scripts → Convertino
@@ -43,16 +79,20 @@ IFS='
 exec convertino menu $NAUTILUS_SCRIPT_SELECTED_FILE_PATHS
 S
   chmod +x "$nautilus"
-  [ -d "$HOME/.config/caja" ] && { mkdir -p "$(dirname "$caja")"; cp "$nautilus" "$caja"; sed -i 's/NAUTILUS_SCRIPT/CAJA_SCRIPT/' "$caja"; }
+  if [ -d "$HOME/.config/caja" ] && free "$caja"; then mkdir -p "$(dirname "$caja")"; cp "$nautilus" "$caja"; sed -i 's/NAUTILUS_SCRIPT/CAJA_SCRIPT/' "$caja"; fi
+  fi
+  if free "$nemo"; then
   cat > "$nemo" <<S
 [Nemo Action]
 Name=Convertino
 Comment=Convert or edit with Convertino
-Exec=$BIN_DIR/convertino menu %F
+Exec="$BIN_DIR/convertino" menu %F
 Icon-Name=convertino
 Selection=notnone
 Extensions=any;
 S
+  fi
+  if free "$dolphin"; then
   cat > "$dolphin" <<S
 [Desktop Entry]
 Type=Service
@@ -63,16 +103,42 @@ X-KDE-Priority=TopLevel
 [Desktop Action convertino]
 Name=Convertino…
 Icon=convertino
-Exec=$BIN_DIR/convertino menu %F
+Exec="$BIN_DIR/convertino" menu %F
 S
   chmod +x "$dolphin"
+  fi
+  if free "$thunar"; then
+  cat > "$thunar" <<S
+[Desktop Entry]
+Type=Application
+Name=Convertino
+Icon=convertino
+Exec="$BIN_DIR/convertino" menu %F
+S
+  fi
+  if free "$pcmanfm"; then
+  cat > "$pcmanfm" <<S
+[Desktop Entry]
+Type=Action
+Name=Convertino
+Icon=convertino
+Profiles=files;
+
+[X-Action-Profile files]
+MimeTypes=all/allfiles;inode/directory;
+Exec="$BIN_DIR/convertino" menu %F
+S
+  fi
 }
 
 if [ "${1:-}" = "--uninstall" ]; then
   stop_app
-  rm -rf "$APP_DIR" "$BIN_DIR/convertino" "$APPS_DIR/convertino.desktop" "$HOME/.config/autostart/convertino.desktop"
-  find "$ICON_DIR" -name 'convertino.png' -delete 2>/dev/null || true
   integrations remove
+  # start at login, the menu entry and the hidden one the app writes for the desktop's shortcuts: another copy's stay
+  for f in "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/convertino.desktop" "$APPS_DIR/convertino.desktop" "$APPS_DIR/io.github.hasanzadee.Convertino.desktop"; do take "$f"; done
+  if [ "$(readlink -f "$BIN_DIR/convertino" 2>/dev/null)" = "$(readlink -f "$APP_DIR/convertino" 2>/dev/null)" ]; then rm -f "$BIN_DIR/convertino"; fi
+  rm -rf "$APP_DIR"
+  [ -e "$APPS_DIR/convertino.desktop" ] || find "$ICON_DIR" -name 'convertino.png' -delete 2>/dev/null || true
   say "Convertino removed (settings kept in ~/.config/convertino)."
   exit 0
 fi
@@ -102,8 +168,10 @@ for s in 64 128 256 512; do
     cp "$HERE/icons/convertino-$s.png" "$ICON_DIR/${s}x${s}/apps/convertino.png"
   fi
 done
-cp "$HERE/convertino.desktop" "$APPS_DIR/convertino.desktop"
-sed -i "s|^Exec=convertino|Exec=$BIN_DIR/convertino|" "$APPS_DIR/convertino.desktop"
+if free "$APPS_DIR/convertino.desktop"; then
+  cp "$HERE/convertino.desktop" "$APPS_DIR/convertino.desktop"
+  sed -i "s|^Exec=convertino|Exec=\"$BIN_DIR/convertino\"|" "$APPS_DIR/convertino.desktop"
+fi
 command -v update-desktop-database >/dev/null && update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q "$ICON_DIR" >/dev/null 2>&1 || true
 integrations install

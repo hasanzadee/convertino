@@ -1,0 +1,34 @@
+{
+  "id": "csv-check",
+  "name": "CSV check",
+  "version": "1.0.0",
+  "author": "Convertino",
+  "licence": "MIT",
+  "description": "Looks through a CSV table: empty cells, repeated rows, broken rows, and sums and averages of number columns. Can also drop the repeated rows.",
+  "petals": [
+    {
+      "id": "report", "name": "Table check", "icon": "check",
+      "for": ["csv", "tsv"], "output": "txt", "timeout": 300,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/check.ps1", "{in}", "{out}", "report"]},
+        "any": {"program": "python3", "args": ["{plugin}/check.py", "{in}", "{out}", "report"]}
+      }
+    },
+    {
+      "id": "unique-csv", "name": "No repeats", "icon": "clean",
+      "for": ["csv"], "output": "csv", "timeout": 300,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/check.ps1", "{in}", "{out}", "unique"]},
+        "any": {"program": "python3", "args": ["{plugin}/check.py", "{in}", "{out}", "unique"]}
+      }
+    },
+    {
+      "id": "unique-tsv", "name": "No repeats", "icon": "clean",
+      "for": ["tsv"], "output": "tsv", "timeout": 300,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/check.ps1", "{in}", "{out}", "unique"]},
+        "any": {"program": "python3", "args": ["{plugin}/check.py", "{in}", "{out}", "unique"]}
+      }
+    }
+  ]
+}

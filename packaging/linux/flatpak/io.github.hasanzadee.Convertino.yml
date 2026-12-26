@@ -1,0 +1,151 @@
+# Convertino as a Flatpak. packaging/linux/make-flatpak.sh builds it from this checkout; for Flathub replace the last
+# source of the last module by "type: git" with the release's tag and commit, and add this to its build-commands, so that the
+# app says "flatpak update" instead of "download the new file" (a copy installed from our file has no address to update from):
+#   - echo store > ${FLATPAK_DEST}/lib/convertino/package
+#
+# What it may do, and why:
+#   x11 + ipc     the windows (through XWayland on Wayland: a drop tab at the edge is something plain Wayland has no way to ask for)
+#   network       new versions, AI models, links and translation, each only after the user's yes
+#   folders       results go beside the original, so the usual places of files, not the whole home; one more folder is
+#                 the user's own "flatpak override --user --filesystem=…", which the app shows when it meets one
+#   StatusNotifier  the icon in the bar
+# What it doesn't ask for: the host's programs. So there is no Ghostscript (smaller PDFs), LibreOffice or browser (exact
+# layout of office files and web pages) in here; ffmpeg is the runtime's, Tesseract is built below, PDF pages are drawn by PDFium.
+id: io.github.hasanzadee.Convertino
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.dotnet10
+command: convertino
+finish-args:
+  - --socket=x11
+  - --share=ipc
+  - --share=network
+  - --device=dri
+  - --filesystem=xdg-desktop
+  - --filesystem=xdg-documents
+  - --filesystem=xdg-download
+  - --filesystem=xdg-pictures
+  - --filesystem=xdg-videos
+  - --filesystem=xdg-music
+  - --filesystem=/media
+  - --filesystem=/run/media
+  - --filesystem=/mnt
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # the icon's own name: process 2 in here, the first icon, and the second when the bar was restarted
+  - --own-name=org.kde.StatusNotifierItem-2-0
+  - --own-name=org.kde.StatusNotifierItem-2-1
+  - --env=DOTNET_ROOT=/app/lib/dotnet
+  - --env=TESSDATA_PREFIX=/app/share/tessdata
+cleanup:
+  - /include
+  - /lib/cmake
+  - /lib/pkgconfig
+  - '*.la'
+  - '*.a'
+modules:
+  - name: leptonica
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DBUILD_SHARED_LIBS=ON
+      - -DBUILD_PROG=OFF
+    sources:
+      - type: archive
+        url: https://github.com/DanBloomberg/leptonica/releases/download/1.87.0/leptonica-1.87.0.tar.gz
+        sha256: c73363397f96eb1295602bf44d708a994ad42046c791bf03ea0505d829bdb6a7
+    post-install:
+      - install -Dm644 ../leptonica-license.txt -t ${FLATPAK_DEST}/share/licenses/${FLATPAK_ID}/leptonica
+
+  - name: tesseract
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DBUILD_SHARED_LIBS=ON
+      - -DBUILD_TRAINING_TOOLS=OFF
+      - -DDISABLE_ARCHIVE=ON
+      - -DDISABLE_CURL=ON
+      - -DGRAPHICS_DISABLED=ON
+    sources:
+      - type: archive
+        url: https://github.com/tesseract-ocr/tesseract/archive/refs/tags/5.5.6.tar.gz
+        sha256: 0344a7f4dee60cb59aa3898537db71e704657e7ed5d1ab3d4abf21f15c8a6cdd
+    post-install:
+      - install -Dm644 ../LICENSE -t ${FLATPAK_DEST}/share/licenses/${FLATPAK_ID}/tesseract
+
+  # the languages Convertino looks for (Services/Ocr.cs)
+  - name: tessdata
+    buildsystem: simple
+    build-commands:
+      - install -Dm644 *.traineddata -t ${FLATPAK_DEST}/share/tessdata
+      - install -Dm644 LICENSE -t ${FLATPAK_DEST}/share/licenses/${FLATPAK_ID}/tessdata
+    sources:
+      - type: file
+        url: https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/aze.traineddata
+        sha256: a365310848aecb739f19369cb3831d4660fcd9345d798e91a3042455f9ccc9f0
+      - type: file
+        url: https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/deu.traineddata
+        sha256: 19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d
+      - type: file
+        url: https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/eng.traineddata
+        sha256: 7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2
+      - type: file
+        url: https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/fra.traineddata
+        sha256: ced037562e8c80c13122dece28dd477d399af80911a28791a66a63ac1e3445ca
+      - type: file
+        url: https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/ita.traineddata
+        sha256: b8f89e1e785118dac4d51ae042c029a64edb5c3ee42ef73027a6d412748d8827
+      - type: file
+        url: https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/nld.traineddata
+        sha256: ced0e5e046a84c908a6aa7accbef9a232c4a5d9a8276691b81c6ee64d02963f6
+      - type: file
+        url: https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/pol.traineddata
+        sha256: c4476cdbc0e33d898d32345122b7be1cbf85ace15f920f06c7714756e1ef79b2
+      - type: file
+        url: https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/por.traineddata
+        sha256: c4932b937207a9514b7514d518b931a99938c02a28a5a5a553f8599ed58b7deb
+      - type: file
+        url: https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/rus.traineddata
+        sha256: e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225
+      - type: file
+        url: https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/spa.traineddata
+        sha256: 6f2e04d02774a18f01bed44b1111f2cd7f3ba7ac9dc4373cd3f898a40ea6b464
+      - type: file
+        url: https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/tur.traineddata
+        sha256: 7393381111e1152420fc4092cb44eef4237580d21b92bf30d7d221aad192c6b7
+      - type: file
+        url: https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/ukr.traineddata
+        sha256: d59e53e2bded32f4445f124b4b00240fcac7e8044c003ab822ccb94f0b3db59b
+      - type: file
+        url: https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/LICENSE
+        sha256: cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+
+  - name: convertino
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/dotnet10/bin
+      append-ld-library-path: /usr/lib/sdk/dotnet10/lib
+      env:
+        DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+        DOTNET_NOLOGO: '1'
+      arch:
+        x86_64:
+          env:
+            RID: linux-x64
+            MAGICK: x64
+        aarch64:
+          env:
+            RID: linux-arm64
+            MAGICK: arm64
+    build-commands:
+      - dotnet publish src/Convertino.Linux -c Release -r $RID -p:ConvertinoArch=$MAGICK --no-self-contained --source nuget-sources -o ${FLATPAK_DEST}/lib/convertino
+      - find ${FLATPAK_DEST}/lib/convertino -name '*.pdb' -delete
+      - /usr/lib/sdk/dotnet10/bin/install.sh
+      - install -d ${FLATPAK_DEST}/bin
+      - ln -s ../lib/convertino/convertino ${FLATPAK_DEST}/bin/convertino
+      - sh packaging/linux/flatpak/share.sh ${FLATPAK_DEST}/share ${FLATPAK_ID}
+    sources:
+      - nuget-sources.json
+      - type: dir
+        path: ../../..

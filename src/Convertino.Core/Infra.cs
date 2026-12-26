@@ -16,7 +16,7 @@ public static class Paths
         if (string.IsNullOrEmpty(over)) over = Environment.GetEnvironmentVariable("CONVERTINO_HOME");
         if (!string.IsNullOrEmpty(over)) dir = Path.GetFullPath(over);
         else if (OperatingSystem.IsWindows())
-            dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Convertino");
+            dir = Services.Packaged.Settings ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Convertino");
         else if (OperatingSystem.IsMacOS())
             dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support", "Convertino");
         else
@@ -31,15 +31,8 @@ public static class Paths
 
     public static string Settings => Path.Combine(AppData, "settings.json");
     public static string LogFile => Path.Combine(AppData, "convertino.log");
-    public static string Temp
-    {
-        get
-        {
-            var d = Path.Combine(Path.GetTempPath(), "convertino");
-            Directory.CreateDirectory(d);
-            return d;
-        }
-    }
+    /// <summary>Working files, in a folder of this user's own (<see cref="Services.OwnFolder"/>).</summary>
+    public static string Temp => Services.OwnFolder.Temp();
 
     /// <summary>"dir/name.ext", or "dir/name (2).ext" … if taken.</summary>
     public static string Unique(string dir, string baseName, string ext)
@@ -52,6 +45,19 @@ public static class Paths
         return p;
     }
 
+    /// <summary>A folder only its owner can look into; on Windows the profile's own rights already say so.</summary>
+    public static string Private(string dir)
+    {
+        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(dir);
+        else
+        {
+            const UnixFileMode Owner = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            Directory.CreateDirectory(dir, Owner);
+            File.SetUnixFileMode(dir, Owner); // refused when it is somebody else's, even one that looks right
+        }
+        return dir;
+    }
+
     public static string UniqueDir(string dir, string name)
     {
         var p = Path.Combine(dir, name);
@@ -60,10 +66,18 @@ public static class Paths
         return p;
     }
 
+    static readonly AsyncLocal<string?> _into = new();
+
+    /// <summary>A batch's private folder (<see cref="Batch"/>): set for one file's run, that's where results "beside" the source go until they're whole.</summary>
+    internal static string? Into { get => _into.Value; set => _into.Value = value; }
+
+    /// <summary>The folder for results made from a file: its own, or <see cref="Into"/>.</summary>
+    public static string HomeOf(string src) => Into ?? Path.GetDirectoryName(src)!;
+
     /// <summary>Output next to the source: "dir/stem suffix.ext".</summary>
     public static string Beside(string src, string ext, string? suffix = null)
     {
-        var dir = Path.GetDirectoryName(src)!;
+        var dir = HomeOf(src);
         var stem = Path.GetFileNameWithoutExtension(src);
         if (!string.IsNullOrEmpty(suffix)) stem += " " + suffix;
         return Unique(dir, stem, ext);
@@ -161,6 +175,10 @@ public sealed class Settings
     /// <summary>Global shortcut for "capture an area of the screen, then its flower".</summary>
     public string CaptureHotkey { get; set; } = Hotkey.Capture.ToString();
     public bool CaptureHotkeyOn { get; set; } = true;
+    /// <summary>Global shortcut for "record an area of the screen", and to stop it.</summary>
+    public string RecordHotkey { get; set; } = Hotkey.Record.ToString();
+    public bool RecordHotkeyOn { get; set; } = true;
+    [JsonIgnore] public Hotkey RecordKey => Hotkey.Parse(RecordHotkey) ?? Hotkey.Record;
     [JsonIgnore] public Hotkey ClipboardKey => Hotkey.Parse(ClipboardHotkey) ?? Hotkey.Clipboard;
     [JsonIgnore] public Hotkey CaptureKey => Hotkey.Parse(CaptureHotkey) ?? Hotkey.Capture;
     public bool LaunchAtStartup { get; set; } = true;
@@ -173,11 +191,21 @@ public sealed class Settings
     public bool LivePreview { get; set; } = true;
     /// <summary>Show petals whose AI model isn't downloaded yet (they ask before fetching it). Off: only the ones already here.</summary>
     public bool AiPetals { get; set; } = true;
+    /// <summary>Let the graphics chip encode video where the size isn't the point (<see cref="Services.HardwareVideo"/>).</summary>
+    public bool HardwareVideo { get; set; } = true;
+    /// <summary>Linux, Wayland: the drop tab at the edge of the screen.</summary>
+    public bool DropTab { get; set; }
+    /// <summary>Linux, Wayland: the user said yes to shortcuts handed out by the desktop.</summary>
+    public bool PortalShortcuts { get; set; }
+    /// <summary>Linux, Wayland: the window about what works here has been shown.</summary>
+    public bool WaylandNoteDone { get; set; }
     /// <summary>Daily check for a newer release: null until the user answers the one-time card, and nothing goes out before.</summary>
     public bool? CheckForUpdates { get; set; }
     public DateTime LastUpdateCheck { get; set; }
     /// <summary>The newest version already announced, so the same release isn't shown again.</summary>
     public string? LastNotifiedVersion { get; set; }
+    /// <summary>The Microsoft Store copy has said once that a normal copy is installed too.</summary>
+    public bool OtherCopySaid { get; set; }
     /// <summary>Where results go (<see cref="Output"/>): "beside" the original, a "subfolder" of its folder named <see cref="SaveSubfolder"/>, or one fixed "folder".</summary>
     public string SaveTo { get; set; } = "beside";
     public string SaveSubfolder { get; set; } = "Converted";
@@ -186,6 +214,11 @@ public sealed class Settings
     public Services.WatermarkLook Watermark { get; set; } = new();
     /// <summary>The Translate window: engine, languages, addresses. Keys are kept apart (<see cref="Services.Secrets"/>).</summary>
     public Services.TranslatePrefs Translate { get; set; } = new();
+    /// <summary>The assistant behind "Do it", "Data to Excel" and "Ask".</summary>
+    public Services.AssistantPrefs Assistant { get; set; } = new();
+    /// <summary>The Read aloud window: voices, speed, format.</summary>
+    public Services.SpeakPrefs Speak { get; set; } = new();
+    public Services.RecordPrefs Record { get; set; } = new();
     /// <summary>The user's own order, hidden and favourite petals, by kind of file ("image", "pdf", "mixed"): <see cref="Layouts"/>.</summary>
     public Dictionary<string, PetalLayout> Petals { get; set; } = [];
     /// <summary>Windows: "Convertino" in Explorer's right-click menu.</summary>
@@ -205,8 +238,11 @@ public sealed class Settings
                 Current = JsonSerializer.Deserialize<Settings>(File.ReadAllText(file)) ?? new();
         }
         catch (Exception ex) { Log.Error("settings load", ex); Current = new(); }
+        if (Services.Packaged.Is) _last = JsonSerializer.Serialize(Current, Json);
         L.Use(Current.Language);
     }
+
+    static string? _last; // as loaded or saved last; only the Store copy needs it
 
     static readonly object SaveGate = new();
 
@@ -220,9 +256,13 @@ public sealed class Settings
             {
                 string json;
                 lock (Recent) json = JsonSerializer.Serialize(this, Json);
+                bool waiting = Services.Packaged.Waiting(Paths.AppData);
+                var was = waiting && File.Exists(Paths.Settings) ? File.ReadAllText(Paths.Settings) : null;
                 var tmp = Paths.Settings + ".tmp";
                 File.WriteAllText(tmp, json);
                 File.Move(tmp, Paths.Settings, true);
+                if (waiting) Services.Packaged.Changed(Paths.AppData, was, _last, json);
+                _last = json;
             }
         }
         catch (Exception ex) { Log.Error("settings save", ex); }

@@ -29,11 +29,19 @@ Convertino is MIT-licensed. It builds on these projects (all used unmodified, vi
 | [DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet) | MIT / Apache-2.0 | voice clean-up model (downloaded on request) |
 | [Spleeter](https://github.com/deezer/spleeter) 2 stems | MIT | vocals and music model (downloaded on request) |
 | [Firefox Translations models](https://github.com/mozilla/firefox-translations-models) (Mozilla) | MPL-2.0 | translation on your computer (downloaded on request, not redistributed); Convertino runs them with its own code |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) b13171 | MIT | running the assistant's model (downloaded on request, not bundled; the Windows archive carries LLVM's OpenMP runtime, Apache-2.0 with LLVM exception) |
+| [Qwen3.5](https://huggingface.co/Qwen) 2B and 4B, GGUF files by Unsloth | Apache-2.0 | the assistant's models (downloaded on request, not redistributed) |
+| [Silero TTS](https://github.com/snakers4/silero-models) v5 CIS base | MIT | Russian and Azerbaijani voices (downloaded on request, not redistributed; `silero-cis.graph` in the app describes the same network without its weights). Their makers don't describe the recordings they were trained on |
+| [silero-stress](https://github.com/snakers4/silero-stress) | MIT | stress of Russian words (downloaded on request) |
+| Paradee-8M | Apache-2.0 | English voice (downloaded on request) |
+| [misaki](https://github.com/hexgrad/misaki) dictionaries | Apache-2.0 | how English words are said (downloaded on request). The project doesn't state where the entries come from |
+| [PDFium](https://pdfium.googlesource.com/pdfium/), built by [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) (bblanchon.PDFium.Linux 162.0.8230) | BSD-3-Clause / Apache-2.0; with FreeType, OpenJPEG, libjpeg-turbo, Little CMS, ICU and others, all texts in `licenses/PDFium.txt` beside the program | Linux: drawing PDF pages where poppler-utils isn't installed |
+| [Tmds.DBus.Protocol](https://github.com/tmds/Tmds.DBus) 0.94.1 | MIT | Linux: talking to the desktop's portals |
 | [Avalonia](https://github.com/AvaloniaUI/Avalonia) | MIT | Linux and macOS user interface |
 | [Inter](https://github.com/rsms/inter) (via Avalonia.Fonts.Inter) | OFL-1.1 | Linux / macOS UI font |
 | [Catppuccin](https://github.com/catppuccin/catppuccin) palette | MIT | colour themes |
 | [Feather icons](https://github.com/feathericons/feather) (style reference, redrawn) | MIT | Linux / macOS tool icons |
 
-External programs Convertino calls when present (not bundled): **ffmpeg** (LGPL/GPL), **poppler-utils** (GPL), **Tesseract** (Apache-2.0), **LibreOffice** (MPL-2.0), **Microsoft Office** (proprietary, user-installed).
+External programs Convertino calls when present (not bundled): **ffmpeg** (LGPL/GPL), **poppler-utils** (GPL), **Tesseract** (Apache-2.0), **LibreOffice** (MPL-2.0), **Microsoft Office** (proprietary, user-installed), **espeak-ng** (GPL), **GStreamer** and **PulseAudio** tools (LGPL).
 
 On Windows, Segoe Fluent Icons and Segoe UI Variable are system fonts provided by the operating system. On macOS, PDF rendering (CoreGraphics), text recognition (Vision) and thumbnails (Quick Look) are system frameworks.
