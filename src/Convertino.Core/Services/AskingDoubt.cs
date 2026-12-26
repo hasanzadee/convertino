@@ -27,15 +27,7 @@ public static partial class Asking
     static readonly Regex UnitRx = Ask(@"\G[\s-]*(?:(?:calendar|business|working|full|consecutive|календарн[а-я]*|рабоч[а-я]*|полн[а-я]*|teqvim|is|takvim|tam)\s+){0,2}(?:" + string.Join('|', Units.Select((u, i) => $"(?<u{i}>{u.Is})")) + @")(?![\p{L}])"),
         Before = Ask(@"(?:%|yuzde)\s?$");
 
-    static readonly (int N, string Is)[] Spelt =
-    [
-        (1, "one|од(?:ин|на|но|ного|ной|ну)|bir"), (2, "two|дв[ауе]х?|iki"), (3, "three|тр(?:и|ех)|uc"), (4, "four|четыр[а-я]*|dord|dort"), (5, "five|пят[ьи]|bes"), (6, "six|шест[ьи]|alti"), (7, "seven|сем[ьи]|yeddi|yedi"), (8, "eight|вос[еь]м[ьи]|sekkiz|sekiz"),
-        (9, "nine|девят[ьи]|doqquz|dokuz"), (10, "ten|десят[ьи]|on"), (12, "twelve|двенадцат[ьи]|on\\s?iki"), (14, "fourteen|четырнадцат[ьи]|on\\s?dord|on\\s?dort"), (15, "fifteen|пятнадцат[ьи]|on\\s?bes"), (20, "twenty|двадцат[ьи]|iyirmi|yirmi"), (21, "twenty[\\s-]one"),
-        (30, "thirty|тридцат[ьи]|otuz"), (60, "sixty|шест[ьи]десят[и]?|altmis"), (90, "ninety|девяност[оа]|doxsan|doksan"),
-    ];
-    // only before a unit: "one of the parties" is no number, and "on" is a word of its own in English
-    static readonly Regex SpeltRx = Ask(@"(?<![\p{L}])(?:" + string.Join('|', Spelt.OrderByDescending(s => s.N is > 10 and < 20 or 21 or 60).Select(s => $"(?<n{s.N}>{s.Is})")) + @")(?=\s*\(?\d*\)?[\s-]+(?:(?:calendar|business|working|full|календарн[а-я]*|рабоч[а-я]*|полн[а-я]*|teqvim|is|takvim)\s+){0,2}(?:" + string.Join('|', Units.Select(u => u.Is)) + @")(?![\p{L}]))"),
-        Digits = Ask(@"(?<![\d])\d{1,3}(?:[ \u00A0\u202F']\d{3})+(?!\d)(?:[.,]\d+)?|\d+(?:[.,]\d+)*"), Many = Ask(@"\G\s*(?<k>thousand|тыс[а-я]*|min|bin|mln|million[a-z]*|миллион[а-я]*|млн|milyon[a-z]*)(?![\p{L}])"),
+    static readonly Regex Digits = Ask(@"(?<![\d])\d{1,3}(?:[ \u00A0\u202F']\d{3})+(?!\d)(?:[.,]\d+)?|\d+(?:[.,]\d+)*"), Many = Ask(@"\G\s*(?<k>thousand|тыс[а-я]*|min|bin|mln|million[a-z]*|миллион[а-я]*|млн|milyon[a-z]*)(?![\p{L}])"),
         Listed = Ask(@"(?m)^\s*\d{1,2}[.)]\s+(?=\p{L})");
     static readonly (string Code, Regex Is)[] Coins = [("USD", Ask(@"\$|\busd\b|dollar|доллар")), ("EUR", Ask(@"€|\beur\b|euro|\bевро|avro")), ("GBP", Ask(@"£|\bgbp\b|pound|фунт")), ("AZN", Ask(@"₼|\bazn\b|manat|манат")), ("TRY", Ask(@"₺|\btl\b|\btry\b|\blira|\bлир")), ("RUB", Ask(@"₽|\brub\b|\bруб|rubl"))];
 
@@ -61,7 +53,12 @@ public static partial class Asking
         s = Named.Replace(s, m => { days.Add(new(m.Value, I(m.Groups["d"]), Enumerable.Range(1, 12).First(i => m.Groups["m" + i].Success), I(m.Groups["y"]), false)); return " ; "; });
         var all = new List<Fact>();
         string Unit(int at) => UnitRx.Match(s, at) is { Success: true } u ? Units[Enumerable.Range(0, Units.Length).First(i => u.Groups["u" + i].Success)].Unit : "";
-        foreach (Match m in SpeltRx.Matches(s)) all.Add(new(m.Value, Spelt.First(x => m.Groups["n" + x.N].Success).N, Unit(m.Index + m.Length)));
+        foreach (var (at, end, value, lone) in Spelled(s))
+        {
+            // "fourteen (14) days"
+            var unit = Unit(Repeated.Match(s, end) is { Success: true } r ? r.Index + r.Length : end);
+            if (unit.Length > 0 || !lone) all.Add(new(s[at..end], value, unit));
+        }
         foreach (Match m in Digits.Matches(s))
         {
             double v = Worth(m.Value);

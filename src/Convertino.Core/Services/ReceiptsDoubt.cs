@@ -11,7 +11,7 @@ public static partial class Receipts
     static readonly Regex Balance = Rx(@"^\W*(balance|amount\s*due|остаток|к\s*доплате|остал\w*|qaliq|kalan)\b"),
         // "Total points 1350", "Всего наименований 3": a total, but not of money
         Counted = Rx(@"\b(points?|items?|articles?|qty|quantity|units|pcs|pieces|hours|weight|sav\w*|discount\w*|bonus\w*|баллов|балл\w*|бонус\w*|наименован\w*|позици\w*|количеств\w*|мест|вес|скид\w*|экономи\w*|bal|ballar|puan\w*|endirim\w*|indirim\w*|eded|adet|adedi|sayi|ceki|miqdar\w*|miktar\w*|urun\w*|mehsul\w*|gun|gece|дней|days|nights)\b"),
-        OfTax = Rx(@"^\W*(total|итого|всего|cemi|yekun|toplam)\s+(vat|tax|gst|ндс|e?dv|kdv)\b"),
+        OfTax = Rx(@"^\W*(total|итого|всего|cemi|yekun|toplam|summe|gesamt|totale)\s+(vat|tax|gst|ндс|e?dv|kdv|mwst|ust|tva|iva)\b"),
         Less = Rx(@"^\W*(discount|coupon|voucher|promo\w*|savings?|you\s*saved?|скидка|скидки|endirim\w*|indirim\w*|iskonto)\b"),
         More = Rx(@"^\W*(shipping|delivery|postage|freight|handling|service\s*(charge|fee)|tip|gratuity|доставка|обслуживание|catdirilma|kargo|nakliye|servis\s*(ucreti|haqqi)|xidmet\s*haqqi)\b"),
         Rates = Rx(@"\b(rate|rates|exchange|equivalent|курс\w*|эквивалент\w*|mezenne\w*|kurs\w*|kur|ekvivalent\w*|karsiligi)\b");
@@ -178,8 +178,9 @@ public static partial class Receipts
         {
             var all = Sum(p);
             lines = new[] { all, all - p.Less, all + p.More, all - p.Less + p.More }.Any(x => Near(x, t.Value, .02) || p.Vat is { } v && Near(x + v.Value, t.Value, .02)) || p.Net is { } n && Near(all, n.Value, .02);
-            if (!lines) p.Notes["items"] = L.T("The lines add up to {0}, the total says {1}", Two(all), t.Raw);
+            if (!lines) p.Notes["items"] = L.T("The lines add up to {0}, the total says {1}: a line may be missing or misread", Two(all), t.Raw);
         }
+        else p.Notes["items"] = L.T("No total to check the lines against: some lines may be missing");
         // an amount nothing bears out, in a table that doesn't add up, may be the one that is wrong
         if (!lines) foreach (var i in p.Items) if (i.Sum != null && (i.Qty == null || i.Price == null)) i.Doubt(Cell.Sum, L.T("Nothing on the paper confirms it"));
         if (p.Total == null) foreach (var (key, n) in new[] { ("vat", p.Vat), ("net", p.Net) }) { if (n != null) p.Doubt(key, L.T("Nothing on the paper confirms it")); }
@@ -195,6 +196,8 @@ public static partial class Receipts
     static void Tax(Paper p, Num total, Num vat)
     {
         double t = total.Value, v = vat.Value;
+        // an account or tax number standing after the word
+        if (vat.Decimals == 0 && v > t && Digits(vat.Raw).Length > 7) { p.Vat = null; p.Rate = null; p.Notes.Remove("vat"); p.Doubt("vat", L.T("The amount of tax wasn't found")); return; }
         bool adds = p.Net is { } n && (Near(n.Value + v, t, .02) || Near(n.Value - p.Less + p.More + v, t, .02)) || p.Items.Count > 0 && Near(Sum(p) - p.Less + p.More + v, t, .02);
         // what a rate makes, in the total or on top of it
         double[] Of(double r) => p.Net is { } b ? [t * r / (100 + r), b.Value * r / 100] : [t * r / (100 + r), (t - v) * r / 100];

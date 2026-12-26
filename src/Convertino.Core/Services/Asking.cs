@@ -25,7 +25,7 @@ public static partial class Asking
     {
         /// <summary>What stands under the answer: no more than was checked.</summary>
         public string Note => !Found ? "" : Unsure != null ? L.T("Not confirmed: {0}. Look it up in the document.", Unsure)
-            : Quotes.Count > 0 ? L.T("The quotes stand in the document, and the numbers and dates of the answer stand in the quotes. Nothing else was checked: whether they answer the question is for you to see.") : "";
+            : Quotes.Count > 0 ? L.T("The quotes stand in the document. The numbers and dates that were recognised in the answer stand in the quotes too. Everything else is for you to check: names, other wording, and whether the quotes answer the question.") : "";
         public string Foot => L.T("Answered by {0}. Check what matters in the document itself.", By);
     }
 

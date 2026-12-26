@@ -12,13 +12,13 @@ namespace Convertino.Services;
 /// </summary>
 public static class DoIt
 {
-    /// <summary>What was made of a request. <see cref="Runs"/>: there is something to run, and nothing in it was left to a guess.</summary>
+    /// <summary>What was made of a request. <see cref="Runs"/>: there is something to run, nothing in it was left to a guess, and nothing asked for would be missing.</summary>
     public sealed class Plan
     {
         public required IReadOnlyList<string> Steps { get; init; }
         /// <summary>The steps in words, in the UI language.</summary>
         public IReadOnlyList<string> Words { get; init; } = [];
-        /// <summary>Parts that need the person: each a whole sentence.</summary>
+        /// <summary>Parts that need the person: each a whole sentence. With one of them nothing runs: a PDF without the password asked for looks finished.</summary>
         public IReadOnlyList<string> ByHand { get; init; } = [];
         /// <summary>Why it can't run, a whole sentence; null when it can.</summary>
         public string? Problem { get; init; }
@@ -26,7 +26,7 @@ public static class DoIt
         public string Unknown { get; init; } = "";
         /// <summary>The model that chose the steps; null for the built-in parser.</summary>
         public string? By { get; init; }
-        public bool Runs => Problem == null && Steps.Count > 0;
+        public bool Runs => Problem == null && Steps.Count > 0 && ByHand.Count == 0;
     }
 
     /// <summary>Longer than this is turned down, never cut: what gets lost could be the "no, wait, don't" at the end.</summary>
@@ -56,7 +56,7 @@ public static class DoIt
         if (request.Length == 0 || files.Count == 0) return new() { Steps = [], Problem = L.T("Say what to do with the files") };
         if (request.Length > MaxRequest) return TooLong();
         var heard = Hear(request, files);
-        var hand = heard.ByHand.Select(id => ByHand(id, files)).ToList();
+        var hand = heard.ByHand.Select(id => ByHand(id, files, heard.Wants.Any(w => w.Ids.Any(x => x is "to-pdf" or "mergepdf")))).Distinct().ToList();
         if (heard.Unknown.Count > 0 || heard.Wants.Count == 0 && hand.Count == 0)
         {
             var words = heard.Unknown.Count > 0 ? string.Join(' ', heard.Unknown) : request;
@@ -74,8 +74,9 @@ public static class DoIt
     static Plan TooLong() => new() { Steps = [], Problem = L.T("That is too long: at most {0} characters", MaxRequest) };
 
     /// <summary>What an editor is for stays with the person: a chain can't wait for one in the middle.</summary>
-    static string ByHand(string id, IReadOnlyList<string> files) =>
-        (Catalog.All(files).FirstOrDefault(a => a.Id == id && a.Interactive)?.Label ?? Away(id, Kinds.Of(files[0]))) is { } name ? L.T("{0}: this petal opens its own window, so it is left for you", name) : L.T("Part of this has to be done by hand: no petal does it with these files");
+    static string ByHand(string id, IReadOnlyList<string> files, bool pdf) =>
+        id == "ocr" ? L.T("{0}: this petal puts the text on the clipboard, so it is left for you", L.T("Text"))
+        : (Catalog.All(files).FirstOrDefault(a => a.Id == id && a.Interactive)?.Label ?? (id == "lock" && pdf ? L.T("Password") : Away(id, Kinds.Of(files[0])))) is { } name ? L.T("{0}: this petal opens its own window, so it is left for you", name) : L.T("Part of this has to be done by hand: no petal does it with these files");
 
     /// <summary>On a command line without the desktop app the editors aren't in the list, but they are in the app: name them all the same.</summary>
     static string? Away(string id, Kind kind) => Platform.Current.Editor("crop") != null ? null : (id, kind) switch
@@ -86,6 +87,7 @@ public static class DoIt
         ("watermark", Kind.Image or Kind.Pdf) => L.T("Watermark"),
         ("sign", Kind.Pdf) => L.T("Sign"),
         ("lock", Kind.Pdf) => L.T("Password"),
+        ("pages", Kind.Pdf) => L.T("Pages"),
         ("rename", _) => L.T("Rename"),
         _ => null,
     };
@@ -122,14 +124,18 @@ public static class DoIt
         // steps with nothing to do (a JPG to JPG) aren't worth a line
         var real = walk.Where(s => s.Action != null).ToList();
         if (real.Count == 0 && hand.Count == 0) return new() { Steps = [], By = by, Problem = L.T("The files are like that already") };
-        return new() { Steps = [.. real.Select(s => s.Id)], Words = [.. real.Select(s => s.Action!.Verb)], ByHand = hand, By = by };
+        return new() { Steps = [.. real.Select(s => s.Id)], Words = [.. real.Select(s => s.Action!.Verb)], ByHand = hand, By = by, Problem = Rest(hand) };
     }
+
+    /// <summary>The steps are shown, but to have only them the person has to take the rest back.</summary>
+    static string? Rest(IReadOnlyList<string> hand) => hand.Count == 0 ? null : L.T("These steps would leave out a part of what you asked for, so nothing runs. Take that part out of the request to run the rest.");
 
     static string Doesnt(string id, IReadOnlyList<string> files)
     {
         var name = Recipes.Labels([id])[0];
         // the ones that need something installed or turned on say so by not being there
         return id is "cutout" && !Models.Offered("cutout") ? L.T("{0} needs AI petals, which are turned off in the panel", name)
+            : id == "compress" && Kinds.Of(files[0]) == Kind.Pdf && !Pdfs.CanCompress ? $"{name}: {L.Saved(Pdfs.NoGhostscript)}"
             : L.T("{0}: no petal does that with these files", name);
     }
 
@@ -216,7 +222,7 @@ public static class DoIt
     {
         if (steps.Count == 0) return new() { Steps = [], ByHand = plan.ByHand, Problem = L.T("Say what to do with the files") };
         var (walk, problem) = Recipes.Try(steps, files);
-        return new() { Steps = steps, Words = [.. steps.Select((id, i) => i < walk.Count && walk[i].Action is { } a ? a.Verb : Recipes.Labels([id])[0])], ByHand = plan.ByHand, Unknown = plan.Unknown, Problem = plan.Unknown.Length > 0 ? plan.Problem : problem, By = plan.By };
+        return new() { Steps = steps, Words = [.. steps.Select((id, i) => i < walk.Count && walk[i].Action is { } a ? a.Verb : Recipes.Labels([id])[0])], ByHand = plan.ByHand, Unknown = plan.Unknown, Problem = plan.Unknown.Length > 0 ? plan.Problem : problem ?? Rest(plan.ByHand), By = plan.By };
     }
 
     // ---------- running ----------

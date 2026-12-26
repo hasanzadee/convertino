@@ -69,6 +69,9 @@ static class DoWords
         (X(@"\bwater\s*mark\w*|\bводян\w+\s+знак\w*|\bватермар\w+|\bsu\s+nisan\w*|\bfiligran\w*"), " =watermark "),
         (X(@"\b(zehmet\s+olmasa|xahis\s+(edirem|olunur)|rica\s+ederim)\b"), " "),
         (X(@"\bsave\s+(it\s+|them\s+)?as\b"), " convert "),
+        (X(@"\b(single|separate|individual)\s+(?=pages\b)|\b(отдельн|одиночн)\w+\s+(?=страниц)|\b(ayri\s+ayri|ayri|tek\s+tek)\s+(?=(sehife|sayfa))|\b(bundan|bunlardan)\b"), " "),
+        (X(@"\b(сдела\w*|делай)\s+(мне\s+)?из\s+(этого|этих|него|них|нее)\s+(?=\S+\s*($|[.,!?;]|и\b))"), " convert "), // the next word is what it should become, not what it is
+        (X(@"\b\d{2,5}\s*(px|pixels?|пикс\w*|piksel\w*)(\s+(wide|high|tall|in\s+(width|height)|(в\s+)?(ширин|высот)\w*|(en|hundurluy|genislig|yuksekli)\w*))?(?!\w)"), " =px "),
         (X(@"\b(let|make)\s+sure\b|\bso\s+(that\s+)?(it|they)\b"), " "),
         (X(@"\be\s*-?\s*books?\b|\bэлектронн\w+\s+книг\w*"), " epub "),
         (X(@"\bweb\s+pages?\b|\bвеб\s*[- ]?\s*страниц\w*"), " html "),
@@ -91,10 +94,10 @@ static class DoWords
         (W.Not, "not|dont|don|never|не|ни|нельзя"), (W.No, "no|without|без"), (W.Sans, "=sans|olmadan|olmasin|yok|yox"), (W.Or, "=or|or|nor|или|либо|yaxud|veya|yoxsa"),
         (W.Bg, "=bg|backgrounds?|backdrop|фон(а|у|ом)?|fon(u|un|unu|lari|larini)?"), (W.Meta, "=meta|gps|metadata|exif|iptc|geotags?|geolocation|locations?|coordinates|метаданн.*|гео(данн.*|мет.*|локац.*|тег.*)|локаци.*|координат.*|местоположен.*|koordinat.*|konum.*|metamelumat.*|metaveri.*|mekan.*"),
         (W.Numbers, "=numbers"), (W.Faces, "=faces"), (W.Half, "=half"), (W.Up2, "=up2"), (W.Up4, "=up4"), (W.Right, "=right|right"), (W.Ninety, "=90"), (W.One, "=one"),
-        (W.Hand, "=idphoto|=watermark"),
+        (W.Hand, "=idphoto|=watermark|=px"),
         (W.Remove, "remove|removing|removal|delete|deleting|strip|erase|clear|wipe|hide|убер.*|убир.*|убра.*|удал.*|сотр.*|стер.*|выре[зж].*|очист.*|скр(ой|ыть|ыв).*|избав.*|sil|silin|silmek|silib|silerek|cixar|cixart|cixarin|cixarmaq|cixarib|goturun|gotur|goturmek|temizle|temizlemek|temizleyin|yigisdir|kaldir|kaldirin|kaldirmak|cikar|cikarin|gizlet|gizle"),
-        (W.Extract, "extract|pull|get|вытащ.*|вытян.*|извле.*|достан.*|достать|al"), (W.Save, "save|сохран.*|saxla|saxlayin|kaydet|kaydedin"),
-        (W.Convert, "convert(ed|ing)?|conversion|turn(ed|ing)?|mak(e|ing)|export(ing)?|change|changing|transform|put|do|doing|конверт.*|преврат.*|сдела.*|преобраз.*|перегон.*|экспорт.*|cevir|cevirin|cevirmek|cevrilsin|cevirib|et|edin|ele|eyle|eleyin|etmek|yarat|donustur|donusturun|donusturmek|yap|yapin|yapmak|olsun|hazirla"),
+        (W.Extract, "extract|pull|get|read|прочита.*|прочти|вытащ.*|вытян.*|извле.*|достан.*|достать|al|oxu|oku"), (W.Save, "save|сохран.*|saxla|saxlayin|kaydet|kaydedin"),
+        (W.Convert, "convert(ed|ing)?|conversion|turn(ed|ing)?|resiz(e|ing)|mak(e|ing)|export(ing)?|change|changing|transform|put|do|doing|конверт.*|преврат.*|сдела.*|преобраз.*|перегон.*|экспорт.*|cevir|cevirin|cevirmek|cevrilsin|cevirib|et|edin|ele|eyle|eleyin|etmek|yarat|donustur|donusturun|donusturmek|yap|yapin|yapmak|olsun|hazirla"),
         (W.Translate, "translat(e|ion|ing)|переве(ди|сти|дите)|перевод.*|tercume"),
         (W.Put, "add|insert|добав.*|постав.*|налож.*|elave|qoy|qoyun|ekle|ekleyin|koy|koyun"),
         (W.Small, "small(er|est)?|compress(ed|ing|ion)?|shrink(ing)?|reduc(e|ing|tion)|lighter|lighten|squeeze|less|сжа(ть|той|тый|тое|ти[еяю]|тием)|сжим.*|сожм.*|уменьш.*|поменьше|меньше|меньш(ий|его|им)|менее|полегче|легче|облегч.*|ужать|ужм.*|ужим.*|kicilt|kiciltmek|kiciltin|kicik|kicikdir|balaca|balacalasdir|sixisdir|sixisdirmaq|sixisdirin|sixlasdir|six|azalt|azaltmaq|yungul|yungulles(dir|dirmek|dirin)?|kucult|kucultun|kucultmek|kucuk|sikistir|sikistirin|sikistirmak|azaltin|hafif|hafiflet|dusur|dusurun|indir"),
@@ -121,7 +124,7 @@ static class DoWords
     // "silmə", "sıxma", "küçültmeden": the ending says not to
     static readonly Regex NotDone = X("^(?<do>sil|cixar|cixart|gotur|temizle|kaldir|cikar|gizle|gizlet|saxla|kaydet|cevir|donustur|et|ele|eyle|yap|kicilt|balacalasdir|sixisdir|sixlasdir|six|azalt|yungullesdir|kucult|sikistir|hafiflet|dusur|indir|boyut|buyut|keskinlesdir|netlestir|dondur|birlesdir|birlestir|bol|ayir|arxivle|arsivle|qoy|ekle|koy|kirp|imzala)m[ae](y[ie]n(iz)?|d[ae]n|sin(l[ae]r)?|z)?$");
     // the subject of these comes first; in the other languages it may be on either side
-    static readonly Regex English = X("^(remov|delet|strip|erase|clear|wipe|hide|extract|pull|get|save|convert|conversion|turn|mak|export|chang|transform|put|do|translat|add|insert|small|compress|shrink|reduc|light|squeeze|less|big|enlarg|upscal|sharp|mute|silent|transcri|recogn|searchable|ocr|rotate|merg|join|combine|glue|split|zip|archive|unzip|unpack)");
+    static readonly Regex English = X("^(remov|delet|strip|erase|clear|wipe|hide|extract|pull|get|read|resiz|save|convert|conversion|turn|mak|export|chang|transform|put|do|translat|add|insert|small|compress|shrink|reduc|light|squeeze|less|big|enlarg|upscal|sharp|mute|silent|transcri|recogn|searchable|ocr|rotate|merg|join|combine|glue|split|zip|archive|unzip|unpack)");
     // "enlarging", "compression", "увеличения": what a "without" may be followed by, and not an order of its own
     static readonly Regex Doing = X("(ing|ion|ement|al|ни[ея]|нием|ти[ея]|ци[ия])$");
     static readonly Regex Plain = X("^(small|big|compressed|kicik|balaca|yungul|kucuk|hafif|boyuk|buyuk|сжат(ый|ое|ой))$");
@@ -214,7 +217,7 @@ static class DoWords
         s = Without.Replace(s, m => Read(m.Groups["what"].Value).Word is not (null or W.Skip) || m.Groups["what"].Value is "nomre" or "numara" or "plan" or "nisan" or "veri" or "bilgi" or "melumat" ? Sans(m) : m.Value);
         string Sans(Match m) { said.TryAdd("=sans", Typed(m.Value)); said.TryAdd(m.Groups["what"].Value, Typed(m.Value)); return m.Groups["what"].Value + " =sans "; }
         s = HungFrom.Replace(s, " =from ");
-        s = Hung.Replace(s, "");
+        s = Hung.Replace(s, m => Regex.IsMatch(m.Groups[1].Value, "^y?[ea]$") ? " =into " : ""); // "PDF-ə"
         foreach (var (from, to) in Phrases) s = from.Replace(s, m => { if (to.Trim() is ['=', ..] or "remove =bg") said.TryAdd(to.Trim().Split(' ')[^1], Typed(m.Value.Trim())); return m.Result(to); });
         // "2.5" is no end of a sentence; the numbers left by now belong to a size anyway
         s = Regex.Replace(s, @"(=mb\d+)\.(\d+)", "$1_$2");
@@ -419,6 +422,7 @@ static class DoWords
             Token? Close(Token t) { int i = all.IndexOf(t) - 1; while (i >= 0 && all[i].Item == t.Item && all[i].Word is W.Skip or W.The or W.Size) i--; return i >= 0 && all[i].Item == t.Item ? all[i] : null; }
             bool The(Token t) => all.IndexOf(t) is > 0 and var i && all[i - 1].Word == W.The;
             bool Noun(Token? t) => t?.Word is W.Pic or W.Thing or W.Format;
+            static bool Nth(Token? t) => t != null && Regex.IsMatch(t.Text, @"^(\d{1,4}|first|second|third|last|перв\w*|втор\w*|трет\w*|последн\w*|ilk|son|sonuncu|c[iu]|nci|ncu)$");
             Use(W.Not, W.No, W.Sans);
 
             if (remove)
@@ -429,6 +433,8 @@ static class DoWords
                 if (Has(W.Noise)) { Add(26, ["denoise", "cleanvoice"], [W.Noise]); if (all.Where(t => t.Word == W.Noise).Select(t => t.Item).ToHashSet() is var at) foreach (var t in all.Where(t => t.Word == W.Sound && at.Contains(t.Item))) used.Add(t); }
                 if (all.Any(t => t.Word == W.Sound && !used.Contains(t))) { Add(25, ["mute"], [W.Sound]); }
                 if (Has(W.Silence)) Add(27, ["trim"], [W.Silence]);
+                // "page 2", not "from all pages"
+                if (kind == Kind.Pdf && all.Where(t => t.Word == W.Page && (done.Count == 0 || Nth(Next(t)))).ToList() is { Count: > 0 } pages) { hand.Add("pages"); pages.ForEach(Take); foreach (var t in all.Where(Nth)) used.Add(t); }
                 if (done.Count > 0) { Use(W.Remove, W.Thing); if (kind == Kind.Image) Use(W.Pic); }
                 foreach (var t in all.Where(t => t.Word == W.Format && exts.Contains(t.Value!) && (Close(t)?.Word is W.From or W.To))) used.Add(t);
                 foreach (var t in all.Where(t => !used.Contains(t)))
@@ -441,8 +447,10 @@ static class DoWords
             foreach (var t in all.Where(t => t.Word == W.Thing).ToList())
                 if (Close(t) is { Text: "to" or "into" or "as" }) all[all.IndexOf(t)] = t with { Word = null };
                 else used.Add(t);
+            // the text of a picture goes to the clipboard, by a petal of its own
+            if (kind == Kind.Image && !Has(W.Find) && !Has(W.Put) && all.Any(t => t.Word == W.Text && (Has(W.Extract) || Close(t)?.Word == W.To || t.Text is "metne" or "yaziya"))) { hand.Add("ocr"); foreach (var t in all.Where(t => t.Word == W.Text)) Take(t); Use(W.Extract, W.Convert, W.Pic); }
             // "to text" names a format
-            if (!Has(W.Find) && !Has(W.Speech)) foreach (var t in all.Where(t => t.Word == W.Text && (Close(t)?.Word == W.To || t.Text is "metne" or "yaziya")).ToList()) all[all.IndexOf(t)] = t with { Word = W.Format, Value = "txt", Into = true };
+            if (!Has(W.Find) && !Has(W.Speech)) foreach (var t in all.Where(t => t.Word == W.Text && !used.Contains(t) && (Close(t)?.Word == W.To || t.Text is "metne" or "yaziya")).ToList()) all[all.IndexOf(t)] = t with { Word = W.Format, Value = "txt", Into = true };
 
             foreach (var t in all.Where(t => t.Word == W.Megabytes))
             {
@@ -502,10 +510,12 @@ static class DoWords
             // "from JPG to PDF": the one the files are in already isn't what is asked for
             List<Token> formats = [];
             bool makes = Has(W.Convert) || Has(W.Save) || Has(W.Extract) || Has(W.Merge) || Has(W.One) || all.Any(t => t.Word is W.Translate) && kind is not (Kind.Image or Kind.Video or Kind.Audio), verbs = all.Any(t => Verb([t], 0));
+            // "word to pdf": the first is what the file is, and if it isn't, the request is about another file
+            bool Source(Token t) => !t.Into && Before(t)?.Word != W.To && all.Skip(all.IndexOf(t) + 1).Any(x => x.Word == W.Format && x.Item == t.Item && x.Value != t.Value && (x.Into || Before(x)?.Word == W.To));
             foreach (var t in all.Where(t => t.Word == W.Format))
             {
                 bool to = t.Into || Before(t)?.Word is W.To, own = exts.Contains(t.Value!);
-                if (t.From || Close(t)?.Word == W.From) { against.Add("to-" + t.Value); if (own) used.Add(t); }
+                if (t.From || Close(t)?.Word == W.From || Source(t)) { against.Add("to-" + t.Value); if (own) used.Add(t); }
                 else if (to || !The(t) && (makes || !verbs || all.All(x => x.Item != t.Item || !Verb([x], 0)))) formats.Add(t);
                 else if (own) used.Add(t);
             }

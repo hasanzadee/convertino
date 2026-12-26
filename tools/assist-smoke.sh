@@ -67,13 +67,18 @@ def png(name, w=64, h=48):
     raw = b''.join(b'\0' + bytes(v for x in range(w) for v in (x * 4 % 256, y * 5 % 256, 90)) for y in range(h))
     c = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
     open(name, 'wb').write(b'\x89PNG\r\n\x1a\n' + c(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + c(b'IDAT', zlib.compress(raw)) + c(b'IEND', b''))
+U = b'/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /U def /CMapType 2 def 1 begincodespacerange <0000> <FFFF> endcodespacerange 1 beginbfrange <0000> <FFFF> <0000> endbfrange endcmap end end'
 def pdf(name, *pages):
-    '''each page: [(x, y, size, text)]'''
-    objs = [b'<</Type/Catalog/Pages 2 0 R>>', None, b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>']; kids = []
+    '''each page: [(x, y, size, text)]; letters outside of cp1252 go by the second font, which knows them by their code'''
+    def show(x, y, z, t):
+        try: return b'BT /F %d Tf %g %g Td (%s) Tj ET\n' % (z, x, y, t.encode('cp1252').replace(b'\\', b'\\\\').replace(b'(', b'\\(').replace(b')', b'\\)'))
+        except UnicodeEncodeError: return b'BT /U %d Tf %g %g Td <%s> Tj ET\n' % (z, x, y, t.encode('utf-16-be').hex().encode())
+    objs = [b'<</Type/Catalog/Pages 2 0 R>>', None, b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>', b'<</Type/Font/Subtype/Type0/BaseFont/Any/Encoding/Identity-H/DescendantFonts[5 0 R]/ToUnicode 7 0 R>>',
+        b'<</Type/Font/Subtype/CIDFontType2/BaseFont/Any/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor 6 0 R/DW 500>>', b'<</Type/FontDescriptor/FontName/Any/Flags 4/FontBBox[0 -200 1000 900]/ItalicAngle 0/Ascent 800/Descent -200/CapHeight 700/StemV 80>>', b'<</Length %d>>stream\n%s\nendstream' % (len(U), U)]; kids = []
     for p in pages:
-        s = b''.join(b'BT /F %d Tf %g %g Td (%s) Tj ET\n' % (z, x, y, t.encode('cp1252').replace(b'\\', b'\\\\').replace(b'(', b'\\(').replace(b')', b'\\)')) for x, y, z, t in p)
+        s = b''.join(show(*t) for t in p)
         objs.append(b'<</Length %d>>stream\n%s\nendstream' % (len(s), s)); kids.append(len(objs) + 1)
-        objs.append(b'<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F 3 0 R>>>>/Contents %d 0 R>>' % len(objs))
+        objs.append(b'<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F 3 0 R/U 4 0 R>>>>/Contents %d 0 R>>' % len(objs))
     objs[1] = b'<</Type/Pages/Count %d/Kids[%s]>>' % (len(kids), b' '.join(b'%d 0 R' % k for k in kids))
     out, at = b'%PDF-1.4\n', []
     for i, o in enumerate(objs): at.append(len(out)); out += b'%d 0 obj\n%s\nendobj\n' % (i + 1, o)
@@ -125,6 +130,14 @@ for words, steps in {
 files = here()
 code, said = run('do', 'send it to my boss', 'a photo.png', '--yes'); check('do: what no petal does is not guessed', code == 1 and here() == files, said)
 code, said = run('do', 'crop it and make it a webp', 'a photo.png', '--dry-run'); check('do: an editor is left to the person', 'Crop: this petal opens its own window' in said and '[crop]' not in said, said)
+# what a request asks beyond its steps stops it: a PDF without the password that was asked for is worse than none
+files = here()
+for words, f, away in (('zip it with a password', 'a photo.png', ''), ('make a pdf with a password', 'a photo.png', 'Password: '), ('add page numbers and sign it', 'n.pdf', 'Sign: '), ('сделай пдф с паролем', 'a photo.png', 'Password: '), ('şifrəli pdf et', 'a photo.png', ''), ('şifreli pdf yap', 'a photo.png', ''), ('convert to webp and rename it', 'a photo.png', 'Rename: '),
+    ('make it black and white and brighter', 'a photo.png', 'Adjust: '), ('convert to webp and add a watermark', 'a photo.png', 'Watermark: '), ('rotate it and make it a pdf', 'a photo.png', 'Adjust: '), ('crop it and make it a webp', 'a photo.png', 'Crop: '), ('black and white, 800 px wide', 'a photo.png', 'Adjust: '), ('add page numbers and delete page 2', 'n.pdf', 'Pages: ')):
+    if f == 'n.pdf': pdf(f, [(50, 700, 12, 'one')], [(50, 700, 12, 'two')]); files = sorted({*files, f})
+    code, said = run('do', words, f, '--yes', '--engine', 'none'); check(f'do: {words}: nothing runs, and what is missing is named', code == 1 and here() == files and away in said, (code, said, here()))
+    code, said = run('do', words, f, '--save', 'half', '--dry-run', '--engine', 'none'); check('do: nor is half of it kept as a recipe', code == 1 and 'Saved' not in said, said)
+os.remove('n.pdf'); files = here()
 code, said = run('do', 'black and white', 'a photo.png'); check('do: nothing runs without a yes', code == 0 and here() == files, said)
 code, said = run('do', 'black and white webp', 'a photo.png', '--yes', '--save', 'My grey'); new = [f for f in here() if f not in files]
 check('do: runs, one result', code == 0 and len(new) == 1 and new[0].endswith('.webp'), f'{said} {new}')
@@ -155,6 +168,9 @@ wanted = [
     ('p.docx', 'translate from Russian to English', 'translate-en'), ('p.docx', 'переведи с русского на английский', 'translate-en'), ('p.docx', 'rus dilindən ingilis dilinə tərcümə et', 'translate-en'), ('p.docx', 'Rusçadan İngilizceye çevir', 'translate-en'),
     ('p.pdf', 'reduce by 5 MB', None), ('p.pdf', 'на 5 МБ меньше', None), ('p.pdf', '5 MB azalt', None), ('p.pdf', '> 5 MB', None), ('p.pdf', 'от 5 мб', None), ('p.pdf', '5 MB-dan çox', None), ('p.pdf', 'under 1,500 MB', None), ('p.pdf', 'split by 5 MB', None),
     ('p.pdf', 'convert the 5 MB PDF to JPG', 'to-jpg'), ('p.png', 'convert to jpg and to webp', None), ('p.png', 'в jpg и в webp', None), ('p.png', 'jpg və webp et', None), ('p.png', 'jpg ve webp yap', None), ('p.png', 'delete it', None),
+    ('p.pdf', 'split into single pages', 'split'), ('p.pdf', 'split it into separate pages', 'split'), ('p.pdf', 'раздели на отдельные страницы', 'split'), ('p.pdf', 'сделай из этого ворд', 'to-docx'), ('p.docx', 'сделай из него пдф', 'to-pdf'), ('p.pdf', 'bundan word yap', 'to-docx'),
+    ('p.pdf', 'word to pdf', None), ('p.pdf', 'convert word to pdf', None), ('p.pdf', 'word-ü pdf-ə çevir', None), ('p.pdf', 'из ворда в пдф', None), ('p.docx', 'word to pdf', 'to-pdf'), ('p.pdf', 'pdf to word', 'to-docx'), ('p.docx', 'сделай из этого ворда пдф', 'to-pdf'),
+    ('p.png', 'read the text in this picture', None), ('p.png', 'resize to 800 px', None), ('p.pdf', 'delete page 2', None), ('p.pdf', 'удали страницу 2', None), ('p.pdf', 'set a password', None),
     ('p.docx', 'translate to Russian and delete the original', None), ('p.png', "make it smaller, don't compress", None), ('p.png', 'ağ-qara etmə', None), ('p.png', 'make it gray. no', None), ('p.docx', 'переведи на русский и отправь Ане', None),
 ]
 two = {'p.pdf': {'en': [('the metadata', 'clean'), ('the page numbers', None), ('the text', None)], 'ru': [('метаданные', 'clean'), ('номера страниц', None), ('текст', None)], 'az': [('metadatanı', 'clean'), ('səhifə nömrələrini', None), ('mətni', None)], 'tr': [('konumu', 'clean'), ('sayfa numaralarını', None), ('metni', None)]},
@@ -236,6 +252,41 @@ s = paper('credit', [('1', 'Bolts returned', '-15', '10.00', '(150.00)'), N], [(
 s = paper('subtotal', [B, N], [('Subtotal', '35.00'), ('Discount', '5.00'), ('Total', '30.00'), ('Including VAT 20%', '5.00')]); check('data: a sum before a discount is not called the sum before tax', not field(s, 'Before tax')[0] if any(r.get('A', ('',))[0] == 'Before tax' for r in s) else True, s)
 s = paper('gap', [B, N], [('Total', '35.00')], H[:4] + ['Date: 1 1.07.2026']); check('data: a gap inside the day: marked', field(s, 'Date')[1], s)
 s = paper('scrap', [('1', 'pes', '1', '10.00', '10.00'), ('2', 'pes', '1', '20.00', '20.00'), ('3', 'pes', '1', '30.00', '30.00')], [('Total', '60.00')]); check('data: one word for all goods is no name: marked', all(r['note'] for r in lines(s)), s)
+# the date the paper was issued, not the one to pay by; the seller's tax number, and never as an amount of tax. One workbook: each paper a row of its summary
+import datetime
+day = lambda d, m: (datetime.date(2026, m, d) - datetime.date(1899, 12, 30)).days
+M, A = day(14, 3), day(30, 4)
+def summary(name, heads):
+    names = []
+    for i, h in enumerate(heads): names.append(f'{name}{i:02}.pdf'); invoice(names[-1], h, [top, B, N], [('Total', '35.00')])
+    code, said = run('run', 'data-xlsx', *names, '--out', 'out'); f = glob.glob('out/*.xlsx'); check(f'data: {len(names)} papers for the {name}', code == 0 and len(f) == 1, said)
+    s = book(f[0])['Summary']; os.remove(f[0])
+    for x in names: os.remove(x)
+    return s[1:]
+two = [('Due date: 30 Apr 2026', 'Invoice date: 14 Mar 2026'), ('Delivery date: 30 Apr 2026', 'Invoice date: 14 Mar 2026'), ('Order date: 30 Apr 2026', 'Invoice date: 14 Mar 2026'), ('Payment due by 30 Apr 2026', 'Date of issue: 14 Mar 2026'), ('Date due: 30 Apr 2026', 'Date: 14 Mar 2026'), ('Expiry date 30/04/2026', 'Issued on 14/03/2026'),
+    ('Contract No 5 dated 30 Apr 2026', 'Invoice date: 14 Mar 2026'), ('Son ödeme tarihi: 30.04.2026', 'Fatura tarihi: 14.03.2026'), ('Vade tarihi 30.04.2026', 'Düzenleme tarihi 14.03.2026'), ('Son ödəniş tarixi: 30.04.2026', 'Faktura tarixi: 14.03.2026'), ('Çatdırılma tarixi: 30.04.2026', 'Tarix: 14.03.2026'), ('Son ödeme tarihi: 30.04.2026', 'Tarih: 14.03.2026'),
+    ('Срок оплаты: 30.04.2026', 'Дата счета: 14.03.2026'), ('Оплатить до 30.04.2026', 'Счет № 45 от 14.03.2026'), ('Основание: договор № 5 от 30.04.2026', 'Счет № 45 от 14.03.2026'), ('Дата поставки: 30.04.2026', 'Дата: 14.03.2026'), ('Дата отгрузки 30 апреля 2026', 'Дата выписки 14 марта 2026'),
+    ('Fällig am 30.04.2026', 'Rechnungsdatum: 14.03.2026'), ('Lieferdatum: 30.04.2026', 'Datum: 14.03.2026'), ('Zahlbar bis 30. April 2026', 'Rechnung vom 14. März 2026'), ("Date d'échéance : 30/04/2026", 'Date de facture : 14/03/2026'), ('Date de livraison : 30 avril 2026', 'Émise le 14 mars 2026'), ('Date limite de paiement 30/04/2026', "Date d'émission 14/03/2026"),
+    ('Fecha de vencimiento: 30/04/2026', 'Fecha de factura: 14/03/2026'), ('Fecha de entrega: 30 de abril de 2026', 'Fecha: 14 de marzo de 2026'), ('Scadenza: 30/04/2026', 'Data fattura: 14/03/2026')]
+top3 = ['INVOICE', 'Seller: Birch & Bolt Ltd', 'VAT No: 0123456789']
+for order, rows in (('first', summary('due', [top3 + [a, b] for a, b in two])), ('last', summary('issued', [top3 + [b, a] for a, b in two]))):
+    wrong = [(t, r.get('E')) for t, r in zip(two, rows) if r.get('E') != (M, False)]; check(f'data: the invoice date, with another kind {order}', not wrong, wrong)
+rows = summary('only', [top3 + [a] for a, _ in two]); wrong = [(t[0], r.get('E')) for t, r in zip(two, rows) if not r.get('E', ('', False))[1]]; check('data: only another kind of date: marked', not wrong, wrong)
+heads = [(['Invoice date     Due date', '14 Mar 2026     30 Apr 2026'], 0), (['Due date     Invoice date', '30 Apr 2026     14 Mar 2026'], 0), (['Due date', '30 Apr 2026', 'Invoice date', '14 Mar 2026'], 0), (['Invoice date', 'Due date', '14 Mar 2026', '30 Apr 2026'], 1), (['30 Apr 2026', '14 Mar 2026'], 1), (['Order No 1234   Date 14 Mar 2026'], 0), (['Total due 35.00', '14 Mar 2026'], 0)]
+rows = summary('heading', [top3 + h for h, _ in heads]); wrong = [(h, r.get('E')) for (h, m), r in zip(heads, rows) if not (r.get('E') == (M, False) if not m else r.get('E', ('', False))[1])]; check('data: dates under their headings: right, or marked', not wrong, wrong)
+tax = [('VAT No. GB 123456782', 'GB123456782'), ('VAT No: GB123456782', 'GB123456782'), ('VAT: GB 123 4567 82', 'GB123456782'), ('VAT Reg. No. 123 4567 82', '123456782'), ('VAT registration number GB123456782', 'GB123456782'), ('VAT number 123456782', '123456782'), ('VAT 123456782', '123456782'), ('VAT ID: ATU12345678', 'ATU12345678'), ('VAT NL123456789B01', 'NL123456789B01'), ('Tax ID 12-3456789', '123456789'),
+    ('USt-IdNr.: DE123456789', 'DE123456789'), ('USt-IdNr. DE 123 456 789', 'DE123456789'), ('USt.-ID-Nr.: DE123456789', 'DE123456789'), ('Umsatzsteuer-ID: DE123456789', 'DE123456789'), ('St.-Nr. 12/345/67890', '1234567890'), ('Steuernummer: 12/345/67890', '1234567890'), ('VKN: 1234567890', '1234567890'), ('Vergi No: 1234567890', '1234567890'), ('Vergi Kimlik No 1234567890', '1234567890'),
+    ('ИНН 7707083893', '7707083893'), ('ИНН/КПП 7707083893/773601001', '7707083893'), ('ИНН: 7707083893 КПП: 773601001', '7707083893'), ('VÖEN: 1234567891', '1234567891'), ('VÖEN № 1234567891', '1234567891'), ('N° TVA : FR 12 345678901', 'FR12345678901'), ('TVA intracommunautaire : FR12345678901', 'FR12345678901'), ('N° de TVA FR12345678901', 'FR12345678901'), ('SIRET 123 456 789 00012', '12345678900012'),
+    ('P. IVA 12345678901', '12345678901'), ('P.IVA IT12345678901', 'IT12345678901'), ('Partita IVA: 12345678901', '12345678901'), ('NIF: B12345678', 'B12345678'), ('CIF B-12345678', 'B12345678')]
+rows = summary('tax', [['INVOICE', 'Seller: Birch & Bolt Ltd', t, 'Date: 14.03.2026'] for t, _ in tax]); wrong = [(t, r.get('C'), r.get('H')) for (t, v), r in zip(tax, rows) if re.sub('[^A-Z0-9]', '', str(r.get('C', ('',))[0])) != v or r.get('H', ('',))[0]]
+check('data: tax numbers under other labels, none taken for an amount', not wrong, wrong)
+for label, total, tax20 in (('SUMME', 'SUMME EUR', 'MwSt 20%'), ('Gesamtbetrag', 'Gesamtbetrag', 'inkl. MwSt. 20%'), ('Rechnungsbetrag', 'Rechnungsbetrag', 'USt 20%'), ('Total TTC', 'Total TTC', 'TVA 20%'), ('Net à payer', 'Net à payer', 'TVA 20%'), ('Importe total', 'Importe total', 'IVA 20%'), ('Totale', 'Totale', 'IVA 20%')):
+    s = paper('total', [B, N], [('Netto' if 'MwSt' in tax20 or 'USt' in tax20 else 'Total HT' if 'TVA' in tax20 else 'Base imponible', '35,00'), (tax20, '7,00'), (total, '42,00')]); check(f'data: {label}', field(s, 'Total') == (42, False) and next(r['B'][0] for r in s if r.get('A', ('',))[0].startswith('VAT')) == 7, s)
+s = paper('dash', [B, N], [('Total', '35.00')], H[:3] + ['Invoice No: 2025 -3129', 'Date: 24.11.2026']); check('data: a number with a gap before its dash', field(s, 'Number')[0] == '2025-3129', s)
+s = paper('year', [B, N], [('Total', '35.00')], H[:3] + ['Invoice No: 2025', 'Date: 24.11.2026']); check('data: a year for a number: marked', field(s, 'Number') == ('2025', True), s)
+s = paper('bare', [B, N], [('Total', '35.00')], ['INVOICE']); wrong = [k for k in ('Tax number', 'Number', 'Date', 'Currency', 'VAT') if field(s, k) != ('', True)]; check('data: a field left empty is marked and says why', not wrong and any('Not found' in str(v[0]) for r in s for v in r.values()), (wrong, s))
+check('data: says that unmarked is not checked', any("doesn't mean checked" in str(v[0]) for r in s for v in r.values()), s)
+s = paper('nosum', [B, N], [('Thank you', '')]); check('data: without a total, that lines may be missing is said', note(s, 'lines may be missing'), s)
 one = lambda no, day, sum: [(50, 780, 11, 'INVOICE'), (50, 762, 11, 'Seller: Birch & Bolt Ltd'), (50, 744, 11, no), (50, 726, 11, 'Date: ' + day), *[(x, 690, 10, t) for x, t in zip((50, 110, 300, 370, 460), top)], *[(x, 672, 10, t) for x, t in zip((50, 110, 300, 370, 460), ('1', 'Bolts', '1', sum, sum))], (300, 640, 11, 'Total'), (460, 640, 11, sum)]
 pdf('two.pdf', one('Invoice No: A-1', '24.11.2026', '10.00'), one('Invoice No: A-2', '25.11.2026', '99.00')); run('run', 'data-xlsx', 'two.pdf'); s = book('two (data).xlsx')
 check('data: two invoices in one PDF, two sheets', [(field(v, 'Number')[0], field(v, 'Total')[0]) for k, v in s.items() if k not in ('Summary', 'Text')] == [('A-1', 10), ('A-2', 99)], s)
@@ -290,13 +341,26 @@ for q, i, a, good in (
     ('What is the rent?', 4, '1500 dollars a month.', 1), ('What is the rent?', 4, '1.5 dollars a month.', 0), ('What is the rent?', 4, '1,500 euros a month.', 0), ('When is the payment due?', 6, 'By the 5th day of the month.', 1), ('When does the lease start?', 7, 'On 4 July 2026.', 0), ('When does the lease start?', 7, '04/07/2026', 1),
     ('What does parking cost?', 4, '1,500 USD.', 0)):
     code, said = backed('flat.txt', q, rules[i], a); check(f'ask: {q} "{a}" over "{rules[i]}": {"holds" if good else "not confirmed"}', code == (0 if good else 4) and ('Not confirmed' in said) != bool(good), said)
-check('ask: claims no more than was checked, and says to look', 'Nothing else was checked' in backed('flat.txt', 'What is the notice period?', rules[1], '2 months.')[1] and 'Check what matters' in said and 'the whole text' in said, said)
+check('ask: claims no more than was checked, and says to look', 'Everything else is for you to check' in backed('flat.txt', 'What is the notice period?', rules[1], '2 months.')[1] and 'Check what matters' in said and 'the whole text' in said, said)
 tongues = {'ru': (['Арендатор не вправе сдавать квартиру в субаренду.', 'Залог возвращается в течение 14 дней.', 'Срок уведомления составляет два месяца.'], [('Можно ли держать собаку?', 0, 'Нет.', 0), ('Можно ли сдавать квартиру в субаренду?', 0, 'Нет, нельзя.', 1), ('Можно ли сдавать квартиру в субаренду?', 0, 'Да, можно.', 0), ('Когда вернут залог?', 1, 'В течение 30 дней.', 0), ('Когда вернут залог?', 1, 'В течение 14 дней.', 1), ('Какой срок уведомления?', 2, '6 месяцев.', 0), ('Какой срок уведомления?', 2, '2 месяца.', 1)]),
     'az': (['Kirayəçi mənzili başqasına kirayə verə bilməz.', 'Depozit 14 gün ərzində qaytarılır.', 'Xəbərdarlıq müddəti iki aydır.'], [('İt saxlamaq olar?', 0, 'Xeyr.', 0), ('Mənzili kirayə vermək olar?', 0, 'Xeyr, olmaz.', 1), ('Mənzili kirayə vermək olar?', 0, 'Bəli.', 0), ('Depozit nə vaxt qaytarılır?', 1, '30 gün ərzində.', 0), ('Depozit nə vaxt qaytarılır?', 1, '14 gün ərzində.', 1), ('Xəbərdarlıq müddəti nədir?', 2, '6 ay.', 0), ('Xəbərdarlıq müddəti nədir?', 2, '2 ay.', 1)]),
     'tr': (['Kiracı daireyi başkasına kiraya veremez.', 'Depozito 14 gün içinde iade edilir.', 'Bildirim süresi iki aydır.'], [('Köpek besleyebilir miyim?', 0, 'Hayır.', 0), ('Daireyi kiraya verebilir miyim?', 0, 'Hayır, veremez.', 1), ('Daireyi kiraya verebilir miyim?', 0, 'Evet.', 0), ('Depozito ne zaman iade edilir?', 1, '30 gün içinde.', 0), ('Depozito ne zaman iade edilir?', 1, '14 gün içinde.', 1), ('Bildirim süresi ne kadar?', 2, '6 ay.', 0), ('Bildirim süresi ne kadar?', 2, '2 ay.', 1)])}
 for l, (text, asked) in tongues.items():
     open(l + '.txt', 'w', encoding='utf-8').write('\n'.join(text))
     for q, i, a, good in asked: code, said = backed(l + '.txt', q, text[i], a); check(f'ask: {q} "{a}": {"holds" if good else "not confirmed"}', code == (0 if good else 4), said)
+# numbers in words: the same number holds, another one never does
+words = {'en': ('The deposit is returned within {} days.', 'When is the deposit returned?', 'Within {} days.', 'fourteen', ['forty', 'seventeen', 'thirteen', 'fifteen', 'sixteen', 'eighteen', 'nineteen', 'twenty-four', 'twenty four', 'fifty', 'seventy', 'eighty', 'one hundred', 'a hundred and fourteen', 'two hundred']),
+    'ru': ('Залог возвращается в течение {} дней.', 'Когда возвращается залог?', 'В течение {} дней.', 'четырнадцати', ['сорока', 'семнадцати', 'тринадцати', 'одиннадцати', 'шестнадцати', 'восемнадцати', 'девятнадцати', 'двадцати четырёх', 'пятидесяти', 'семидесяти', 'восьмидесяти', 'ста', 'двухсот']),
+    'az': ('Depozit {} gün ərzində qaytarılır.', 'Depozit nə vaxt qaytarılır?', '{} gün ərzində.', 'on dörd', ['qırx', 'on yeddi', 'on üç', 'on bir', 'on altı', 'on səkkiz', 'on doqquz', 'iyirmi dörd', 'əlli', 'yetmiş', 'səksən', 'yüz', 'yüz on dörd']),
+    'tr': ('Depozito {} gün içinde iade edilir.', 'Depozito ne zaman iade edilir?', '{} gün içinde.', 'on dört', ['kırk', 'on yedi', 'on üç', 'on bir', 'on altı', 'on sekiz', 'on dokuz', 'yirmi dört', 'elli', 'yetmiş', 'seksen', 'yüz'])}
+for l, (rule, q, reply, right, others) in words.items():
+    open('spelt.txt', 'w', encoding='utf-8').write(rule.format(right))
+    for w, good in [(right, 1), ('14', 1), *[(w, 0) for w in others]]:
+        code, said = backed('spelt.txt', q, rule.format(right), reply.format(w)); check(f'ask: {l} "{w}" over "{right}": {"holds" if good else "not confirmed"}', code == (0 if good else 4), said)
+    open('spelt.txt', 'w', encoding='utf-8').write(rule.format('14')); code, said = backed('spelt.txt', q, rule.format('14'), reply.format(right)); check(f'ask: {l} "{right}" over "14" holds', code == 0, said)
+open('spelt.txt', 'w').write('The deposit is returned within fourteen days. The price is two thousand five hundred dollars.')
+for a, good in (('Fourteen.', 1), ('Seventeen.', 0), ('Forty.', 0)): code, said = backed('spelt.txt', 'When is the deposit returned?', 'The deposit is returned within fourteen days.', a); check(f'ask: "{a}" alone: {"holds" if good else "not confirmed"}', code == (0 if good else 4), said)
+for a, good in (('2,500 dollars.', 1), ('Two thousand five hundred dollars.', 1), ('Five thousand dollars.', 0)): code, said = backed('spelt.txt', 'What is the price?', 'The price is two thousand five hundred dollars.', a); check(f'ask: "{a}": {"holds" if good else "not confirmed"}', code == (0 if good else 4), said)
 code, said = answer(finds, 'ask', 'lease.pdf', 'When is the deposit returned?'); check('ask: how much was read is said', re.search(r'Read for this: [\d,]+ of [\d,]+ characters', said), said)
 for q in ('How many clauses speak of the deposit?', 'What is the sum of all payments?', 'What is the longest term?', 'Перечисли все сроки'):
     code, said = answer(lambda x: {'quotes': [{'passage': 1, 'text': 'returned within 14 days'}], 'answer': 'The deposit, 14 days.', 'found': True, 'words': ['deposit'], 'question_in_document_language': 'deposit'}, 'ask', 'lease.pdf', q); check(f'ask: {q}: only a part was read, so not confirmed', code == 4 and 'takes the whole document' in said, said)

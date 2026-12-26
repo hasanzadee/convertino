@@ -274,15 +274,17 @@ public static partial class Receipts
             s.Freeze = 1;
             foreach (var p in papers)
             {
+                (object?, bool) V(object? v, string key) => (v, p.Notes.ContainsKey(key) || v is null or "");
                 var notes = p.Notes.Values.Concat(p.Items.Where(i => i.Note.Length > 0).Select(i => $"{i.Name}: {i.Note}")).ToList();
-                book.Line(s, false, C(Title(p)), C(p.Seller, p.Notes.ContainsKey("seller")), C(p.Tax, p.Notes.ContainsKey("tax")), C(p.Number, p.Notes.ContainsKey("number")), C(p.Date, p.Notes.ContainsKey("date")), C(p.Currency, p.Notes.ContainsKey("currency")), C(p.Total, p.Notes.ContainsKey("total") || p.Notes.ContainsKey("items")), C(p.Vat, p.Notes.ContainsKey("vat")),
+                book.Line(s, false, C(Title(p)), V(p.Seller, "seller"), V(p.Tax, "tax"), V(p.Number, "number"), V(p.Date, "date"), V(p.Currency, "currency"), V(p.Total, p.Notes.ContainsKey("items") ? "items" : "total"), V(p.Vat, "vat"),
                     C(new Num(p.Items.Count, p.Items.Count.ToString()), p.Notes.ContainsKey("items")), C(string.Join("; ", notes), notes.Count > 0));
             }
+            book.Line(s, false, C(L.T("Not marked doesn't mean checked: compare it with the paper.")));
         }
         foreach (var p in papers)
         {
             var s = book.Add(papers.Count > 1 ? Path.GetFileNameWithoutExtension(p.File) + (p.Part.Length > 0 ? " " + p.Part : "") : L.T("Data"));
-            void Field(string name, object? v, string key) { p.Notes.TryGetValue(key, out var note); book.Line(s, false, C(name), C(v, note != null), C(note)); }
+            void Field(string name, object? v, string key) { if (!p.Notes.TryGetValue(key, out var note) && v is null or "") note = L.T("Not found on the paper"); book.Line(s, false, C(name), C(v, note != null), C(note)); }
             book.Line(s, true, C(L.T("Field")), C(L.T("Value")), C(L.T("To check")));
             Field(L.T("Seller"), p.Seller, "seller");
             Field(L.T("Tax number"), p.Tax, "tax");
@@ -299,6 +301,7 @@ public static partial class Receipts
             if (p.Notes.TryGetValue("model", out var bad)) book.Line(s, false, C(L.T("Model")), C(""), C(bad));
             if (p.Source.Mended.Count > 0) book.Line(s, false, C(L.T("Zeros read as letters")), C(string.Join("; ", p.Source.Mended.Take(20))), C(L.T("Put right, look them over")));
             if (p.By.Length > 0) book.Line(s, false, C(L.T("Filled in with help from")), C(p.By));
+            book.Line(s, false, C(null), C(null), C(L.T("Not marked doesn't mean checked: compare it with the paper.")));
             s.Row++; // an empty line
             if (p.Items.Count == 0) continue;
             book.Line(s, true, C("#"), C(L.T("Item")), C(L.T("Code")), C(L.T("Quantity")), C(L.T("Unit")), C(L.T("Price")), C(L.T("Amount")), C(L.T("To check")));

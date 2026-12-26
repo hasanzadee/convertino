@@ -101,16 +101,20 @@ public static partial class Receipts
 
     // ---------- labels (folded) ----------
 
+    const string Lands = "(?:at|be|bg|ch|cy|cz|de|dk|ee|el|es|eu|fi|fr|gb|hr|hu|ie|it|lt|lu|lv|mt|nl|pl|pt|ro|se|si|sk|xi)";
     const string Hash = @"(?:(?:n[2q9ogesa]|[мm][ое2])(?=[\s.:;])|no|nr|num|number|nomre\w*|номер|№|nº|n|#|м)";
-    static readonly Regex TaxRx = Rx(@"\b(v[o0]en|инн|инк|vat\s*(reg\w*)?\s*(no|number|id|#)|tax\s*(id|no|number|reg\w*)|tin|ein|vkn|tckn|gst(in)?(\s*(no|reg\w*|#))?|abn|унп|иин|бин|edrpou|едрпоу|vergi\s*(no|numarasi|kimlik\s*no))\s*[:.;#•·*'\s]*(?<v>\d(?:[\d \-]{5,17})\d)(?!\d|[.,/]\d)"),
+    /// <summary>Tax numbers under the names they go by, with the letters of the country in front. "VAT GB 123…" is one too, and no amount of tax.</summary>
+    static readonly Regex TaxRx = Rx(@"\b(?:(v[o0]en|инн|инк|vat\s*(?:reg\w*\.?\s*)?(?:no|nr|number|id\w*|#)|vat(?=\W{0,3}(?:" + Lands + @"[ -]?u?\d|\d{3}\s?\d{4}\s?\d{2}(?![\d.,])))|tax\s*(?:id|no|number|reg\w*)|tin|ein|vkn|tckn|gst(?:in)?(?:\s*(?:no|reg\w*|#))?|abn|унп|иин|бин|edrpou|едрпоу|vergi\s*(?:no|numarasi|kimlik\s*no)"
+            + @"|u\.?st\.?[\s-]*id(?:[\s.-]*n(?:r|ummer))?|umsatzsteuer[\s-]*id\w*(?:[\s.-]*n(?:r|ummer))?|st(?:euer|\.)?[\s-]*(?:nr|nummer)|tva(?:\s*intra\w*)?(?:\s*n\w{0,5}\W?)?(?=\W{0,4}" + Lands + @"[ -]?\w{2}\s?\d{3})|sire[tn]|p(?:artita|\.)?\s*iva|n\.?i\.?f|c\.?i\.?f|btw[\s-]*(?:nr|nummer|no|id)|nip))"
+            + @"(?:\s*/\s*кпп)?[:.;#•·*'\s]*(?:(?:no|nr)\b[:.;#\s]*)?(?<v>\d{2,3}/\d{3,4}/\d{4,5}|(?:" + Lands + @"[ -]?(?:u|[a-z]{2}\s?)?|[a-z]-?)?\d(?:[\d \-]{5,17})\d(?:b\d\d)?)(?!\d|[.,]\d|/\d(?!\d{8}(?!\d)))"),
         BuyerRx = Rx(@"^\W*(alici|sifarisci|musteri|покупатель|заказчик|плательщик|грузополучатель|получатель|(bill|invoice|deliver|ship|sold|issued)(ed|d)?\s*to|consignee|customer|buyer|client|to\s*:|sayin|a[li1]{2}c[il1])\b|\b(alici|a[li1]{2}c[il1]|покупатель|грузополучатель|(bill|invoice|ship|sold)(ed|d)?\s*to|customer|buyer)\s*:"),
         SellerRx = Rx(@"^\W*(sat[il1]c[il1]{1,2}|icraci|te[dc][ah]?r[iu]kcu|techizatci|gonderen|shipper|consignor|sender|supplied\s*by|поставщик|продавец|исполнитель|грузоотправитель|отправитель|seller|vendor|supplier|from|sold\s*by|issued\s*by)\s*[:.\-]\s*(?<v>.+)$"),
-        TotalRx = Rx(@"^\W*(?<a>total\s*due|amount\s*due|grand\s*total|balance\s*due|total\s*to\s*pay|(please\s*)?pay\b|total\s*payable|(всего\s*)?к\s*оплате|итого\s*к\s*оплате|всего\s*с\s*ндс|итого\s*с\s*ндс|yekun\s*mebl\w*|odenilecek|umumi\s*mebl\w*|genel\s*toplam|odenecek)|^\W*(?<b>total|итого?|итог0|всего|yekun|c[aeo0]m[il1]|top\s?lam|сумма\s*по\s*чеку|сумма\s*итого)\b"),
-        NetRx = Rx(@"^\W*(sub\s*-?\s*total|before\s*tax|net(\s*(total|amount))?|total\s*(excl|before|net|ex)\w*|без\s*ндс\s*\D*\d|итого\s*без\s*ндс|сумма\s*без\s*ндс|ara\s*toplam|matrah|e?dv-?siz|edvsiz)\b"),
-        VatRx = Rx(@"^\W*((в\s*т\W*ч\W*|в\s*том\s*числе|incl\w*|including)\s*)?(сумма\s*)?(vat|ндс|hдc|[e3оo0з]dv|kdv|topkdv|top\.?\s*kdv|gst|sales\s*tax|tax|mwst|tva)\b"),
-        PaidRx = Rx(@"^\W*(cash|card|visa|mastercard|change|paid|tendered|налич\w*|безнал\w*|сдача|картой|карта|получено|оплачено|электронными|nagd|nagdsiz|qaytar\w*|odenilib|kart\w*|kredi\s*kart\w*|nakit|para\s*ustu|bonus|discount|скидка|endirim|indirim|rounding|округл\w*|savings|points)\b"),
+        TotalRx = Rx(@"^\W*(?<a>total\s*due|amount\s*due|grand\s*total|balance\s*due|total\s*to\s*pay|(please\s*)?pay\b|total\s*payable|(всего\s*)?к\s*оплате|итого\s*к\s*оплате|всего\s*с\s*ндс|итого\s*с\s*ндс|yekun\s*mebl\w*|odenilecek|umumi\s*mebl\w*|genel\s*toplam|odenecek|(gesamt|rechnungs|zahl|end)\s*betrag|zu\s*zahlen\w*|(total|totale|net|montant)\s*([aà]\s*payer|ttc|a\s*pagar|da\s*pagare|generale?|complessivo|fattura|documento)|montant\s*total|importe\s*total)\b|^\W*(?<b>total|итого?|итог0|всего|yekun|c[aeo0]m[il1]|top\s?lam|summe|gesamt(summe)?|totale|suma|сумма\s*по\s*чеку|сумма\s*итого)\b"),
+        NetRx = Rx(@"^\W*(sub\s*-?\s*total|before\s*tax|net(?!\s*[aà]\s*payer)(\s*(total|amount))?|total\s*(excl|before|net|ex)\w*|(zwischen|netto)\s*-?\s*(summe|betrag)|(summe\s*|gesamt(betrag\s*|\s*)?)?netto|sous\s*-?\s*total|(total|montant)\s*h\.?t|(totale\s*)?(base\s*)?imponibi?le|subtotale|без\s*ндс\s*\D*\d|итого\s*без\s*ндс|сумма\s*без\s*ндс|ara\s*toplam|matrah|e?dv-?siz|edvsiz)\b"),
+        VatRx = Rx(@"^\W*(\d{1,2}([.,]\d)?\s*%\s*)?((в\s*т\W*ч\W*|в\s*том\s*числе|incl\w*|including|inkl\w*|zzgl\w*|enthalten\w*|dont|di\s*cui)[\s.]*)?(\d{1,2}([.,]\d)?\s*%\s*)?(сумма\s*)?(vat|ндс|hдc|[e3оo0з]dv|kdv|topkdv|top\.?\s*kdv|gst|sales\s*tax|tax|mwst|mehrwertsteuer|umsatzsteuer|ust|tva|iva|i\.v\.a|btw)\b(?![\s.\-]*(id\w*|reg\w*|no|nr|number|nummer|intra\w*)\b)"),
+        PaidRx = Rx(@"^\W*(cash|card|visa|mastercard|change|paid|tendered|налич\w*|безнал\w*|сдача|картой|карта|получено|оплачено|электронными|nagd|nagdsiz|qaytar\w*|odenilib|kart\w*|kredi\s*kart\w*|nakit|para\s*ustu|bonus|discount|скидка|endirim|indirim|rounding|округл\w*|savings|points)\b|^\W*(bar|(ec-?\s*)?karte|ruckgeld|gegeben|esp[eè]ces|carte(\s*bancaire)?|rendu|efectivo|tarjeta|cambio|contanti|resto)(?=\W*(eur\W*)?\d)"),
         TitleRx = Rx(@"^\W*(tax\s*)?(invoice|receipt|cash\s*receipt|bill|счет|накладная|товарная|кассовый|чек|товарный|hesab|faktura|qaime|elektron|qebz|cek|fis|fatura|copy|duplicate|копия|welcome|добро|спасибо|thank)\b"),
-        NumberLabel = Rx($@"\b(?<k>invoice|receipt|bill|document|doc|чек|чека|счет|счет-фактура|фактура|накладная|квитанция|упд|hesab-faktura|faktura|qaime|cek|qebz|fis|fatura|sened|q[eo]bz|f[il1t]s)\b[^\d\n]{{0,28}}?(?:\b|(?<=\W)){Hash}\s*[:.;]*\s*(?<v>[\p{{L}}\d][\p{{L}}\d/\-]*)(?![^\s.,;:)])"),
+        NumberLabel = Rx($@"\b(?<k>invoice|receipt|bill|document|doc|чек|чека|счет|счет-фактура|фактура|накладная|квитанция|упд|hesab-faktura|faktura|qaime|cek|qebz|fis|fatura|sened|q[eo]bz|f[il1t]s)\b[^\d\n]{{0,28}}?(?:\b|(?<=\W)){Hash}\s*[:.;]*\s*(?<v>[\p{{L}}\d][\p{{L}}\d/\-–—‑]*)(?![^\s.,;:)])"),
         NumberLoose = Rx(@"\b(?:ref(?:erence)?|receipt|invoice|чек|cek|q[eo]bz|fis|order|заказ)\b\s*[:.#]*\s*(?<v>[\p{L}\d]*\d[\p{L}\d/\-]*)(?![^\s.,;:)])"),
         LegalRx = Rx(@"(?<!\p{L})(ооо|000|зао|оао|пао|ао|ип|тоо|чп|mmc|asc|qsc|ltd|llc|inc|corp|plc|gmbh|a\.\s*s|ltd\.?\s*sti|co\.|s\.a|sp\.\s*z)(?!\p{L})");
     static Regex Rx(string s) => new(s, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
@@ -129,7 +133,7 @@ public static partial class Receipts
 
     static readonly string[] Months =
     [
-        "jan|янв|yanv|oca", "feb|фев|fev|sub", "mar|мар|mart", "apr|апр|nis", "may|ма[йя]", "jun|июн|iyun|haz", "jul|июл|iyul|tem", "aug|авг|avq|agu", "sep|сен|sent|eyl", "oct|окт|okt|eki", "nov|ноя|noy|kas", "dec|дек|dek|ara",
+        "jan|янв|yanv|oca|ene|gen", "feb|фев|f[eé]v|sub", "mar|мар|mart|merz", "apr|апр|nis|avr|abr", "may|ма[йя]|mai|mag", "jun|июн|iyun|haz|juin|giu", "jul|июл|iyul|tem|juil|lug", "aug|авг|avq|agu|ao[uû]|ago", "sep|сен|sent|eyl|set", "oct|окт|okt|eki|ott", "nov|ноя|noy|kas", "dec|дек|dek|ara|dez|d[eé]c|dic",
     ];
 
     // ---------- the rules ----------
@@ -183,7 +187,7 @@ public static partial class Receipts
         Total(p);
         Seller(p, lines, fold);
         // a number on the line of another company
-        if (p.Tax.Length > 0 && lines.FirstOrDefault(l => l.Text.Contains(p.Tax, StringComparison.Ordinal)) is { } own && LegalRx.IsMatch(Fold(TaxRx.Replace(Fold(own.Text), ""))) && !own.Text.Contains(p.Seller, StringComparison.OrdinalIgnoreCase)) p.Doubt("tax", L.T("There are several tax numbers: this may be another's"));
+        if (p.Tax.Length > 0 && lines.FirstOrDefault(l => l.Text.Contains(p.Tax, StringComparison.OrdinalIgnoreCase)) is { } own && LegalRx.IsMatch(Fold(TaxRx.Replace(Fold(own.Text), ""))) && !own.Text.Contains(p.Seller, StringComparison.OrdinalIgnoreCase)) p.Doubt("tax", L.T("There are several tax numbers: this may be another's"));
         Check(p);
         Doubts(p);
         return p;
@@ -210,7 +214,7 @@ public static partial class Receipts
         }
         if (found.Count == 0) return;
         var (by, tax, sure) = found.FirstOrDefault(f => f.Sure) is { V: not null } s ? s : found[0];
-        p.Tax = tax;
+        p.Tax = tax.ToUpperInvariant();
         int digits = tax.Count(char.IsAsciiDigit);
         // a digit lost in reading shows in the length, one misread in the check digit
         if (Regex.IsMatch(by, "^(инн|инк)$") && digits is not (10 or 12) || by.StartsWith('v') && by.EndsWith("en") && digits != 10 || by == "vkn" && digits is not (10 or 11)) p.Doubt("tax", L.T("{0} digits: some may be missing", digits));
@@ -237,7 +241,9 @@ public static partial class Receipts
                     var g = m.Groups["v"];
                     if (!g.Value.Any(char.IsAsciiDigit) || Regex.IsMatch(g.Value, @"^\d{1,2}[./]\d") || fold[i].Length > g.Index + g.Length && fold[i][g.Index + g.Length] is '.' or ',' && Regex.IsMatch(fold[i][(g.Index + g.Length)..], @"^[.,]\d")) continue;
                     if (Others.IsMatch(fold[i][m.Index..g.Index]) || taxes.Contains(Digits(g.Value)) || BuyerRx.Match(fold[i]) is { Success: true } b && b.Index < g.Index) continue;
-                    found.Add((At(i, g).Trim('-', '/'), rx == NumberLoose));
+                    // "2025 -3129", "2025- 3129": the year is only where it starts
+                    var no = lines[i].Text.Length == fold[i].Length && Regex.Match(lines[i].Text[g.Index..], @"^((?:19|20)\d\d)\s?([-–—‑/])\s?(\d{2,8})(?![\d/]|[.,-]\d)") is { Success: true } y ? y.Groups[1].Value + y.Groups[2].Value + y.Groups[3].Value : At(i, g);
+                    found.Add((no.Trim('-', '/', '–', '—', '‑'), rx == NumberLoose));
                 }
             }
             if (found.Count > 0) break;
@@ -245,14 +251,30 @@ public static partial class Receipts
         if (found.Count == 0) return;
         p.Number = found[0].V;
         if (found.Select(f => f.V.ToUpperInvariant()).Distinct().Skip(1).FirstOrDefault() is { } other) p.Doubt("number", L.T("The paper also says {0}", other));
-        else if (p.Source.Read && p.Number.Length < 3) p.Doubt("number", L.T("Short for a number: some of it may be missing"));
+        else if (p.Source.Read && p.Number.Length < 3 || Regex.IsMatch(p.Number, @"^20[12]\d$")) p.Doubt("number", L.T("Short for a number: some of it may be missing"));
         else if (found[0].Loose) p.Doubt("number", L.T("This may be the number of something else"));
     }
+
+    /// <summary>What a date on a paper is called, in the languages papers come in: <c>o</c> the day to pay by, of delivery, of the order; <c>i</c> the day it was issued; <c>g</c> just a date. The nearest name counts.</summary>
+    static readonly Regex DayOf = Rx(@"(?<!\p{L})(?:(?<o>"
+            + @"(?<!(total|amount|balance)\s*)(over)?due(\s*(date|by|on))?|payment\s*(due|date|by|on)(\s*(date|by|on))?|pay(able)?\s*(by|until|before|on)|payable|valid(\s*(until|to|thru|through|from|till))?|until|expir\w*(\s*(date|on))?|(deliver(y|ed)|ship(ping|ped|ment)?|dispatch(ed)?|order(ed)?|suppl(y|ied)|service|return(ed)?|start|end|birth|contract|agreement|po)\s*(date|on|by)|delivered|shipped|ordered|date\s*(of\s*)?(the\s*)?(order|delivery|supply|service|payment|dispatch|shipment|shipping|birth|expiry|due|contract)|(contract|agreement|order|po)" + Gap + @"dated"
+            + @"|срок\w*(\s+(оплаты|поставки|действия|сдачи|годности))?(\s*до)?|(оплатить|оплата|действител\w+|год(ен|на|но))\s*(до|по)|до|дата\s+(оплаты|платежа|поставки|доставки|отгрузки|заказа|договора|рождения|печати|получения)|(договор|заказ|контракт|доверенност|заявк)\w*" + Gap + @"от"
+            + @"|son\s+(odenis|odeme)\w*(\s+tari[xh]\w*)?|(odenis|odenilme|catdirilma|tehvil|teslim|sifaris|muqavile|bitme|etibarl|vade|odeme|sevk|siparis|sozlesme|gecerli|irsaliye)\w*\s+tari[xh]\w*|vade(si)?"
+            + @"|f[ea]llig\w*(\s*(am|bis|zum))?|zahlbar(\s*(bis|am|zum))?|(zahlungs|liefer|leistungs|bestell|auftrags|versand|druck)(ziel|datum|termin|frist|tag|zeitraum|ung)\w*|gultig\w*(\s*bis)?|bis(\s*zum)?"
+            + @"|[eé]ch[eé]ance|(payable|valable)\w*|avant\s+le|livr[eé]e?s?\s+le|date\s+(limite|de\s+(la\s+)?(livraison|commande|paiement|r[eè]glement|prestation)|d\W{0,2}([eé]ch[eé]ance|exp[eé]dition))"
+            + @"|vencimiento|vence\w*|fecha\s+(l[ií]mite|(de\s+)?(la\s+)?(entrega|pedido|pago|env[ií]o|vencimiento|servicio|operaci[oó]n))|hasta(\s+el)?|antes\s+del?|scad\w+|data\s+(di\s+|della?\s+)?(consegna|ordine|pagamento|scadenza|spedizione)|entro(\s+il)?"
+            + @")|(?<i>(invoice|receipt|bill|issue|document|transaction|sale)\s*date|date\s*(of\s*)?(the\s*)?(issued?|invoice|receipt|sale)|issued(\s*on)?|(invoice|receipt|bill)" + Gap + @"dated"
+            + @"|дата\s+(счет\w*|накладной|чека|документа|выдачи|выписки|составления|выставления|продажи|упд|акта)|выставлен\w*|(счет|накладн|фактур|упд|акт|чек)[\w-]*" + Gap + @"от"
+            + @"|(faktura|qebz|qaime|hesab|cek|sened|satis|tertib|veril|fatura|fis|duzenle|belge|makbuz|tanzim|islem)\w*\s+tari[xh]\w*|duzenle\w+"
+            + @"|(rechnungs|ausstellungs|beleg)\s*-?dat\w*|ausgestellt(\s*am)?|rechnung" + Gap + @"vom|date\s+((de\s+(la\s+)?)?(facture|facturation)|d\W{0,2}[eé]mission)|[eé]mise?\s+le|facture" + Gap + @"du"
+            + @"|fecha\s+(de\s+)?(la\s+)?(factura\w*|emisi[oó]n|expedici[oó]n)|emitid[oa](\s+el)?|data\s+(di\s+|della?\s+)?(fattura|emissione|documento)|emess[oa]\s+il|fattura" + Gap + @"del"
+            + @")|(?<g>dated?|дата|от|tari[xh]\w*|datum|vom|fecha|data))(?!\p{L})");
+    const string Gap = @"\b(?:(?!contract|agreement|order|договор|заказ|контракт)[^\n]){0,25}?\b";
 
     static void Dates(Paper p, string all)
     {
         var f = Fold(all);
-        var found = new List<(int At, DateTime Day, string Raw, bool Either)>();
+        List<(int At, DateTime Day, string Raw, bool Either)> found = [];
         // 05.03.2026 is the fifth of March wherever dates are written with points; an English paper may mean May
         bool English = !f.Any(c => c is >= 'а' and <= 'я') && !Regex.IsMatch(f, @"\b(v[o0]en|e?dv|kdv|vkn|tarix|tarih|yekun|toplam|cemi|mebleg|tutar|fatura|qebz|faktura|mmc)\b");
         void Add(Match m, string y, int mo, string d, bool either = false)
@@ -271,20 +293,37 @@ public static partial class Receipts
         foreach (Match m in Regex.Matches(f, @"(?<!\d)(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?!\d)")) Add(m, m.Groups[1].Value, int.Parse(m.Groups[2].Value), m.Groups[3].Value);
         for (int i = 0; i < 12; i++)
         {
-            foreach (Match m in Regex.Matches(f, $@"(?<!\d)(\d{{1,2}})(?:st|nd|rd|th)?[\s.\-]*(?:{Months[i]})\p{{L}}*[\s.,\-]*(\d{{4}})(?!\d)")) Add(m, m.Groups[2].Value, i + 1, m.Groups[1].Value);
+            foreach (Match m in Regex.Matches(f, $@"(?<!\d)(\d{{1,2}})(?:st|nd|rd|th)?[\s.\-]*(?:de\s+)?(?:{Months[i]})\p{{L}}*[\s.,\-]*(?:de\s+)?(\d{{4}})(?!\d)")) Add(m, m.Groups[2].Value, i + 1, m.Groups[1].Value);
             foreach (Match m in Regex.Matches(f, $@"\b(?:{Months[i]})\p{{L}}*[\s.]*(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(\d{{4}})(?!\d)")) Add(m, m.Groups[2].Value, i + 1, m.Groups[1].Value);
         }
         if (found.Count == 0) return;
-        // the date of the paper, not the one to pay by or the day it was delivered
-        var best = found.OrderBy(d => Regex.IsMatch(f[Math.Max(0, d.At - 24)..d.At], @"(due|pay\s*by|until|valid|срок|до|действ|son|odeme|delivery|достав)\w*\W*$") ? 1 : 0).ThenBy(d => Regex.IsMatch(f[Math.Max(0, d.At - 24)..d.At], @"\b(date|dated|issued|дата|tarix\w*|tarih\w*)\W*$") ? 0 : 1).ThenBy(d => d.At).First();
+        // the date of the paper, not the one to pay by or the day it was delivered: 0 the day of issue, 1 "date", 2 without a name, 3 the day of something else
+        found = [.. found.OrderBy(d => d.At)];
+        static int Rank(Match m) => m.Groups["o"].Success ? 3 : m.Groups["i"].Success ? 0 : 1;
+        int Kind(int k)
+        {
+            int at = found[k].At, line = f.LastIndexOf('\n', Math.Max(0, at - 1)) + 1, after = f.IndexOf('\n', at) is var e and >= 0 ? e : f.Length;
+            if (at == 0) line = 0;
+            var row = found.Select((d, i) => (d.At, End: d.At + d.Raw.Length, I: i)).Where(d => d.At >= line && d.At < after).ToList();
+            int from = row.Where(d => d.End <= at).Select(d => d.End).DefaultIfEmpty(line).Max();
+            if (DayOf.Matches(f[from..at]) is { Count: > 0 } own) return Rank(own[^1]);
+            if (line == 0 || f[line..row[0].At].Any(char.IsLetter)) return 2;
+            // the names may stand over the dates, one for each; when they don't come out even, any may be meant
+            int above = line < 2 ? 0 : f.LastIndexOf('\n', line - 2) + 1;
+            if (found.Any(d => d.At >= above && d.At < line)) return 2;
+            var heads = DayOf.Matches(f[above..(line - 1)]);
+            return heads.Count == row.Count ? Rank(heads[row.FindIndex(d => d.I == k)]) : heads.Any(h => h.Groups["o"].Success) ? 3 : 2;
+        }
+        var kinds = found.Select((d, k) => (d, Kind: Kind(k))).ToList();
+        var (best, kind) = kinds.OrderBy(x => x.Kind).First();
         (p.Date, p.DateRaw) = (best.Day, best.Raw);
         if (best.Either) p.Doubt("date", L.T("Day and month could be the other way round: {0}", best.Raw));
         // "1 1.07.2026": the 11th, read with a gap
         if (best.At > 1 && Regex.IsMatch(f[..best.At], @"(?<![\d.,])\d[ \u00A0]{1,2}$")) p.Doubt("date", L.T("There may be a digit more in front of it"));
         // a day no paper can have yet, or one of many
         if (best.Day > DateTime.Today.AddDays(1) || best.Day < DateTime.Today.AddYears(-15)) p.Doubt("date", L.T("An unlikely date"));
-        bool Named(int at) => Regex.IsMatch(f[Math.Max(0, at - 24)..at], @"\b(date|dated|issued|дата|от|tarix\w*|tarih\w*|duzenle\w*)\W*$");
-        if (!Named(best.At) && found.FirstOrDefault(d => d.Day != best.Day) is { Raw: not null } other) p.Doubt("date", L.T("The paper also says {0}", other.Raw));
+        if (kind == 3) p.Doubt("date", L.T("This may be another date of the paper: the one to pay by, of the delivery or of the order"));
+        if (kinds.FirstOrDefault(x => x.d.Day != best.Day && (kind > 1 || x.Kind == kind)) is { d.Raw: not null } other) p.Doubt("date", L.T("The paper also says {0}", other.d.Raw));
     }
 
     static void Seller(Paper p, IReadOnlyList<PaperText.Line> lines, List<string> fold)
