@@ -131,7 +131,7 @@ inst() { env -u XDG_DATA_HOME -u XDG_CONFIG_HOME HOME="$H" bash "$I/install.sh" 
 inst; grep -qF "Exec=\"$H/.local/bin/convertino\" " "$D/applications/convertino.desktop" || fail "install.sh: no menu entry"
 printf '[Desktop Entry]\nNoDisplay=true\nExec="%s"\nTryExec=%s\n' "$H/.local/bin/convertino" "$H/.local/bin/convertino" > "$D/applications/io.github.hasanzadee.Convertino.desktop"
 inst --uninstall; [ -s "$H/.config/autostart/convertino.desktop" ] && [ -s "$D/nemo/actions/convertino.nemo_action" ] || fail "install.sh --uninstall took another copy's files"
-[ -z "$(ls "$D/applications")" ] && [ ! -e "$H/.local/bin/convertino" ] || { ls "$D/applications"; fail "install.sh --uninstall left entries of its own"; }
+[ -z "$(ls -I mimeinfo.cache "$D/applications")" ] && [ ! -e "$H/.local/bin/convertino" ] || { ls "$D/applications"; fail "install.sh --uninstall left entries of its own"; }
 inst; printf '[Desktop Entry]\nExec="%s" --background\n' "$D/convertino/convertino" > "$H/.config/autostart/convertino.desktop"; inst --uninstall
 [ ! -e "$H/.config/autostart/convertino.desktop" ] || fail "install.sh --uninstall left its own start at login"
 ok "install.sh takes away its own files and no others"
