@@ -12,6 +12,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Media.Immutable;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Convertino.Overlay;
 using Convertino.Services;
 
@@ -92,6 +93,7 @@ public sealed partial class TrayPanel : Window
         UpdateLayout();
         if (_scroll != null) _scroll.Offset = offset;
         Place();
+        LogSwatches();
     }
 
     double Now => _clock.Elapsed.TotalMilliseconds;
@@ -142,8 +144,10 @@ public sealed partial class TrayPanel : Window
         {
             if (!IsVisible || _hiding || !_settled) return;
             string Centre(Control c) { var p = c.PointToScreen(new Point(c.Bounds.Width / 2, 23)); return $"{p.X},{p.Y}"; }
+            static string PixelOf(Control c) { var p = c.PointToScreen(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2)); return $"{p.X},{p.Y}"; }
             var line = $"panel at {Position} {Bounds.Width}x{Bounds.Height} top={_top} empty={_stats?.IsEmpty} swatches "
-                + string.Join(" ", _chips.Select(c => $"{c.Key}={Centre(c.Value)}"));
+                + string.Join(" ", _chips.Select(c => $"{c.Key}={Centre(c.Value)}"))
+                + string.Concat(this.GetVisualDescendants().OfType<Border>().Where(b => b.Cursor == Hand && b.Child is TextBlock).Select(b => $" [{((TextBlock)b.Child!).Text}]={PixelOf(b)}"));
             if (line == _logged) return;
             _logged = line;
             Log.Info(line);
