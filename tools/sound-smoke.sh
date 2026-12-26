@@ -190,7 +190,8 @@ open('raised.html', 'w', encoding='utf-8').write('<body><p>About 10<sup>6</sup> 
 open('sjis.txt', 'wb').write('これは日本語の文章です。きょうは天気がいいので、散歩に行きます。\r\n漢字とカタカナもあります。\r\n'.encode('cp932'))
 open('body.fb2', 'w', encoding='utf-8').write(fb % ('<body><title><p>K</p></title>' + ''.join(f'<section><title><p>Part {i}</p></title><p>Story number {i} goes here.</p></section>' for i in range(1, 4)) + '</body>'))
 # another picture at the same place of each page; a whole scan with a hidden stamp; a line of text as a small picture; one picture for each line
-pictures('tables.pdf', [(word(4), [(400, 700, 120, 60, 40 + 8 * i, 8)]) for i in range(3)])
+rows += [b'\0' * (20 * i + 20) + b'\xff' * (W8 - 20 * i - 20) for i in range(3) for _ in range(8)]
+pictures('tables.pdf', [(word(4), [(400, 700, 120, 60, 127 + 8 * i, 8)]) for i in range(3)])
 pictures('stamp.pdf', [([(60, 815, -9, 'Received by the registry on the third of March, number 12345')], strips)])
 pictures('small.pdf', [(word(14), [(60, 300, 100, 17, 0, 127)])])
 cut = [k for k in range(0, 127, 8)]
