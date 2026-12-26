@@ -66,8 +66,10 @@ integrations() {
   local nemo="$HOME/.local/share/nemo/actions/convertino.nemo_action"
   local dolphin="$HOME/.local/share/kio/servicemenus/convertino.desktop"
   local caja="$HOME/.config/caja/scripts/Convertino"
-  if [ "$action" = remove ]; then for f in "$nautilus" "$nemo" "$dolphin" "$caja"; do take "$f"; done; return; fi
-  mkdir -p "$(dirname "$nautilus")" "$(dirname "$nemo")" "$(dirname "$dolphin")"
+  local thunar="$HOME/.local/share/Thunar/sendto/convertino.desktop"
+  local pcmanfm="$HOME/.local/share/file-manager/actions/convertino.desktop"
+  if [ "$action" = remove ]; then for f in "$nautilus" "$nemo" "$dolphin" "$caja" "$thunar" "$pcmanfm"; do take "$f"; done; return; fi
+  mkdir -p "$(dirname "$nautilus")" "$(dirname "$nemo")" "$(dirname "$dolphin")" "$(dirname "$thunar")" "$(dirname "$pcmanfm")"
   if free "$nautilus"; then
   cat > "$nautilus" <<'S'
 #!/bin/sh
@@ -84,7 +86,7 @@ S
 [Nemo Action]
 Name=Convertino
 Comment=Convert or edit with Convertino
-Exec=$BIN_DIR/convertino menu %F
+Exec="$BIN_DIR/convertino" menu %F
 Icon-Name=convertino
 Selection=notnone
 Extensions=any;
@@ -101,9 +103,31 @@ X-KDE-Priority=TopLevel
 [Desktop Action convertino]
 Name=Convertino…
 Icon=convertino
-Exec=$BIN_DIR/convertino menu %F
+Exec="$BIN_DIR/convertino" menu %F
 S
   chmod +x "$dolphin"
+  fi
+  if free "$thunar"; then
+  cat > "$thunar" <<S
+[Desktop Entry]
+Type=Application
+Name=Convertino
+Icon=convertino
+Exec="$BIN_DIR/convertino" menu %F
+S
+  fi
+  if free "$pcmanfm"; then
+  cat > "$pcmanfm" <<S
+[Desktop Entry]
+Type=Action
+Name=Convertino
+Icon=convertino
+Profiles=files;
+
+[X-Action-Profile files]
+MimeTypes=all/allfiles;inode/directory;
+Exec="$BIN_DIR/convertino" menu %F
+S
   fi
 }
 
@@ -146,7 +170,7 @@ for s in 64 128 256 512; do
 done
 if free "$APPS_DIR/convertino.desktop"; then
   cp "$HERE/convertino.desktop" "$APPS_DIR/convertino.desktop"
-  sed -i "s|^Exec=convertino|Exec=$BIN_DIR/convertino|" "$APPS_DIR/convertino.desktop"
+  sed -i "s|^Exec=convertino|Exec=\"$BIN_DIR/convertino\"|" "$APPS_DIR/convertino.desktop"
 fi
 command -v update-desktop-database >/dev/null && update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q "$ICON_DIR" >/dev/null 2>&1 || true

@@ -17,6 +17,7 @@ a() { mkdir -p "$(dirname "$R$2")"; sed 's/\r$//' "$HERE/actions/$1" > "$R$2"; }
 a convertino.nemo_action /usr/share/nemo/actions/convertino.nemo_action
 a dolphin-convertino.desktop /usr/share/kio/servicemenus/convertino.desktop
 a pcmanfm-convertino.desktop /usr/share/file-manager/actions/convertino.desktop
+a thunar-convertino.desktop /usr/share/Thunar/sendto/convertino.desktop
 a convertino-nautilus.py /usr/share/nautilus-python/extensions/convertino.py
 a convertino-nautilus.py /usr/share/caja-python/extensions/convertino-caja.py
 

@@ -10,5 +10,6 @@ Categories=Utility;Graphics;FileTools;
 Keywords=convert;converter;image;pdf;video;compress;crop;ocr;
 # No MimeType on purpose. It would put Convertino under "Open with", but a desktop has no way to say "never by default":
 # wherever nothing else claims a type, or the user has no list, an app that names it becomes the one a double click opens.
-# The file managers' own menus (actions/) and "Open with > another application" need none.
+# The file managers' own menus (actions/) need none. People can still pick Convertino under "Open with > another application";
+# outside GNOME, Thunar and PCManFM then keep to it for that type, whatever stands here, so those two get a menu item of their own.
 StartupNotify=false

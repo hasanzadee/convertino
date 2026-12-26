@@ -12,6 +12,8 @@ files() {
   echo "$DATA/nemo/actions/convertino.nemo_action"
   echo "$DATA/kio/servicemenus/convertino.desktop"
   echo "$DATA/nautilus/scripts/Convertino"
+  echo "$DATA/Thunar/sendto/convertino.desktop"
+  echo "$DATA/file-manager/actions/convertino.desktop"
 }
 
 # a file of that name which --add-to-menu didn't make: the user's own, or install.sh's. It stays as it is
@@ -47,6 +49,8 @@ case "${1:-}" in
     printf '%s\n[Nemo Action]\nName=Convertino\nComment=Convert or edit with Convertino\nExec="@FILE@" menu %%F\nIcon-Name=convertino\nSelection=notnone\nExtensions=any;\n' "$MARK" > "$T/2"
     printf '%s\n[Desktop Entry]\nType=Service\nMimeType=all/allfiles;inode/directory;\nActions=convertino\nX-KDE-Priority=TopLevel\n\n[Desktop Action convertino]\nName=Convertino…\nIcon=convertino\nExec="@FILE@" menu %%F\n' "$MARK" > "$T/3"
     printf '#!/bin/sh\n%s\nIFS="\n"\nset -f\nexec "@FILE@" menu $NAUTILUS_SCRIPT_SELECTED_FILE_PATHS\n' "$MARK" > "$T/4"
+    printf '%s\n[Desktop Entry]\nType=Application\nName=Convertino\nIcon=convertino\nExec="@FILE@" menu %%F\nTryExec=@FILE@\n' "$MARK" > "$T/5"
+    printf '%s\n[Desktop Entry]\nType=Action\nName=Convertino\nIcon=convertino\nProfiles=files;\n\n[X-Action-Profile files]\nMimeTypes=all/allfiles;inode/directory;\nExec="@FILE@" menu %%F\n' "$MARK" > "$T/6"
     chmod 755 "$T/3" "$T/4"
     files | { while IFS= read -r f; do
       n=$((n + 1))
