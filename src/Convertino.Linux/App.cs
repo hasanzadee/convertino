@@ -46,7 +46,7 @@ public sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            desktop.Exit += (_, _) => { JobQueue.Shutdown(); _hotkeys?.Dispose(); _input?.Dispose(); _server?.Dispose(); try { File.Delete(Ipc.SocketPath); } catch { } };
+            desktop.Exit += (_, _) => { JobQueue.Shutdown(); RecordSession.FinishNow(); _hotkeys?.Dispose(); _input?.Dispose(); _server?.Dispose(); try { File.Delete(Ipc.SocketPath); } catch { } };
         }
 
         Settings.Load();
@@ -58,6 +58,7 @@ public sealed class App : Application
         LinuxPlatform.Editors = EditorHost.ById;
         Images.WarmUp();
         Task.Run(Renames.Recover); // a rename the power cut in half
+        Task.Run(() => { HalfMade.Sweep(); Recordings.Recover((title, text) => Dispatcher.UIThread.Post(() => ClipShortcuts.Card(title, text, "record"))); }); // a recording it cut short
 
         _input = new X11Input(a => Dispatcher.UIThread.Post(a));
         bool x11 = _input.Start();
@@ -87,9 +88,10 @@ public sealed class App : Application
             {
                 _hotkeys = new X11Hotkeys(a => Dispatcher.UIThread.Post(a));
                 if (!_hotkeys.Start()) _hotkeys = null;
-                _input.Escape += () => RegionCapture.Active?.Cancel();
+                _input.Escape += () => { RegionCapture.Active?.Cancel(); RecordSession.Active?.Escape(); };
             }
             var capInput = _input;
+            LinuxRecording.Set(_input, overlay.Host, unmanaged);
             _shortcuts = new ClipShortcuts(_hotkeys, overlay.Open, () => RegionCapture.Run(capInput, overlay.Host, unmanaged), overlay.CloseIfOpen);
         }
         if (!selftest)
@@ -97,6 +99,7 @@ public sealed class App : Application
             var input = _input;
             _panel = new TrayPanel { Pointer = input != null ? () => input.Pointer : null, Thumbnail = LinuxPlatform.Thumbnail };
             _panel.SettingsChanged += BuildTray;
+            RecordSession.ActiveChanged += BuildTray;
             unmanaged?.Invoke(_panel);
             if (input != null)
             {
@@ -165,7 +168,7 @@ public sealed class App : Application
         {
             Dispatcher.UIThread.Post(async () =>
             {
-                try { await MediaWindows.Snapshot(shots, videos); }
+                try { if (videos is ["record"]) await RecordBar.Snapshot(shots); else await MediaWindows.Snapshot(shots, videos); }
                 catch (Exception ex) { Log.Error("DEV media", ex); }
                 (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
             });
@@ -220,6 +223,12 @@ public sealed class App : Application
         var area = new NativeMenuItem(L.T("Capture an area") + (s.CaptureHotkeyOn ? $"  ({s.CaptureKey.Label})" : ""));
         area.Click += (_, _) => _shortcuts?.Capture(delayMs: 250);
         menu.Items.Add(area);
+        if (RecordHost.Current != null)
+        {
+            var record = new NativeMenuItem((RecordSession.Active is { Stage: not RecordStage.Ready } ? L.T("Stop recording") : L.T("Record an area")) + (s.RecordHotkeyOn ? $"  ({s.RecordKey.Label})" : ""));
+            record.Click += (_, _) => _shortcuts?.Record(delayMs: 250);
+            menu.Items.Add(record);
+        }
         var shelf = new NativeMenuItem(L.T("Open the shelf"));
         shelf.Click += (_, _) => ShelfWindow.Open();
         menu.Items.Add(shelf);
@@ -309,6 +318,7 @@ public sealed class App : Application
     void Verb(string cmd)
     {
         if (cmd == "clip") _shortcuts?.Clipboard();
+        else if (cmd == "record") _shortcuts?.Record();
         else _shortcuts?.Capture(delayMs: 0);
     }
 
@@ -339,7 +349,7 @@ public sealed class App : Application
                         while (!string.IsNullOrEmpty(line = r.ReadLine())) files.Add(line);
                         if (cmd == "menu") Dispatcher.UIThread.Post(() => _overlay?.Menu(files));
                         else if (cmd == "shelf") Dispatcher.UIThread.Post(() => ToShelf(files));
-                        else if (cmd is "clip" or "capture") Dispatcher.UIThread.Post(() => Verb(cmd));
+                        else if (cmd is "clip" or "capture" or "record") Dispatcher.UIThread.Post(() => Verb(cmd));
                     }
                     catch (ObjectDisposedException) { return; }
                     catch (SocketException ex) when (ex.SocketErrorCode == SocketError.OperationAborted) { return; }

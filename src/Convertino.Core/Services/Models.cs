@@ -62,6 +62,8 @@ public static class Models
             "6D4978A7B6D25514D5E24811B82BFB511D166BDD8CA3B03AA63C1623D4D039C7", 4_146_213, "LPD-YuNet, OpenCV Zoo (Apache-2.0)", L.En("Find number plates")),
         // one per language, for Translate
         .. LocalTranslator.Packs,
+        // the better voices of Read aloud
+        .. NeuralVoices.Packs,
     ];
 
     public static Model Get(string id) => All.First(m => m.Id == id);

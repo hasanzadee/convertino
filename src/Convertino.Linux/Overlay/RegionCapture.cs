@@ -31,6 +31,9 @@ public sealed class RegionCapture
     readonly RegionView _view;
     readonly WriteableBitmap _frozen;
     readonly TaskCompletionSource<(string, ScreenPoint?)?> _done = new();
+    /// <summary>Only the area is wanted, for a recording; Ctrl+click then takes the window under the pointer.</summary>
+    readonly TaskCompletionSource<PixelRect?>? _area;
+    internal bool Recording => _area != null;
     PixelPoint _cursor;
     PixelPoint? _start;
 
@@ -45,26 +48,42 @@ public sealed class RegionCapture
     /// <summary>Pick an area; the saved PNG (Pictures/Convertino) and where the pick ended, null when cancelled.</summary>
     public static Task<(string Png, ScreenPoint? At)?> Run(X11Input? input, TopLevel host, Action<Window>? unmanaged)
     {
-        if (Wayland || input == null) return Task.Run(WithTool);
+        if (Wayland || input == null || Freeze(input, host, unmanaged, null) is not { } rc) return Task.Run(WithTool);
+        return rc._done.Task;
+    }
+
+    /// <summary>The same picker for a recording: only the area, null when cancelled.</summary>
+    public static Task<PixelRect?> PickArea(X11Input input, TopLevel host, Action<Window>? unmanaged)
+    {
+        var area = new TaskCompletionSource<PixelRect?>();
+        if (Freeze(input, host, unmanaged, area) == null) area.SetException(new InvalidOperationException(L.En("The screen can't be read")));
+        return area.Task;
+    }
+
+    static RegionCapture? Freeze(X11Input input, TopLevel host, Action<Window>? unmanaged, TaskCompletionSource<PixelRect?>? area)
+    {
         var screens = host.Screens?.All.Select(s => s.Bounds).ToList() ?? [];
         if (screens.Count == 0) screens.Add(new PixelRect(0, 0, 1920, 1080));
         var virt = screens.Aggregate((a, b) => a.Union(b));
         byte[]? raw;
         int stride;
         lock (input) raw = X11.Capture(input.Display, virt.X, virt.Y, virt.Width, virt.Height, out stride);
-        if (raw == null) return Task.Run(WithTool);
+        if (raw == null) return null;
         var px = new byte[virt.Width * virt.Height * 4];
         for (int y = 0; y < virt.Height; y++) Buffer.BlockCopy(raw, y * stride, px, y * virt.Width * 4, virt.Width * 4);
         // XGetImage leaves the fourth byte 0: as alpha, a compositor would add the picture to the desktop instead of covering it
         for (int i = 3; i < px.Length; i += 4) px[i] = 255;
-        var rc = new RegionCapture(virt, px, screens, host.Screens?.Primary?.Scaling ?? 1, unmanaged);
+        var rc = new RegionCapture(virt, px, screens, host.Screens?.Primary?.Scaling ?? 1, unmanaged, area) { _input = input };
         Active = rc;
         rc.Show(input.Pointer);
-        return rc._done.Task;
+        return rc;
     }
 
-    RegionCapture(PixelRect virt, byte[] px, List<PixelRect> screens, double scale, Action<Window>? unmanaged)
+    X11Input? _input;
+
+    RegionCapture(PixelRect virt, byte[] px, List<PixelRect> screens, double scale, Action<Window>? unmanaged, TaskCompletionSource<PixelRect?>? wanted)
     {
+        _area = wanted;
         _virt = virt;
         _px = px;
         _screens = screens;
@@ -99,7 +118,7 @@ public sealed class RegionCapture
             _cursor = ToScreen(e.GetPosition(_view));
             var area = Norm(s, _cursor);
             // a click without a drag takes the whole screen it is on
-            if (area.Width < 4 && area.Height < 4) area = _screens.FirstOrDefault(m => m.Contains(_cursor), _screens[0]);
+            if (area.Width < 4 && area.Height < 4) area = Recording && e.KeyModifiers.HasFlag(KeyModifiers.Control) && WindowHere() is { } w ? w : _screens.FirstOrDefault(m => m.Contains(_cursor), _screens[0]);
             Finish(area);
         };
         _win.KeyDown += (_, e) => { if (e.Key == Key.Escape) Cancel(); };
@@ -122,6 +141,13 @@ public sealed class RegionCapture
         if (_done.Task.IsCompleted) return;
         Close();
         _done.TrySetResult(null);
+        _area?.TrySetResult(null);
+    }
+
+    PixelRect? WindowHere()
+    {
+        if (_input == null) return null;
+        lock (_input) return X11Screen.WindowAt(_input.Display, _cursor.X, _cursor.Y) is { } w ? new PixelRect(w.X, w.Y, w.W, w.H) : null;
     }
 
     void Close()
@@ -135,6 +161,12 @@ public sealed class RegionCapture
     {
         if (_done.Task.IsCompleted) return;
         Close();
+        if (_area != null)
+        {
+            _done.TrySetResult(null);
+            _area.TrySetResult(area.Intersect(_virt));
+            return;
+        }
         try
         {
             var at = new ScreenPoint(_cursor.X, _cursor.Y);
@@ -310,7 +342,7 @@ sealed class RegionView(RegionCapture owner, Bitmap frozen) : Control
             // the hint at the top of the screen the pointer is on
             var screen = owner.Screens.FirstOrDefault(m => m.Contains(owner.Cursor), owner.Screens[0]);
             var top = Local(screen.X + screen.Width / 2, screen.Y);
-            Pill(dc, L.T("Drag to capture  ·  click: whole screen  ·  Esc: cancel"), new Point(top.X, top.Y + 28), full, t, centre: true);
+            Pill(dc, owner.Recording ? L.T("Drag over what to record  ·  click: whole screen  ·  Ctrl+click: a window with whatever covers it  ·  Esc: cancel") : L.T("Drag to capture  ·  click: whole screen  ·  Esc: cancel"), new Point(top.X, top.Y + 28), full, t, centre: true);
         }
     }
 

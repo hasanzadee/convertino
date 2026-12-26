@@ -80,6 +80,8 @@ public sealed class WinPlatform : IPlatform
         _ => MediaWindows.ById(id) ?? HandyHost.ById(id),
     };
 
+    public ISystemVoices? Voices => WinVoices.Instance;
+
     public void Reveal(string path) => Shell.Reveal(path);
     public void Open(string path) => Shell.Open(path);
     public void SetAutostart(bool on) => AutoStart.Apply(on);

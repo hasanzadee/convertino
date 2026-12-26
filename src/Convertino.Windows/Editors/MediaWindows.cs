@@ -22,6 +22,7 @@ static class MediaWindows
         "fit" => j => Open(j, new FitEditor(j.Inputs), 600, 420),
         "speech" => j => Open(j, new SpeechEditor(), 720, 580),
         "translate" => j => Open(j, new TranslateEditor(j.Inputs), 780, 680),
+        "speak" => j => Open(j, new SpeakEditor(j.Inputs), 720, 600),
         _ => null,
     };
 
@@ -42,7 +43,7 @@ static class MediaWindows
     {
         Directory.CreateDirectory(dir);
         // a document instead of a video: the Translate window
-        (string, Func<ChoiceEditor>, double, double)[] documents = [("translate", () => new TranslateEditor(videos), 780, 680), ("translate-server", () => { var t = new TranslateEditor(videos); t.DevServer(); return t; }, 660, 640)];
+        (string, Func<ChoiceEditor>, double, double)[] documents = [("translate", () => new TranslateEditor(videos), 780, 680), ("translate-server", () => { var t = new TranslateEditor(videos); t.DevServer(); return t; }, 660, 640), ("speak", () => new SpeakEditor(videos), 720, 600), ("speak-small", () => new SpeakEditor(videos), 560, 500)];
         foreach (var (name, make, w, h) in Kinds.Of(videos[0]) != Kind.Video ? documents : new (string, Func<ChoiceEditor>, double, double)[]
         {
             ("trim", () => new TrimEditor(videos[0]), 900, 660), ("trim-small", () => new TrimEditor(videos[0]), 640, 560), ("join", () => new JoinEditor(videos), 720, 520),

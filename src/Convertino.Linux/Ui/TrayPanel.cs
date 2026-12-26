@@ -339,6 +339,9 @@ public sealed partial class TrayPanel : Window
             {
                 HotkeyRow(L.T("Flower for the clipboard"), capture: false),
                 HotkeyRow(L.T("Capture an area"), capture: true),
+                RecordHost.Current == null && RecordHost.Missing is { } missing
+                    ? new TextBlock { Text = L.Saved(missing), FontSize = 11, Foreground = B(T.SubText), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 4) }
+                    : RecordRow(),
             },
         };
         if (ClipShortcuts.Current is { HasHotkeys: false } || (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland"))
@@ -649,13 +652,24 @@ public sealed partial class TrayPanel : Window
         return row;
     }
 
-    /// <summary>A global shortcut: what it does, its keys (a click steps to the next choice), and a switch.</summary>
     Control HotkeyRow(string text, bool capture)
     {
         var s = Settings.Current;
-        bool on = capture ? s.CaptureHotkeyOn : s.ClipboardHotkeyOn;
-        var key = capture ? s.CaptureKey : s.ClipboardKey;
-        var problem = on ? capture ? Hotkey.CaptureProblem : Hotkey.ClipboardProblem : null;
+        return HotkeyRow(text, capture ? s.CaptureHotkeyOn : s.ClipboardHotkeyOn, capture ? s.CaptureKey : s.ClipboardKey, capture ? Hotkey.CaptureProblem : Hotkey.ClipboardProblem, k => k.Next(capture),
+            k => { if (capture) s.CaptureHotkey = k; else s.ClipboardHotkey = k; }, v => { if (capture) s.CaptureHotkeyOn = v; else s.ClipboardHotkeyOn = v; });
+    }
+
+    Control RecordRow()
+    {
+        var s = Settings.Current;
+        return HotkeyRow(L.T("Record an area"), s.RecordHotkeyOn, s.RecordKey, Hotkey.RecordProblem, k => k.NextRecord(), k => s.RecordHotkey = k, v => s.RecordHotkeyOn = v);
+    }
+
+    /// <summary>A global shortcut: what it does, its keys (a click steps to the next choice), and a switch.</summary>
+    Control HotkeyRow(string text, bool on, Hotkey key, string? problem, Func<Hotkey, Hotkey> next, Action<string> use, Action<bool> turn)
+    {
+        var s = Settings.Current;
+        if (!on) problem = null;
         IBrush rest = B(A(T.SubText, .12));
         var chip = new Border
         {
@@ -667,8 +681,7 @@ public sealed partial class TrayPanel : Window
         chip.PointerExited += (_, _) => chip.Background = rest;
         chip.PointerReleased += (_, e) =>
         {
-            var next = key.Next(capture).ToString();
-            if (capture) s.CaptureHotkey = next; else s.ClipboardHotkey = next;
+            use(next(key).ToString());
             s.Save();
             Hotkey.Changed();
             Rebuild();
@@ -680,7 +693,7 @@ public sealed partial class TrayPanel : Window
             keys.Children.Add(new TextBlock { Text = L.Saved(problem), FontSize = 11, Foreground = B(T.Danger), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
         var toggle = ToggleRow(text, on, v =>
         {
-            if (capture) s.CaptureHotkeyOn = v; else s.ClipboardHotkeyOn = v;
+            turn(v);
             Hotkey.Changed();
         });
         toggle.Margin = new Thickness(0, 6, 0, 0);

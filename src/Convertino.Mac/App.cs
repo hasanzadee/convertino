@@ -46,7 +46,7 @@ public sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            desktop.Exit += (_, _) => { JobQueue.Shutdown(); _input?.Dispose(); _server?.Dispose(); try { File.Delete(Ipc.SocketPath); } catch { } };
+            desktop.Exit += (_, _) => { JobQueue.Shutdown(); RecordSession.FinishNow(); _input?.Dispose(); _server?.Dispose(); try { File.Delete(Ipc.SocketPath); } catch { } };
         }
 
         Settings.Load();
@@ -58,6 +58,7 @@ public sealed class App : Application
         MacPlatform.Editors = EditorHost.ById;
         Images.WarmUp();
         Task.Run(Renames.Recover); // a rename the power cut in half
+        Task.Run(() => { HalfMade.Sweep(); Recordings.Recover((title, text) => Dispatcher.UIThread.Post(() => ClipShortcuts.Card(title, text, "record"))); }); // a recording it cut short
 
         _input = new MacInput(a => Dispatcher.UIThread.Post(a));
         _input.Start();
@@ -73,6 +74,8 @@ public sealed class App : Application
             // no drag needed: the clipboard's flower (Control+Option+X) and an area capture (Control+Option+A)
             var overlay = _overlay;
             MacInput pointer = _input;
+            MacRecording.Set(overlay.Host);
+            _input.Escape += () => { MacRecording.CancelPick(); RecordSession.Active?.Escape(); };
             _shortcuts = new ClipShortcuts(new CarbonHotkeys(), overlay.Open, () => MacPlatform.CaptureArea(() => pointer.Pointer), overlay.CloseIfOpen);
         }
         if (!selftest)
@@ -80,6 +83,7 @@ public sealed class App : Application
             MacInput input = _input;
             _panel = new TrayPanel { Pointer = () => input.Pointer, Thumbnail = MacPlatform.Thumbnail };
             _panel.SettingsChanged += BuildTray;
+            RecordSession.ActiveChanged += BuildTray;
             // above every app and on every Space, like the toasts
             _panel.Opened += (_, _) =>
             {
@@ -226,6 +230,9 @@ public sealed class App : Application
         var area = new NativeMenuItem(L.T("Capture an area") + (s.CaptureHotkeyOn ? $"  ({s.CaptureKey.Label})" : ""));
         area.Click += (_, _) => _shortcuts?.Capture(delayMs: 250);
         menu.Items.Add(area);
+        var record = new NativeMenuItem((RecordSession.Active is { Stage: not RecordStage.Ready } ? L.T("Stop recording") : L.T("Record an area")) + (s.RecordHotkeyOn ? $"  ({s.RecordKey.Label})" : ""));
+        record.Click += (_, _) => _shortcuts?.Record(delayMs: 250);
+        menu.Items.Add(record);
         var shelf = new NativeMenuItem(L.T("Open the shelf"));
         shelf.Click += (_, _) => ShelfWindow.Open();
         menu.Items.Add(shelf);
@@ -323,6 +330,7 @@ public sealed class App : Application
     void Verb(string cmd)
     {
         if (cmd == "clip") _shortcuts?.Clipboard();
+        else if (cmd == "record") _shortcuts?.Record();
         else _shortcuts?.Capture(delayMs: 0);
     }
 
@@ -353,7 +361,7 @@ public sealed class App : Application
                         while (!string.IsNullOrEmpty(line = r.ReadLine())) files.Add(line);
                         if (cmd == "menu") Dispatcher.UIThread.Post(() => _overlay?.Menu(files));
                         else if (cmd == "shelf") Dispatcher.UIThread.Post(() => ToShelf(files));
-                        else if (cmd is "clip" or "capture") Dispatcher.UIThread.Post(() => Verb(cmd));
+                        else if (cmd is "clip" or "capture" or "record") Dispatcher.UIThread.Post(() => Verb(cmd));
                     }
                     catch (ObjectDisposedException) { return; }
                     catch (SocketException ex) when (ex.SocketErrorCode == SocketError.OperationAborted) { return; }

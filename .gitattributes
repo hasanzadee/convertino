@@ -7,6 +7,9 @@
 *.ico binary
 *.mp4 binary
 PKGBUILD text eol=lf
+# read by the smoke tests, line by line
+tools/*.txt text eol=lf
+tools/*.py text eol=lf
 *.webp binary
 # plugin sources: the packages are made with LF, so that's what a checkout shows too
 plugins/** text eol=lf

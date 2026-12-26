@@ -36,8 +36,9 @@ public static class Paths
         get
         {
             var d = Path.Combine(Path.GetTempPath(), "convertino");
-            Directory.CreateDirectory(d);
-            return d;
+            // /tmp is everybody's: nobody else may read what is being worked on, and somebody else's folder of that name is no place for it
+            try { return Private(d); }
+            catch (Exception e) when (e is UnauthorizedAccessException or IOException && !OperatingSystem.IsWindows()) { return Private(d + "-" + Environment.UserName); }
         }
     }
 
@@ -50,6 +51,19 @@ public static class Paths
         for (int i = 2; File.Exists(p) || Directory.Exists(p); i++)
             p = Path.Combine(dir, $"{baseName} ({i}){ext}");
         return p;
+    }
+
+    /// <summary>A folder only its owner can look into; on Windows the profile's own rights already say so.</summary>
+    public static string Private(string dir)
+    {
+        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(dir);
+        else
+        {
+            const UnixFileMode Owner = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            Directory.CreateDirectory(dir, Owner);
+            File.SetUnixFileMode(dir, Owner); // refused when it is somebody else's, even one that looks right
+        }
+        return dir;
     }
 
     public static string UniqueDir(string dir, string name)
@@ -169,6 +183,10 @@ public sealed class Settings
     /// <summary>Global shortcut for "capture an area of the screen, then its flower".</summary>
     public string CaptureHotkey { get; set; } = Hotkey.Capture.ToString();
     public bool CaptureHotkeyOn { get; set; } = true;
+    /// <summary>Global shortcut for "record an area of the screen", and to stop it.</summary>
+    public string RecordHotkey { get; set; } = Hotkey.Record.ToString();
+    public bool RecordHotkeyOn { get; set; } = true;
+    [JsonIgnore] public Hotkey RecordKey => Hotkey.Parse(RecordHotkey) ?? Hotkey.Record;
     [JsonIgnore] public Hotkey ClipboardKey => Hotkey.Parse(ClipboardHotkey) ?? Hotkey.Clipboard;
     [JsonIgnore] public Hotkey CaptureKey => Hotkey.Parse(CaptureHotkey) ?? Hotkey.Capture;
     public bool LaunchAtStartup { get; set; } = true;
@@ -198,6 +216,9 @@ public sealed class Settings
     public Services.WatermarkLook Watermark { get; set; } = new();
     /// <summary>The Translate window: engine, languages, addresses. Keys are kept apart (<see cref="Services.Secrets"/>).</summary>
     public Services.TranslatePrefs Translate { get; set; } = new();
+    /// <summary>The Read aloud window: voices, speed, format.</summary>
+    public Services.SpeakPrefs Speak { get; set; } = new();
+    public Services.RecordPrefs Record { get; set; } = new();
     /// <summary>The user's own order, hidden and favourite petals, by kind of file ("image", "pdf", "mixed"): <see cref="Layouts"/>.</summary>
     public Dictionary<string, PetalLayout> Petals { get; set; } = [];
     /// <summary>Windows: "Convertino" in Explorer's right-click menu.</summary>

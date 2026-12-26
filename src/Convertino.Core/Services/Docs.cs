@@ -156,6 +156,10 @@ public static class Docs
         "png" => "image/png", "jpg" or "jpeg" or "jfif" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", "svg" => "image/svg+xml", "bmp" => "image/bmp", "avif" => "image/avif", _ => null,
     };
 
+    /// <summary>For reading aloud: a picture that can't be shown isn't dropped in silence but stays as an &lt;img&gt; whose address begins with "lost:".</summary>
+    [ThreadStatic] internal static bool KeepLost;
+    internal static string Lost(string name, string style = "") => KeepLost ? $"<img src=\"lost:{Html.Esc(name)}\" style=\"{style}\">" : "";
+
     /// <summary>A picture as a data: address; formats browsers don't draw (EMF, WMF, TIFF …) go through ImageMagick when it can.</summary>
     public static string? Inline(string name, byte[]? data)
     {
@@ -256,9 +260,9 @@ public static class Docs
         string Img(XElement i)
         {
             var id = i.A("href").TrimStart('#');
-            if (!pics.TryGetValue(id, out var b)) return "";
+            if (!pics.TryGetValue(id, out var b)) return Lost(id);
             var ext = b.A("content-type") switch { "image/png" => "x.png", "image/gif" => "x.gif", _ => "x.jpg" };
-            try { return Inline(ext, Convert.FromBase64String(b.Value)) is { } u ? $"<img src=\"{u}\">" : ""; } catch { return ""; }
+            try { return Inline(ext, Convert.FromBase64String(b.Value)) is { } u ? $"<img src=\"{u}\">" : Lost(id); } catch { return Lost(id); }
         }
         string Node(XNode n, int level) => n switch
         {
@@ -266,6 +270,8 @@ public static class Docs
             XElement e => e.Name.LocalName switch
             {
                 "section" => "<section>" + Many(e, level + 1) + "</section>",
+                // the title of the whole text says the book's name again: no chapter
+                "title" when e.Parent?.Name.LocalName == "body" && e.Parent.K("section").Any() => "<h1 class=\"body\">" + string.Join("<br>", e.K("p").Select(p => Many(p, level))) + "</h1>",
                 "title" => $"<h{Math.Clamp(level, 1, 6)}>" + string.Join("<br>", e.K("p").Select(p => Many(p, level))) + $"</h{Math.Clamp(level, 1, 6)}>",
                 "subtitle" => "<h4>" + Many(e, level) + "</h4>",
                 "p" or "v" or "text-author" => "<p>" + Many(e, level) + "</p>",
@@ -279,6 +285,7 @@ public static class Docs
                 "table" => "<table>" + Many(e, level) + "</table>",
                 "tr" or "td" or "th" => $"<{e.Name.LocalName}>" + Many(e, level) + $"</{e.Name.LocalName}>",
                 "image" => Img(e),
+                "a" when e.A("type") == "note" => "<span class=\"noteref\">" + Many(e, level) + "</span>",
                 "binary" => "",
                 _ => Many(e, level),
             },
@@ -287,7 +294,7 @@ public static class Docs
         string Many(XElement e, int level) => string.Concat(e.Nodes().Select(n => Node(n, level)));
         var author = info.One("author") is { } au ? string.Join(' ', new[] { au.One("first-name")?.Value, au.One("last-name")?.Value }.Where(x => !string.IsNullOrWhiteSpace(x))) : "";
         var cover = info.One("coverpage", "image") is { } ci ? Img(ci) : "";
-        var body = $"<div class=\"cover\">{cover}<h1>{Html.Esc(title)}</h1><p style=\"text-align:center\">{Html.Esc(author)}</p></div>" + string.Concat(fb.K("body").Select(b => Many(b, 1)));
+        var body = $"<div class=\"cover\">{cover}<h1>{Html.Esc(title)}</h1><p style=\"text-align:center\">{Html.Esc(author)}</p></div>" + string.Concat(fb.K("body").Select(b => b.A("name") is "notes" or "footnotes" or "comments" ? $"<div class=\"footnotes\">{Many(b, 1)}</div>" : Many(b, 1)));
         return Shell(title, body, BookCss + "h3,h4{break-after:avoid}", "size:A5;margin:15mm 13mm");
     }
 
@@ -385,6 +392,7 @@ public static class Docs
                 for (int k; (k = s.Read(buf)) > 0;) { ms.Write(buf, 0, k); if ((total += k) > 2L << 30 || ms.Length > MaxPart) throw new IOException(L.En("The document unpacks to more than it should")); }
             }
             if (Inline(e.Key!, ms.ToArray()) is { } u) sb.Append($"<div><img src=\"{u}\"></div>");
+            else sb.Append(Lost(e.Key!));
         }
         if (sb.Length == 0) throw new IOException(L.En("No pages in this comic"));
         return Shell(Path.GetFileNameWithoutExtension(src), sb.ToString(), "div{height:297mm;display:flex;align-items:center;justify-content:center;break-after:page;overflow:hidden}div:last-child{break-after:auto}img{max-width:210mm;max-height:297mm}", "size:210mm 297mm;margin:0");
@@ -707,7 +715,7 @@ public static class Docs
     }
 
     /// <summary>A picture beside the page (not somewhere else on the disk, not on a server).</summary>
-    static string? Local(string dir, string a)
+    internal static string? Local(string dir, string a)
     {
         if (a.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase)) return a;
         if (a.Contains(':') || a.StartsWith("//", StringComparison.Ordinal) || a.StartsWith(@"\\", StringComparison.Ordinal)) return null;

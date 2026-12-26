@@ -15,7 +15,7 @@ public static class Cli
     public static readonly string Version = typeof(Cli).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
     public static bool IsCommand(string[] args) =>
-        args.Length > 0 && args[0] is "convert" or "run" or "pdf" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "rename" or "send" or "receive" or "plugin" or "petals" or "queue" or "lang-check" or "media" or "translate" or "photo-selftest" or "update" or "--help" or "-h" or "help" or "--version" or "-v" || AsksHelp(args);
+        args.Length > 0 && args[0] is "convert" or "run" or "pdf" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "rename" or "send" or "receive" or "plugin" or "petals" or "queue" or "lang-check" or "media" or "translate" or "speak" or "photo-selftest" or "record-selftest" or "update" or "--help" or "-h" or "help" or "--version" or "-v" || AsksHelp(args);
 
     /// <summary>--help after a command explains it and does nothing else, whatever else is there.</summary>
     static bool AsksHelp(string[] args) => args.Skip(1).Any(a => a is "--help" or "-h");
@@ -24,7 +24,7 @@ public static class Cli
     {
         string? usage = command switch
         {
-            "pdf" => PdfCli.Usage + PdfPagesCli.Usage, "media" => MediaCli.Usage, "translate" => TranslateCli.Usage, "recipe" => RecipeUsage, "watch" => WatchUsage,
+            "pdf" => PdfCli.Usage + PdfPagesCli.Usage, "media" => MediaCli.Usage, "translate" => TranslateCli.Usage, "speak" => SpeakCli.Usage, "recipe" => RecipeUsage, "watch" => WatchUsage,
             "clip" => ClipUsage, "fetch" => FetchUsage, "queue" => QueueCli.Usage, "petals" => Layouts.Usage, "plugin" => Plugins.Usage, "send" or "receive" => Services.PhoneShare.Usage,
             "rename" => Services.Renames.Usage, "update" => "usage: convertino update [--check]   install the latest release (--check: only look)", _ => null,
         };
@@ -40,7 +40,7 @@ public static class Cli
             if (AsksHelp(args)) { HelpFor(args[0], o); return 0; }
             // --out <place> for convert, run and recipe run: where results go (default: next to the original)
             string? outPlace = null;
-            if (args[0] is "convert" or "run" or "pdf" or "translate" || args is ["recipe", "run", ..])
+            if (args[0] is "convert" or "run" or "pdf" or "translate" or "speak" || args is ["recipe", "run", ..])
             {
                 int at = Array.IndexOf(args, "--out");
                 if (at > 0)
@@ -113,6 +113,9 @@ public static class Cli
                     return await MediaCli.Run(args.Skip(1).ToArray(), o);
                 case "translate":
                     return await TranslateCli.Run(args[1..], o, outPlace);
+                case "record-selftest": return await RecordTest.Run(args[1..]);
+                case "speak":
+                    return await SpeakCli.Run(args[1..], o, outPlace);
                 case "watch":
                     return await Watch(args.Skip(1).ToArray(), o);
                 case "preview":
@@ -525,6 +528,7 @@ public static class Cli
               convertino run fit-20 <files…>               make a video, photo or PDF fit into 20 MB (any number)
               convertino media trim|speech|join …          cut, transcribe or join videos ("convertino media" for the options)
               convertino translate <files…> --to ru [--as pdf]   the same file in another language ("convertino translate --help")
+              convertino speak <files…> [--to mp3]              a document, book, page or subtitles read aloud into a sound file ("convertino speak --help")
               convertino rename <files…> --pattern "{"{taken}_{n:3}"}" new names for many files; shows them first, --apply does it, --undo takes it back
               convertino send <files…>                     a QR code and address to fetch these files with a phone on the same Wi-Fi
               convertino receive [--to <folder>]           the other way: an upload page for the phone, saved to Downloads/Convertino
