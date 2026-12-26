@@ -93,11 +93,27 @@ static class Landing
         return Convert.ToHexStringLower(sha.GetHashAndReset());
     }
 
-    public static long TimeOf(string p) => (Directory.Exists(p) ? Directory.GetLastWriteTimeUtc(p) : File.GetLastWriteTimeUtc(p)).Ticks;
+    /// <summary>When it was written; for a folder, the newest file in it (its own time says only when a name in it came or went). 0: can't tell.</summary>
+    public static long TimeOf(string p)
+    {
+        try
+        {
+            if (!Directory.Exists(p)) return File.GetLastWriteTimeUtc(p).Ticks;
+            long newest = 0;
+            foreach (var e in Directory.EnumerateFileSystemEntries(p)) if (!IsLink(e)) newest = Math.Max(newest, TimeOf(e));
+            return newest;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
+    }
 
-    /// <summary>The same as it was made: the contents, and for a file the time too (some drives keep it to two seconds only).</summary>
-    public static bool Is(string path, string print, long time) =>
-        print.Length > 0 && Exists(path) && (Directory.Exists(path) || Math.Abs(TimeOf(path) - time) <= 2 * TimeSpan.TicksPerSecond) && Print(path) == print;
+    /// <summary>
+    /// The same as it was made: the contents and the time, for a folder too, because the same petal run by hand gives the same
+    /// contents. Two seconds more or less are the drive's doing; not so when it's to be deleted (<paramref name="exact"/>), unless the
+    /// drive keeps whole seconds only.
+    /// </summary>
+    public static bool Is(string path, string print, long time, bool exact = false) =>
+        print.Length > 0 && Exists(path) && TimeOf(path) is var now and not 0
+        && (now == time || Math.Abs(now - time) <= 2 * TimeSpan.TicksPerSecond && (!exact || now % TimeSpan.TicksPerSecond == 0)) && Print(path) == print;
 
     // ---------- taking away ----------
 
@@ -140,7 +156,8 @@ static class Landing
     /// Give a finished file or folder its name, in the same folder. False when the name is taken: looking first and renaming then
     /// would let two programs take the same one, and the later would wipe out the earlier's result.
     /// </summary>
-    public static bool Rename(string from, string to)
+    /// <param name="held">Told when an empty file of ours holds the name for a moment, before it's replaced.</param>
+    public static bool Rename(string from, string to, Action? held = null)
     {
         if (OperatingSystem.IsWindows())
             for (int i = 0; ; i++)
@@ -179,6 +196,8 @@ static class Landing
         // FAT knows no links: an empty file takes the name, which only one can do, and is replaced
         try { new FileStream(to, FileMode.CreateNew, FileAccess.Write).Dispose(); }
         catch (IOException) when (Exists(to)) { return false; }
+        try { held?.Invoke(); }
+        catch { File.Delete(to); throw; } // ours, made just now
         if (rename(from, to) == 0) return true;
         var error = Error(to);
         if (new FileInfo(to) is { Exists: true, Length: 0 }) File.Delete(to);
