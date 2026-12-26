@@ -227,6 +227,7 @@ public sealed class OverlayController
         bool noAlpha = _win.ActualTransparencyLevel == WindowTransparencyLevel.None;
         X11.ShapeCircle(_input.Display, _win.XWindow, size, (int)((FlowerView.R2 + 14) * scale), bounding: noAlpha);
         _shaped = true;
+        Under?.Around();
     }
 
     Bitmap? CaptureBackdrop(PixelRect r)

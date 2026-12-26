@@ -11,8 +11,9 @@ namespace Convertino.Wayland;
 /// <summary>
 /// On Wayland an X11 app knows neither where the pointer is nor what's on the clipboard until one of its own windows has
 /// them. This is that window: invisible, over all screens, just before the flower opens for something that wasn't dragged.
-/// The compositor tells it where the pointer is; it stays under the flower or the panel, so a click beside them closes them,
-/// and goes with them: a layer nobody sees and nobody closes would swallow the next click or drag.
+/// The compositor tells it where the pointer is; it stays with the flower or the panel, so a click beside them closes them,
+/// and goes with them: a layer nobody sees and nobody closes would swallow the next click or drag. It belongs under them, but
+/// wlroots stacks such windows by when their first picture is there; so it leaves out the place they take, whatever the order.
 /// </summary>
 public sealed class Underlay
 {
@@ -39,7 +40,8 @@ public sealed class Underlay
             Content = new Border { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) },
         };
         _win.Activated += (_, _) => _active?.TrySetResult();
-        _win.PointerPressed += (_, _) => Dismiss();
+        // it is gone before the button comes up: still holding the pointer then, it would get the next click too, wherever that is
+        _win.PointerPressed += (_, e) => { e.Pointer.Capture(null); Dismiss(); };
         _win.KeyDown += (_, e) => { if (e.Key == Key.Escape) Dismiss(); };
         _alone.Tick += (_, _) => Close();
     }
@@ -53,6 +55,7 @@ public sealed class Underlay
             if (_win.TryGetPlatformHandle()?.Handle is { } h && h != IntPtr.Zero) X11.OverrideRedirect(_input.Display, h, Session.Unmanaged(drag: false));
             (_win.Width, _win.Height) = (all.Width / scale, all.Height / scale);
             _win.Position = new PixelPoint(all.X, all.Y);
+            Around();
             _win.Show();
             _win.Position = new PixelPoint(all.X, all.Y);
         }
@@ -103,21 +106,35 @@ public sealed class Underlay
     /// <summary>Stay for as long as this window is on screen, whichever way it leaves. One that hasn't come yet has the usual few seconds.</summary>
     public void Keep(Window above)
     {
-        if (_above.Add(above)) above.PropertyChanged += Watch;
+        if (_above.Add(above)) { above.PropertyChanged += Watch; above.PositionChanged += Moved; above.Resized += Resized; }
         if (above.IsVisible) _alone.Stop();
+        Around();
+    }
+
+    void Leave(Window w) { w.PropertyChanged -= Watch; w.PositionChanged -= Moved; w.Resized -= Resized; }
+    void Moved(object? sender, PixelPointEventArgs e) => Around();
+    void Resized(object? sender, WindowResizedEventArgs e) => Around();
+
+    /// <summary>Leaves the pointer to the windows it is there for, where they are now. To be called again when one of them changes its shape.</summary>
+    public void Around()
+    {
+        if (_win.TryGetPlatformHandle()?.Handle is not { } h || h == IntPtr.Zero) return;
+        X11.ShapeAround(_input.Display, h, _above.Select(w => (w.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero, w.Position.X - _win.Position.X, w.Position.Y - _win.Position.Y)).Where(w => w.Item1 != IntPtr.Zero));
+        // XWayland tells the compositor with the window's next picture, and one that never changes has none
+        (_win.Content as Control)?.InvalidateVisual();
     }
 
     void Watch(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property != Visual.IsVisibleProperty || sender is not Window w) return;
         // a moment later: a window that is put above everything again goes and comes back at once
-        Dispatcher.UIThread.Post(() => { if (w.IsVisible) _alone.Stop(); else Release(w); });
+        Dispatcher.UIThread.Post(() => { if (w.IsVisible) { _alone.Stop(); Around(); } else Release(w); });
     }
 
     /// <summary>This window needs it no more (or never came: null); gone unless another one does.</summary>
     public void Release(Window? above = null)
     {
-        if (above != null && _above.Remove(above)) above.PropertyChanged -= Watch;
+        if (above != null && _above.Remove(above)) Leave(above);
         if (!Needed) Close();
     }
 
@@ -132,7 +149,7 @@ public sealed class Underlay
     void Close()
     {
         _alone.Stop();
-        foreach (var w in _above) w.PropertyChanged -= Watch;
+        foreach (var w in _above) Leave(w);
         _above.Clear();
         if (_win.IsVisible) _win.Hide();
     }

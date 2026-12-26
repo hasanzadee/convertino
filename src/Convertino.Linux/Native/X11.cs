@@ -140,6 +140,9 @@ public static unsafe class X11
     [DllImport(Ext)]
     public static extern void XShapeCombineMask(IntPtr dpy, IntPtr window, int destKind, int xOff, int yOff, IntPtr pixmap, int op);
 
+    [DllImport(Ext)]
+    static extern void XShapeCombineShape(IntPtr dpy, IntPtr window, int destKind, int xOff, int yOff, IntPtr src, int srcKind, int op);
+    const int ShapeSubtract = 3;
     public const int ShapeBounding = 0, ShapeInput = 2, ShapeSet = 0, Unsorted = 0, YXBanded = 3;
     public const int ZPixmap = 2;
     public const uint Button1Mask = 1 << 8, Button3Mask = 1 << 10, ShiftMask = 1;
@@ -203,6 +206,15 @@ public static unsafe class X11
             XShapeCombineRectangles(dpy, window, ShapeInput, 0, 0, p, n, ShapeSet, YXBanded);
             if (bounding) XShapeCombineRectangles(dpy, window, ShapeBounding, 0, 0, p, n, ShapeSet, YXBanded);
         }
+        XFlush(dpy);
+    }
+
+    /// <summary>Let a window take the pointer everywhere but where these others (each with its place in it) take it.</summary>
+    public static void ShapeAround(IntPtr dpy, IntPtr window, IEnumerable<(IntPtr Window, int X, int Y)> others)
+    {
+        if (!XShapeQueryExtension(dpy, out _, out _)) return;
+        XShapeCombineMask(dpy, window, ShapeInput, 0, 0, IntPtr.Zero, ShapeSet);
+        foreach (var (w, x, y) in others) XShapeCombineShape(dpy, window, ShapeInput, x, y, w, ShapeInput, ShapeSubtract);
         XFlush(dpy);
     }
 
