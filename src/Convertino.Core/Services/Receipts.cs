@@ -117,6 +117,10 @@ public static partial class Receipts
         NumberLabel = Rx($@"\b(?<k>invoice|receipt|bill|document|doc|чек|чека|счет|счет-фактура|фактура|накладная|квитанция|упд|hesab-faktura|faktura|qaime|cek|qebz|fis|fatura|sened|q[eo]bz|f[il1t]s)\b[^\d\n]{{0,28}}?(?:\b|(?<=\W)){Hash}\s*[:.;]*\s*(?<v>[\p{{L}}\d][\p{{L}}\d/\-–—‑]*)(?![^\s.,;:)])"),
         NumberLoose = Rx(@"\b(?:ref(?:erence)?|receipt|invoice|чек|cek|q[eo]bz|fis|order|заказ)\b\s*[:.#]*\s*(?<v>[\p{L}\d]*\d[\p{L}\d/\-]*)(?![^\s.,;:)])"),
         LegalRx = Rx(@"(?<!\p{L})(ооо|000|зао|оао|пао|ао|ип|тоо|чп|mmc|asc|qsc|ltd|llc|inc|corp|plc|gmbh|a\.\s*s|ltd\.?\s*sti|co\.|s\.a|sp\.\s*z)(?!\p{L})");
+    /// <summary>A tax number a little behind a label, with no share or amount in between: "USt-1dNr. DE104281197", whatever was made of "Id".</summary>
+    static readonly Regex TaxShape = Rx(@"^(?:(?!\d[.,]\d|%).){0,24}?(?<![\p{L}\d.,])(?:" + Lands + @"[ -]?(?:u|[a-z]{2}\s?)?(?:\d[ .-]?){6,}|[a-z]?\d{8,}|[a-z]\d{7}|\d{7,8}[a-z]|\d{3}\s\d{4}\s\d{2})(?!\s?\d|[.,]\d)"),
+        // Irish and Spanish numbers (Cypriot ones too) end in a letter
+        Lettered = Rx(@"^(?:(?:ie)?\d{7}[a-w][a-iw]?|(?:es)?(?:\d{8}|[xyzklm]\d{7})[a-z]|(?:es)?[pqrsnw]\d{7}[a-j]|cy\d{8}[a-z])$");
     static Regex Rx(string s) => new(s, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     /// <summary>How many of the words a receipt or invoice has are on this line.</summary>
@@ -196,7 +200,7 @@ public static partial class Receipts
     /// <summary>Whose number is whose: the buyer's stand on or under the buyer's line.</summary>
     static void TaxNumber(Paper p, List<string> fold)
     {
-        var found = new List<(string By, string V, bool Sure)>();
+        var found = new List<(string By, string V, bool Sure, string More)>();
         bool buyer = false, seller = false;
         for (int i = 0; i < fold.Count; i++)
         {
@@ -208,17 +212,22 @@ public static partial class Receipts
                 var v = m.Groups["v"].Value.Trim();
                 if (v.Count(char.IsAsciiDigit) is < 7 or > 15) continue;
                 if (b.Success && b.Index < m.Index || buyer && !b.Success) continue;
-                found.Add((m.Groups[1].Value, v, seller || i > 0 && sold));
+                // a letter at the end belongs to it in some countries; anything else there is named, not taken
+                var after = fold[i][(m.Index + m.Length)..];
+                var more = Regex.Match(after, @"^-?\p{L}\w*|^\s?-?\s?[a-z](?=\s*$|\s{2})").Value.Trim(' ', '-');
+                if (more.Length is 1 or 2 && !char.IsWhiteSpace(after[0]) && Lettered.IsMatch(Regex.Replace(v, "[ -]", "") + more)) (v, more) = (v + more, "");
+                found.Add((m.Groups[1].Value, v, seller || i > 0 && sold, more));
             }
             if (b.Success) (buyer, seller) = (true, false);
         }
         if (found.Count == 0) return;
-        var (by, tax, sure) = found.FirstOrDefault(f => f.Sure) is { V: not null } s ? s : found[0];
+        var (by, tax, sure, rest) = found.FirstOrDefault(f => f.Sure) is { V: not null } s ? s : found[0];
         p.Tax = tax.ToUpperInvariant();
         int digits = tax.Count(char.IsAsciiDigit);
         // a digit lost in reading shows in the length, one misread in the check digit
         if (Regex.IsMatch(by, "^(инн|инк)$") && digits is not (10 or 12) || by.StartsWith('v') && by.EndsWith("en") && digits != 10 || by == "vkn" && digits is not (10 or 11)) p.Doubt("tax", L.T("{0} digits: some may be missing", digits));
         else if (Checks(by, tax) == false) p.Doubt("tax", L.T("Its check digit doesn't fit: a digit may be misread"));
+        if (rest.Length > 0) p.Doubt("tax", L.T("There is more on this line: {0}", rest.ToUpperInvariant()));
         if (!sure && found.Select(f => f.V).Distinct().Count() > 1) p.Doubt("tax", L.T("There are several tax numbers: this may be another's"));
     }
 
@@ -371,7 +380,10 @@ public static partial class Receipts
         (Col.Other, Rx(@"^(скидка.*|discount.*|vat.*|ндс.*|edv.*|kdv.*|tax.*|ставка.*)$")),
     ];
 
-    static bool Ends(string fold) => Off(fold) || Balance.IsMatch(fold) || TotalRx.IsMatch(fold) || NetRx.IsMatch(fold) || VatRx.IsMatch(fold) || PaidRx.IsMatch(fold);
+    /// <summary>A line with the amount of tax, and not with somebody's tax number.</summary>
+    static bool Vat(string fold) => VatRx.Match(fold) is { Success: true } m && !TaxShape.IsMatch(fold[(m.Index + m.Length)..]);
+
+    static bool Ends(string fold) => Off(fold) || Balance.IsMatch(fold) || TotalRx.IsMatch(fold) || NetRx.IsMatch(fold) || Vat(fold) || PaidRx.IsMatch(fold);
 
     /// <summary>A table under a line of headings; null when there is none.</summary>
     static List<Item>? Table(IReadOnlyList<PaperText.Line> lines, List<string> fold, bool comma)
@@ -396,6 +408,7 @@ public static partial class Receipts
             {
                 if (Ends(fold[i]))
                 {
+                    if (items.Count == 0 && VatRx.IsMatch(fold[i])) continue; // above the lines it closes nothing
                     // a discount or a subtotal in the middle: the table goes on if whole lines follow
                     if (!lines.Skip(i + 1).Any(l => Full(Row(l, cols, comma)))) break;
                     continue;
@@ -449,15 +462,19 @@ public static partial class Receipts
     /// <summary>"1  144,52": thousands that stand apart may also be a quantity and an amount.</summary>
     static Num? Apart(string text, bool comma) => Regex.Match(text, @"(?<![\d.,\p{L}])(\d{1,3})\s{2,}(\d{3}[.,]\d\d)\D{0,6}$") is { Success: true } m && Numbers($"{m.Groups[1].Value} {m.Groups[2].Value}", comma) is { Count: 1 } one ? one[0] : null;
 
+    static readonly Regex Dated = Rx(@"\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\b\d{1,2}:\d\d\b");
+
     /// <summary>A till's lines: "name  2 x 1.50   3.00", the amount at the right or on the next line, or only a name and an amount.</summary>
     static List<Item> Till(IReadOnlyList<PaperText.Line> lines, List<string> fold, bool comma)
     {
         var items = new List<Item>();
-        int end = Enumerable.Range(0, lines.Count).FirstOrDefault(i => Ends(fold[i]) && !TaxRx.IsMatch(fold[i]), lines.Count);
+        // a line about VAT above the first amount closes nothing: it is a tax number, however it was read
+        int first = Enumerable.Range(0, lines.Count).FirstOrDefault(i => !VatRx.IsMatch(fold[i]) && !TaxRx.IsMatch(fold[i]) && !Dated.IsMatch(fold[i]) && (Times().IsMatch(lines[i].Text) || Numbers(lines[i].Text, comma).Any(n => n.Decimals == 2)), lines.Count);
+        int end = Enumerable.Range(0, lines.Count).FirstOrDefault(i => Ends(fold[i]) && !TaxRx.IsMatch(fold[i]) && !(i < first && VatRx.IsMatch(fold[i])), lines.Count);
         // they come after the heading: the numbers, the date, the address
         int from = 0;
         for (int i = 0; i < end; i++)
-            if (TaxRx.IsMatch(fold[i]) || NumberLabel.IsMatch(fold[i]) || Regex.IsMatch(fold[i], @"\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\b\d{1,2}:\d\d\b")) from = i + 1;
+            if (TaxRx.IsMatch(fold[i]) || NumberLabel.IsMatch(fold[i]) || Dated.IsMatch(fold[i]) || i < first && VatRx.IsMatch(fold[i])) from = i + 1;
         string pending = "";
         for (int i = from; i < end; i++)
         {

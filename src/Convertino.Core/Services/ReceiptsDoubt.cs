@@ -40,7 +40,7 @@ public static partial class Receipts
             if (Off(f)) { if (Last(i).Item1 is { } d) p.Less += Math.Abs(d.Value); continue; }
             if (More.IsMatch(f)) { if (!Fuller(i) && Last(i).Item1 is { } d) p.More += d.Value; continue; }
             if (NetRx.IsMatch(f)) { if (Last(i) is ({ } net, var two)) { if (p.Net == null) { p.Net = net; if (two) p.Doubt("net", L.T("More than one amount on this line")); } else if (p.Net.Value.Value != net.Value) p.Doubt("net", L.T("The paper also says {0}", net.Raw)); } continue; }
-            if (VatRx.IsMatch(f) || OfTax.IsMatch(f))
+            if (Vat(f) || OfTax.IsMatch(f))
             {
                 if (Regex.Match(f, @"(\d{1,2}(?:[.,]\d{1,2})?)\s?%|%\s?(\d{1,2})") is { Success: true } r)
                 {
@@ -269,12 +269,17 @@ public static partial class Receipts
         }
     }
 
-    /// <summary>The check digits of a Russian INN and of a Turkish tax number: one digit read wrong shows. Null: this kind has none known here.</summary>
+    /// <summary>The check digits of a Russian INN, and the check letters of Irish and Spanish numbers: one digit read wrong shows. Null: this kind has none known here.</summary>
     static bool? Checks(string by, string number)
     {
         var d = number.Where(char.IsAsciiDigit).Select(c => c - '0').ToArray();
         int Of(int[] w) => w.Select((x, i) => x * d[i]).Sum() % 11 % 10;
         if (by == "инн") return d.Length == 10 ? Of([2, 4, 10, 3, 5, 9, 4, 6, 8]) == d[9] : d.Length == 12 ? Of([7, 2, 4, 10, 3, 5, 9, 4, 6, 8]) == d[10] && Of([3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8]) == d[11] : false;
+        var plain = Regex.Replace(number, "[ -]", "").ToLowerInvariant();
+        if (Regex.Match(plain, @"^(?:es)?([xyz]?)(\d{7,8})([a-z])$") is { Success: true } es && es.Groups[1].Length + es.Groups[2].Length == 8)
+            return "trwagmyfpdxbnjzsqvhlcke"[int.Parse((es.Groups[1].Length > 0 ? (es.Groups[1].Value[0] - 'x').ToString(CultureInfo.InvariantCulture) : "") + es.Groups[2].Value, CultureInfo.InvariantCulture) % 23] == es.Groups[3].Value[0];
+        if (Regex.Match(plain, @"^(?:ie)?\d{7}([a-w])([a-iw]?)$") is { Success: true } ie)
+            return "wabcdefghijklmnopqrstuv"[(d.Select((x, i) => x * (8 - i)).Sum() + (ie.Groups[2].Value is [not 'w' and var c] ? 9 * (c - 'a' + 1) : 0)) % 23] == ie.Groups[1].Value[0];
         return null;
     }
 }

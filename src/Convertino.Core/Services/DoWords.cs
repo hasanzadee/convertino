@@ -41,9 +41,16 @@ static class DoWords
     static readonly Regex Hung = X(@"(?<=[\p{L}\d])['-](s|[eaiuy]|y[eaiu]|n[iu]n?|[iu]n|[dt][ea]|l[iu]k|k[ea]|q[ea]|л|е|у|а|ом|ы)(?![\p{L}\d])");
     static readonly Regex Without = X(@"(?<![\p{L}\d])(?<what>[\p{L}\d]{2,}?)['-]?s[iu]z(?![\p{L}\d])");
 
+    const string Alone = @"(?<![\w.\-'""«“„@/\\]|\b(as|to|in|into|with|named|called|translate|в|на|с|как|переведи|not|не)\s+)", Ended = @"(?![\w\-'""»”@/\\]|\.\w)";
+
     // expressions of several words, made into one before anything is split
     static readonly (Regex From, string To)[] Phrases =
     [
+        // a greeting, thanks, haste: they ask for nothing. Not where they may be a name ("save as hello"), "hi res", or, with "daha tez", a speed
+        (X(Alone + @"(((many|большое|огромное|cox|cok)\s+)?(thanks|thank\s+you|thx|спасибо|спс|благодарю|tesekkur(ler)?(\s+(edirem|edirik|ederim|ederiz))?|sag\s*ol(un)?)(\s+(a\s+lot|very\s+much|so\s+much|in\s+advance|заранее|(большое|огромное)(?=\s*($|[.,!;]))))?|заранее\s+спасибо)" + Ended), " "),
+        (X(Alone + @"(hello|hey|good\s+(morning|afternoon|evening|day)|привет(ик)?|здравствуй(те)?|добр(ый|ое)\s+(день|вечер|утро)|salam|selam|merhaba(lar)?|gunaydin|ok|okay|ок|окей|kindly|просто)" + Ended), " "),
+        (X(@"^\W*hi(?=\s*($|[,!.]|there\b)|\s+(?!\s*(res|def|fi\b|qual|bit|hd|speed|key|контр)))(\s+there\b)?"), " "),
+        (X(Alone + @"(as\s+(quickly|soon)\s+as\s+(possible|you\s+can)|quickly|asap|urgently|immediately|быстро|быстренько|срочно|сразу|tecili|derhal|hemen|(?<!\b(daha|en|cox|cok|bir\s+az|biraz)\s+)(tez|tezce)(?!\s+(et|ele|eyle|olsun|ol)))" + Ended), " "),
         (X(@"\bblack\s*(and|&|n|-)?\s*white\b|\bb\s*&\s*w\b|\bчерн\w*\s*[-/ ]?\s*бел\w*|(?<!\w)ч\s*/?\s*б(?!\w)|\bag\s*[- ]?\s*qara\w*|\bsiyah\s*[- ]?\s*beyaz\w*"), " =gray "),
         (X(@"\b(full\s*hd|fullhd|1080\s*p?|1920\s*[xх×]\s*1080|фулл?\s*[- ]?\s*(hd|шд|эйчди))\b"), " =hd "),
         (X(@"\b720\s*p?\b"), " =720 "),
