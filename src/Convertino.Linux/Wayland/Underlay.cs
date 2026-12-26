@@ -86,11 +86,16 @@ public sealed class Underlay
         Show(all, scale);
         var limit = Task.Delay(400);
         var kwin = KWinCursor.Ask();
-        // sway tells an unmanaged window about a resting pointer only with the next movement: one of no pixels will do
-        if (Environment.GetEnvironmentVariable("SWAYSOCK") != null && Paths.Which("swaymsg") is { } sway)
-            try { using var p = Process.Start(new ProcessStartInfo(sway, ["-q", "seat - cursor move 0 0"]) { UseShellExecute = false }); } catch (Exception ex) { Log.Info($"swaymsg: {ex.Message}"); }
+        // sway tells an unmanaged window about a resting pointer only with the next movement: one of no pixels will do,
+        // once the window is on screen, and nothing says when that is
+        var sway = Environment.GetEnvironmentVariable("SWAYSOCK") != null ? Paths.Which("swaymsg") : null;
         // the X server first says the place it remembers; the compositor's word comes right after. No other place: it was right all along
-        for (int i = 0; i < 10 && _input.Pointer == old; i++) await Task.Delay(20);
+        for (int i = 0; i < (sway != null ? 15 : 10) && _input.Pointer == old; i++)
+        {
+            if (sway != null && i % 3 == 0)
+                try { using var p = Process.Start(new ProcessStartInfo(sway, ["-q", "seat - cursor move 0 0"]) { UseShellExecute = false }); } catch (Exception ex) { Log.Info($"swaymsg: {ex.Message}"); sway = null; }
+            await Task.Delay(20);
+        }
         if (focus && !_win.IsActive) await Task.WhenAny(_active.Task, limit);
         // the compositor passes the selection on right after the focus
         if (focus) await Task.Delay(60);
