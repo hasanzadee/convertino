@@ -333,7 +333,9 @@ public static class TextFiles
                 lower = char.IsLower(w);
             }
             if (cyrillic > 0 && ascii + latin > 0) score -= 5;
-            if (latin >= 2 && ascii == 0 && cyrillic == 0) score -= 2 * latin;
+            // "ÄÖÜß" is no word in Russian either (ДЦЬЯ)
+            if (latin >= 3 && ascii == 0 && s.AsSpan(k - latin, latin).IndexOfAnyExcept("ÄÖÜäöüß") < 0) score += 0.25;
+            else if (latin >= 2 && ascii == 0 && cyrillic == 0) score -= 2 * latin;
             score -= 3 * flips;
         }
         return score;

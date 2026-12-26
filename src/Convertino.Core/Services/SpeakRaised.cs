@@ -22,26 +22,36 @@ public static partial class SpeakText
 
         /// <param name="before">The text it hangs on.</param>
         /// <param name="listed">There is a note with this number.</param>
-        public bool Is(string before, int n, bool listed = false)
+        public Small Is(string before, int n, bool listed = false)
         {
-            if (before.Length == 0 || char.IsWhiteSpace(before[^1])) return false;
+            if (before.Length == 0 || char.IsWhiteSpace(before[^1])) return Small.Power;
             char p = before[^1];
             int word = 0, figures = 0;
             while (word < before.Length && char.IsLetter(before[^(word + 1)])) word++;
             while (figures < before.Length && char.IsAsciiDigit(before[^(figures + 1)])) figures++;
-            bool next = n == _last + 1, mark;
+            bool next = n == _last + 1, mark, unsure = false;
             // no power stands after a full stop or a comma
             if (p == ',' || Ends(p) && p is not (')' or '"' or '”' or '»')) mark = true;
             else if (n is 2 or 3 && MeasureRx().IsMatch(before)) mark = false;
-            else if (word >= 3 || word == 0 && figures == 0) mark = n == 1 || n >= 10 || next || listed;
-            // "in 2019¹" and "it²" are notes when their turn has come, "10⁶" and "km²" never
-            else if (figures >= 3) mark = n == 1 || next && _last > 0;
-            else mark = word == 2 && next && !UnitRx().IsMatch(before);
-            if (mark) _last = n;
-            return mark;
+            // (r+1)², but not "(see above)²"
+            else if (n > 1 && SumRx().IsMatch(before)) mark = false;
+            // a sum too long to be seen whole, or a remark
+            else if (n > 1 && p is ')' or ']') (mark, unsure) = (listed, true);
+            // nobody writes a word to the power of five; a second or third one after notes may be a note named again
+            else if (word >= 3 || word == 0 && figures == 0) (mark, unsure) = (n is 1 or >= 4 || next || listed, _last > 0);
+            // nothing is raised to the power of one; "in 2019²" may be a note when its turn has come, "10⁶" and "1024²" aren't
+            else if (figures > 0) (mark, unsure) = (n == 1 && figures >= 3, n == 1 || next && _last > 0 && YearRx().IsMatch(before));
+            else (mark, unsure) = (word == 2 && next && !UnitRx().IsMatch(before), word == 2 && n >= 4 && !UnitRx().IsMatch(before));
+            if (mark || unsure && next) _last = n;
+            return mark ? Small.Mark : unsure ? Small.Unsure : Small.Power;
         }
     }
 
+    /// <summary>What a small raised figure is; an unsure one is said as a number of its own, so it is neither lost nor a wrong power.</summary>
+    enum Small { Power, Mark, Unsure }
+
+    [GeneratedRegex(@"[(\[][^()\[\]]*[+\-−–*×·/=^][^()\[\]]*[)\]]$|[(\[]\s*(?:\p{L}|\d+)\s*[)\]]$")] private static partial Regex SumRx();
+    [GeneratedRegex(@"(?<!\d)(?:1[5-9]|20)\d\d$")] private static partial Regex YearRx();
     [GeneratedRegex(@"(?<!\p{L})(area|met(?:er|re)s?|feet|foot|inch(?:es)?|miles?|yards?|(?:санти|кило|милли)?метр\p{L}*|(?:kilo|santi|milli)?metr\p{L}*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex MeasureRx();
     [GeneratedRegex(@"(?<!\p{L})(km|cm|mm|dm|hm|nm|µm|μm|ft|in|yd|mi|ha|км|см|мм|дм|нм|sm)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -87,7 +97,9 @@ public static partial class SpeakText
         if (NoteMark(n, sb)) { left.Add(LeftOut.Marks, 1); return true; }
         if (WholeRx().IsMatch(t))
         {
-            if (char.IsAsciiDigit(t[0]) && row.Is(sb.ToString(Math.Max(0, sb.Length - 40), Math.Min(40, sb.Length)), int.Parse(t, CultureInfo.InvariantCulture))) left.Add(LeftOut.Marks, 1);
+            var what = char.IsAsciiDigit(t[0]) ? row.Is(sb.ToString(Math.Max(0, sb.Length - 40), Math.Min(40, sb.Length)), int.Parse(t, CultureInfo.InvariantCulture)) : Small.Power;
+            if (what == Small.Mark) left.Add(LeftOut.Marks, 1);
+            else if (what == Small.Unsure) sb.Append(' ').Append(t).Append(' ');
             else sb.Append(Raise(t));
             return true;
         }

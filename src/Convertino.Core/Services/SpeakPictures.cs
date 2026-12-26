@@ -8,13 +8,17 @@ namespace Convertino.Services;
 
 /// <summary>
 /// Pictures in a document: text on them is read out where the picture stands, and a picture nothing could be read on is counted.
-/// Not counted, by one rule for all kinds of files: what is thinner than 3 mm (a rule) or smaller than about 1.5 cm² (an icon),
-/// the same small picture at the same place of another page or the same picture file again (a letterhead), and a background the
+/// Not counted, by one rule for all kinds of files: what is thinner than 2 mm (a rule), what is smaller than about 1.5 cm² and
+/// not as long as a line of text (an icon; words on it are read), the very same picture again (a letterhead), and a background the
 /// page's own text stands on, once it was looked at and holds no other text.
 /// </summary>
 public static partial class SpeakText
 {
-    const double Thin = 8, Least = 1200; // in points of 1/72 inch, and their squares
+    const double Thin = 6, Least = 1200; // in points of 1/72 inch, and their squares
+
+    static bool Rule(double w, double h) => w < Thin || h < Thin || w * h < 100;
+    /// <summary>So small that nobody misses it if nothing can be read on it; "450 EUR" is small, too, but long.</summary>
+    static bool Icon(double w, double h) => w * h < Least && w < 3 * h;
 
     // ---------- PDF ----------
 
@@ -24,6 +28,8 @@ public static partial class SpeakText
         public double X, Y, W, H;
         /// <summary>Half of the page or more.</summary>
         public bool Big;
+        /// <summary>Not worth a word if there is nothing to read on it.</summary>
+        public bool Icon;
         /// <summary>Letters of the page's own that stand on it.</summary>
         public int Over;
         public List<string> Text = [];
@@ -32,11 +38,14 @@ public static partial class SpeakText
 
     const int Cells = 200;
 
-    static List<Spot> Spots(Pig.Content.Page page, HashSet<(int, int, int, int)> known, bool drawn)
+    static List<Spot> Spots(Pig.Content.Page page, HashSet<string> known, bool drawn)
     {
         double w = Math.Max(1, page.Width), h = Math.Max(1, page.Height);
         if (drawn) return [new() { W = w, H = h, Big = true }];
-        // every cell a picture touches is marked once, whatever lies on top of what; cells that touch are one picture
+        // every cell a picture touches is marked once, whatever lies on top of what; cells that touch, or nearly, are one picture:
+        // some programs write each line of a text as a picture of its own
+        const int Near = 3;
+        var boxes = new List<(int X, int Y, double L, double T, double R, double B, Pig.Content.IPdfImage Image)>();
         var on = new bool[Cells, Cells];
         bool any = false;
         foreach (var i in page.GetImages())
@@ -45,45 +54,56 @@ public static partial class SpeakText
             double x0 = Math.Min(b.Left, b.Right), x1 = Math.Max(b.Left, b.Right), y0 = h - Math.Max(b.Top, b.Bottom), y1 = h - Math.Min(b.Top, b.Bottom);
             if (!double.IsFinite(x0 + x1 + y0 + y1) || x1 <= 0 || y1 <= 0 || x0 >= w || y0 >= h) continue;
             static int Cell(double at, double all) => (int)Math.Clamp(at / all * Cells, 0, Cells - 1);
+            (x0, y0, x1, y1) = (Math.Max(0, x0), Math.Max(0, y0), Math.Min(w, x1), Math.Min(h, y1));
+            boxes.Add((Cell(x0, w), Cell(y0, h), x0, y0, x1, y1, i));
             for (int x = Cell(x0, w); x <= Cell(x1 - .01, w); x++) for (int y = Cell(y0, h); y <= Cell(y1 - .01, h); y++) on[x, y] = any = true;
         }
         var r = new List<Spot>();
         if (!any) return r;
         var next = new Stack<(int X, int Y)>();
+        var part = new int[Cells, Cells];
+        int parts = 0;
         for (int sx = 0; sx < Cells; sx++)
             for (int sy = 0; sy < Cells; sy++)
             {
                 if (!on[sx, sy]) continue;
-                int n = 0, l = sx, t = sy, right = sx, low = sy;
+                int n = 0;
+                parts++;
                 next.Push((sx, sy));
                 on[sx, sy] = false;
                 while (next.TryPop(out var c))
                 {
                     n++;
-                    (l, t, right, low) = (Math.Min(l, c.X), Math.Min(t, c.Y), Math.Max(right, c.X), Math.Max(low, c.Y));
-                    foreach (var (x, y) in new[] { (c.X - 1, c.Y), (c.X + 1, c.Y), (c.X, c.Y - 1), (c.X, c.Y + 1) })
-                        if (x is >= 0 and < Cells && y is >= 0 and < Cells && on[x, y]) { on[x, y] = false; next.Push((x, y)); }
+                    part[c.X, c.Y] = parts;
+                    for (int x = Math.Max(0, c.X - Near); x <= Math.Min(Cells - 1, c.X + Near); x++)
+                        for (int y = Math.Max(0, c.Y - Near); y <= Math.Min(Cells - 1, c.Y + Near); y++)
+                            if (on[x, y]) { on[x, y] = false; next.Push((x, y)); }
                 }
-                double cw = w / Cells, ch = h / Cells;
-                var s = new Spot { X = l * cw, Y = t * ch, W = (right - l + 1) * cw, H = (low - t + 1) * ch };
-                if (s.W < Thin || s.H < Thin || n * cw * ch < Least) continue;
+                var own = boxes.Where(b => part[b.X, b.Y] == parts).ToList();
+                var s = new Spot { X = own.Min(b => b.L), Y = own.Min(b => b.T) };
+                (s.W, s.H) = (own.Max(b => b.R) - s.X, own.Max(b => b.B) - s.Y);
+                if (Rule(s.W, s.H)) continue;
                 s.Big = n >= Cells * Cells / 2;
-                if (n < Cells * Cells / 10 && !known.Add(((int)(s.X / 6), (int)(s.Y / 6), (int)(s.W / 6), (int)(s.H / 6)))) continue;
+                s.Icon = Icon(s.W, s.H);
+                // the very same picture at the same place of an earlier page; another one there may be another table
+                if (n < Cells * Cells / 10 && !known.Add($"{(int)(s.X / 6)} {(int)(s.Y / 6)} {(int)(s.W / 6)} {(int)(s.H / 6)} {string.Join(' ', own.Select(b => Convert.ToHexString(SHA256.HashData(b.Image.RawBytes))))}")) continue;
                 r.Add(s);
             }
         // how much of the page's own text stands on each; a scan that was made searchable has its words there, unseen
         for (int i = r.Count - 1; i >= 0; i--)
         {
             int unseen = 0;
+            var bands = new HashSet<int>();
             foreach (var l in page.Letters)
             {
                 if (string.IsNullOrWhiteSpace(l.Value)) continue;
                 var b = l.BoundingBox;
                 if (!r[i].Holds((b.Left + b.Right) / 2, h - (b.Top + b.Bottom) / 2)) continue;
                 r[i].Over++;
-                if (l.RenderingMode is Pig.Core.TextRenderingMode.Neither or Pig.Core.TextRenderingMode.NeitherClip) unseen++;
+                if (l.RenderingMode is Pig.Core.TextRenderingMode.Neither or Pig.Core.TextRenderingMode.NeitherClip) { unseen++; bands.Add((int)((h - (b.Top + b.Bottom) / 2 - r[i].Y) / Math.Max(1, r[i].H) * 10)); }
             }
-            if (unseen >= 25) r.RemoveAt(i);
+            // all over it, that is; a hidden stamp on one edge says nothing about the rest
+            if (unseen >= 25 && bands.Count >= 6) r.RemoveAt(i);
         }
         return r;
     }
@@ -123,7 +143,7 @@ public static partial class SpeakText
         foreach (var s in sheet.Spots.Where(s => s.Text.Count == 0))
             if (s.Big && has == 0) left.Add(LeftOut.Pages, 1);
             else if (s.Big && failed) left.Add(LeftOut.PartPages, 1);
-            else if (failed || s.Over < 25) left.Add(LeftOut.Images, 1);
+            else if (!s.Icon && (failed || s.Over < 25)) left.Add(LeftOut.Images, 1);
         // a word or two of a whole page: the rest of the scan couldn't be read
         foreach (var s in sheet.Spots.Where(s => s.Big && s.Text.Count > 0 && s.Over < 600 && s.Text.Sum(t => t.Count(char.IsLetterOrDigit)) < 25)) left.Add(LeftOut.PartPages, 1);
         sheet.Spots.RemoveAll(s => s.Text.Count == 0);
@@ -163,10 +183,11 @@ public static partial class SpeakText
             if (data != null && (w == 0 || h == 0))
                 try { var info = new MagickImageInfo(data); double k = w > 0 ? w / info.Width : h > 0 ? h / info.Height : .75; (w, h) = (info.Width * k, info.Height * k); }
                 catch (MagickException) { }
-            if (w > 0 && h > 0 && (w < Thin || h < Thin || w * h < Least)) continue;
+            if (w > 0 && h > 0 && Rule(w, h)) continue;
+            bool icon = w > 0 && h > 0 && Icon(w, h);
             // the same picture under another name
             if (data != null && !done.TryAdd(Convert.ToHexString(SHA256.HashData(data)), src)) continue;
-            r[src] = [];
+            if (!icon) r[src] = [];
             if (data == null) continue;
             try
             {

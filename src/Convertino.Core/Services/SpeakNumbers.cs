@@ -43,6 +43,8 @@ public static partial class SpeakWords
         // "$1,250" where a comma is the decimal sign can be either: the figures as they stand, then the money
         if (!t.CommaGroups) s = Sub(s, $@"({Sign})\s?(\d{{1,3}}[.,]\d{{3}})(?!\d|[.,]\d)", "$2 $1");
         s = Sub(s, @"(?<!\d)\d+(?:[ \u00A0.,']\d+)*", m => Chain(m, s, t));
+        // 500/125 mg
+        s = Sub(s, @"(?<=\d{3})/(?=\d{2,}(?!\d|/|\s*=))", ", ");
         return Sums(s.Replace('\u00A0', ' '));
     }
 
@@ -57,16 +59,25 @@ public static partial class SpeakWords
         bool money = Regex.IsMatch(left, @"[$€£₽₼₺¥]\s?$"), unit = money || Regex.IsMatch(right, @"^\s?(?:" + t.Units + @")(?![\p{L}\d])", RegexOptions.IgnoreCase);
         // "chapter 5 100 people": the first figure belongs to the word before it. "2 000" can only be one number
         bool loose = !money && by[0] == ' ' && g[1][0] != '0' && LabelRx().IsMatch(all[Math.Max(0, m.Index - 24)..m.Index]);
+        // A4 500, CO2 400, COVID-19 500, section 5.2 300: the first figure belongs to what it hangs on, whatever comes next
+        loose |= by[0] is ' ' or '\u00A0' or ',' && g[1].Length == 3 && (by[0] != ',' || t.CommaGroups) && (HungRx().IsMatch(all[..m.Index]) || all.AsSpan(0, m.Index).EndsWith($" {t.Point} "));
+        // "take 2 500 mg tablets" is two of 500: in English a single space parts thousands only when no amount of something can be meant
+        bool Dose(int i) => t.Code == "en" && !money && by[i] is ' ' or '\u00A0' && g[i + 1].Length == 3 && g[i + 1][0] != '0' && (i + 2 >= g.Count || by[i + 1] != by[i])
+            && (DoseRx().IsMatch(all[stop..Math.Min(all.Length, stop + 60)]) || TakeRx().IsMatch(all[Math.Max(0, m.Index - 40)..m.Index]));
         var sb = new StringBuilder();
         for (int i = 0; i < g.Count;)
         {
             int to = g.Count - 1;
             string? one = null;
-            for (; to > i; to--) if (!(i == 0 && to == 1 && loose) && (one = One(g, by, i, to, i == 0 && money || to == g.Count - 1 && unit, t)) != null) break;
+            // after a decimal or a version the next group is another number
+            bool alone = i > 0 && by[i - 1] is '.' or ',' && by[Math.Min(i, by.Count - 1)] is ' ' or '\u00A0';
+            bool split = i < to && (alone || i == 0 && loose || Dose(i));
+            if (split) to = i;
+            for (; to > i; to--) if ((one = One(g, by, i, to, i == 0 && money || to == g.Count - 1 && unit, t)) != null) break;
             // 1,250 is no year
             sb.Append(one is { Length: 4 } && t.Code == "en" && !unit && !Regex.IsMatch(left, @"[-–—]\s?$") && !Regex.IsMatch(right, @"^\s?[-–—]") && !one.Contains(D) ? t.Number(long.Parse(one)) : one ?? g[i]);
             i = to + 1;
-            if (i < g.Count) sb.Append(by[i - 1] switch { '.' => $" {t.Point} ", ',' => unit && g.Count == 2 ? $" {t.Comma} " : ", ", _ => i == 1 && loose ? ", " : " " });
+            if (i < g.Count) sb.Append(by[i - 1] switch { '.' => $" {t.Point} ", ',' => unit && g.Count == 2 ? $" {t.Comma} " : ", ", _ => split || one?.Contains(D) == true ? ", " : " " });
         }
         return sb.ToString();
     }
@@ -78,6 +89,13 @@ public static partial class SpeakWords
             m => m.Value.Any(char.IsAsciiDigit) ? Sub(Sub(Sub(Sub(m.Value, @"\s*[-−–]\s*", " − "), @"\s*\*\s*", " × "), @"\s*/\s*", " ÷ "), @"\s*\+\s*", " + ") : m.Value);
         return Sub(s, $@"(?<==\s*)({N}) [-–] ({N})(?![\p{{L}}\d\uE001])", m => Value(m.Groups[1].Value) > Value(m.Groups[2].Value) ? $"{m.Groups[1].Value} − {m.Groups[2].Value}" : m.Value);
     }
+
+    /// <summary>A letter, or a word and a hyphen.</summary>
+    [GeneratedRegex(@"(?:\p{L}|\p{L}[-‐‑–])(?<!USD|EUR|GBP|AZN|RUB|TRY)$")] private static partial Regex HungRx();
+    const string Amounts = @"[µμmkcdn]?g|mcg|[mcdµμ]?l|[kcmdnµμ]?m|IU|iu|units?|[kM]?W|[kM]?Wh|[mk]?V|[mk]?A|mAh|[kMG]?Hz|[KkMGT]B|lbs?|oz|ft|in|yd|k?cal|k?J|sq|°|%|milli\p{L}+|micro\p{L}+|kilo\p{L}+|centi\p{L}+|mega\p{L}+|giga\p{L}+|tera\p{L}+|grams?|grammes?|lit(?:er|re)s?|met(?:er|re)s?|watts?|volts?|ounces?|pounds?|inch(?:es)?|f(?:ee|oo)t|percent|calories|euro|dollar|manat|cent";
+    /// <summary>What follows a figure that may be the strength or the size of each: "mg", "-mg", "/125 mg", "to 600 mg".</summary>
+    [GeneratedRegex(@"^\s?(?:(?:[/x×+–—-]|to|or|and)\s?[\d.,]+\s?)*[-‐‑]?\s?(?:" + Amounts + @")(?![\p{L}\d])")] private static partial Regex DoseRx();
+    [GeneratedRegex(@"(?<!\p{L})(?:tak(?:e|es|en|ing)|took|giv(?:e|es|en|ing)|gave|swallow\p{L}*|inject\p{L}*|administer\p{L}*|prescrib\p{L}*|dos(?:e|es|age)(?: of)?|use)\s(?:(?:only|just|about|up to)\s)?$", RegexOptions.IgnoreCase)] private static partial Regex TakeRx();
 
     /// <summary>Words a small number follows: what stands after it is another one.</summary>
     [GeneratedRegex(@"(?<!\p{L})(chapter|section|part|phase|stage|step|level|type|class|grade|room|table|figure|fig|page|pages|line|day|week|item|question|volume|no|code|pin|version|глав\p{Ll}*|раздел\p{Ll}*|част[ьи]|этап\p{Ll}*|фаз[аеуы]|шаг\p{Ll}*|уров\p{Ll}*|класс\p{Ll}*|рис|рисун\p{Ll}*|таблиц\p{Ll}*|стр|страниц\p{Ll}*|пункт\p{Ll}*|код|кабинет\p{Ll}*|том[аеу]?|вопрос\p{Ll}*|fəsil|bölmə|hissə|mərhələ|addım|səviyyə|sinif|cədvəl|şəkil|səhifə|otaq|kod|sual|cild)\.?\s$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -177,7 +195,7 @@ public static partial class SpeakWords
     }
 
     /// <summary>Two figures or a figure and a letter never run into one another: what is put in words between them needs its room.</summary>
-    static string Apart(string s) => Sub(s, "(\\d\uE001\\d+)(?=\\p{L})", "$1 ");
+    static string Apart(string s) => Sub(Sub(s, "(\\d\uE001\\d+)(?=\\p{L})", "$1 "), "(?<=\\p{L})(?=\\d+\uE001)", " ");
 
     /// <summary>II, XIV as numbers where nothing told more; one letter alone is a letter.</summary>
     static string Romans(string s, string after, Func<long, string> say) => Sub(s, after + RomanRx + @"(?![\p{L}\d'’.]\p{L}|[\p{L}\d])", m => m.Length < 2 ? m.Value : say(Roman(m.Value)));

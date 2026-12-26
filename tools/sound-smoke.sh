@@ -144,7 +144,7 @@ def pictures(name, pages):
     # a page: lines of text (x, y, size, words) and strips of the scan (x, y, width, height, first row, rows)
     objs = [b'<</Type/Catalog/Pages 2 0 R>>', b'', b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>']; kids = []
     for text, strips in pages:
-        n = len(objs); c = b''.join(b'BT /F %d Tf %d %d Td (%s) Tj ET\n' % (z, x, y, t.encode()) for x, y, z, t in text) + b''.join(b'q %f 0 0 %f %f %f cm /I%d Do Q\n' % (w, h, x, y, i) for i, (x, y, w, h, *_) in enumerate(strips))
+        n = len(objs); c = b''.join(b'BT %s/F %d Tf %d %d Td (%s) Tj ET\n' % (b'3 Tr ' * (z < 0), abs(z), x, y, t.encode()) for x, y, z, t in text) + b''.join(b'q %f 0 0 %f %f %f cm /I%d Do Q\n' % (w, h, x, y, i) for i, (x, y, w, h, *_) in enumerate(strips))
         kids.append(n + 2); objs.append(stream(c))
         objs.append(b'<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents %d 0 R/Resources<</Font<</F 3 0 R>>/XObject<<%s>>>>>>' % (n + 1, b''.join(b'/I%d %d 0 R' % (i, n + 3 + i) for i in range(len(strips)))))
         for *_, a, k in strips: objs.append(stream(zlib.compress(b''.join(rows[a:a + k])), b'/Type/XObject/Subtype/Image/Width 759/Height %d/BitsPerComponent 1/ColorSpace/DeviceGray/Filter/FlateDecode' % k))
@@ -189,6 +189,27 @@ open('raised.html', 'w', encoding='utf-8').write('<body><p>About 10<sup>6</sup> 
     '<math><msup><mn>10</mn><mn>6</mn></msup></math><p><img src="gone.png" width="400" height="300"><img src="dot.gif" width="1" height="1"></p></body>')
 open('sjis.txt', 'wb').write('これは日本語の文章です。きょうは天気がいいので、散歩に行きます。\r\n漢字とカタカナもあります。\r\n'.encode('cp932'))
 open('body.fb2', 'w', encoding='utf-8').write(fb % ('<body><title><p>K</p></title>' + ''.join(f'<section><title><p>Part {i}</p></title><p>Story number {i} goes here.</p></section>' for i in range(1, 4)) + '</body>'))
+# another picture at the same place of each page; a whole scan with a hidden stamp; a line of text as a small picture; one picture for each line
+pictures('tables.pdf', [(word(4), [(400, 700, 120, 60, 40 + 8 * i, 8)]) for i in range(3)])
+pictures('stamp.pdf', [([(60, 815, -9, 'Received by the registry on the third of March, number 12345')], strips)])
+pictures('small.pdf', [(word(14), [(60, 300, 100, 17, 0, 127)])])
+cut = [k for k in range(0, 127, 8)]
+pictures('lines.pdf', [([(60, 815, 9, 'Page of thin lines')], [(20, 700 - 9 * i, 555, 5, k, min(6, 127 - k)) for i, k in enumerate(cut)])])
+with zipfile.ZipFile('lost.docx', 'w') as z:
+    src = zipfile.ZipFile('pics.docx')
+    for n in src.namelist():
+        if n.endswith('document.xml.rels'): z.writestr(n, rels(('e', 'image', 'media/e.emf'), ('w', 'image', 'media/w.wmf'), ('s', 'image', 'media/s.svg'), ('k', 'image', 'media/k.png'), ('t', 'image', 'media/t.emf')))
+        elif n.startswith('_') or n.startswith('['): z.writestr(n, src.read(n))
+    for n in ('e.emf', 'w.wmf', 's.svg', 'k.png', 't.emf'): z.writestr('word/media/' + n, b'broken ' + n.encode())
+    pic = lambda i, *size: drawing(f'<pic:blipFill xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><a:blip r:embed="{i}"/></pic:blipFill>', *size)
+    z.writestr('word/document.xml', f'<w:document xmlns:w="{W}" xmlns:a="{A}" xmlns:r="{R}"><w:body><w:p><w:r><w:t>Before the pictures.</w:t></w:r></w:p>' + pic('e') + pic('w') + pic('s') + pic('k') + pic('gone') + pic('t', 127000, 127000) + '</w:body></w:document>')
+with zipfile.ZipFile('lost.epub', 'w') as z:
+    src = zipfile.ZipFile('beside.epub')
+    for n in src.namelist():
+        if not n.endswith('p.png'): z.writestr(n, src.read(n))
+open('marks.html', 'w', encoding='utf-8').write('<body><p>A first note<sup>1</sup>, then \u03c0(r+1)<sup>2</sup> and 1024<sup>2</sup> tiles and this<sup>5</sup> again<sup>4</sup>.</p></body>')
+pdf('marks.pdf', [[(60, 700, 12, 'The first note'), (137, 705, 7, '1'), (142, 700, 12, 'and 1024'), (192, 705, 7, '2'), (197, 700, 12, 'tiles here.')]])
+for i, w in enumerate(('\u0411\u0410\u0413\u0414\u0410\u0414', '\u0418\u0417\u0411\u0410', '\u0414\u0415\u0416\u0410')): open(f'cap{i}.txt', 'wb').write(w.encode('cp1251'))
 open('ru1251.txt', 'wb').write('Сегодня хорошая погода, мы идём гулять.'.encode('cp1251'))
 E
 
@@ -227,6 +248,14 @@ else grep -qi "page" scanmid.pdf.left || { cat scanmid.pdf.said scanmid.pdf.left
 sees() { reads "$1"; if grep -qi "scanned page says that the harbour" "$1.said"; then echo "ok   $1: the picture is read"; else grep -q "$2" "$1.left" || { cat "$1.said" "$1.left"; fail "a picture in $1 is lost without a word"; }; echo "ok   $1: $(tr -d '\r' < "$1.left")"; fi; }
 sees strips.pdf "parts of 1 page"; has strips.pdf "Case 1:24-cv-00512 Document 33"
 n="$(grep -ci "scanned page says" strips.pdf.said || true)"; [ "$n" = 0 ] || [ "$n" = 8 ] || fail "$n of 8 strips of a scan are read"
+for x in tables.pdf:3; do reads "${x%:*}"; [ "$(grep -c "${x#*:} pictures without readable text" "${x%:*}.left")" = 1 ] || { cat "${x%:*}.said" "${x%:*}.left"; fail "${x%:*} has ${x#*:} different pictures"; }; echo "ok   ${x%:*}: other pictures at the same place count"; done
+sees stamp.pdf "part of 1 page\|1 page without"; sees small.pdf "1 picture without readable text"
+reads lines.pdf; grep -q "picture\|page" lines.pdf.left || [ "$(wc -w < lines.pdf.said)" -gt 8 ] || { cat lines.pdf.said; fail "a page of thin pictures is lost without a word"; }; echo "ok   lines.pdf: $(tr -d '\r' < lines.pdf.left)"
+same lost.docx "Before the pictures."; left lost.docx "Left out: 5 pictures without readable text"
+same lost.epub "One Before. After."; left lost.epub "Left out: 1 picture without readable text"
+same marks.html "A first note, then π(r+1)² and 1024² tiles and this again."; left marks.html "Left out: 3 marks of notes"
+same marks.pdf "The first note and 1024² tiles here."; left marks.pdf "Left out: 1 mark of a note"
+for x in 0:БАГДАД 1:ИЗБА 2:ДЕЖА; do same cap${x%:*}.txt "${x#*:}"; done
 sees letter.pdf "1 picture without readable text"; has letter.pdf "The end of the letter."; if grep -q "picture" letter.pdf.left; then [ "$(grep -c "1 picture " letter.pdf.left)" = 1 ] || fail "a logo and a rule count as pictures"; fi
 reads head.pdf; grep -q "1 picture without readable text" head.pdf.left || { cat head.pdf.left; fail "a letterhead on four pages is one picture"; }; echo "ok   a letterhead counts once"
 sees pics.docx "2 pictures without readable text"; grep -Eq "pictures? without readable text" pics.docx.left || fail "an unreadable picture in Word isn't mentioned"

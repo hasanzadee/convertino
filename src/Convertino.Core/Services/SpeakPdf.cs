@@ -81,7 +81,7 @@ public static partial class SpeakText
         var pages = new List<Sheet>();
         var marks = new List<(int, string)>();
         var row = new NoteRow();
-        var known = new HashSet<(int, int, int, int)>();
+        var known = new HashSet<string>();
         try
         {
             using var doc = Pig.PdfDocument.Open(path);
@@ -124,14 +124,15 @@ public static partial class SpeakText
                 var (t, before) = (m.Groups[1].Value, l.Text.ToString(0, m.Index));
                 int word = 0;
                 while (word < before.Length && char.IsLetter(before[^(word + 1)])) word++;
+                var what = WholeRx().IsMatch(t) && char.IsAsciiDigit(t[0]) ? row.Is(before, int.Parse(t), listed.Contains(t)) : Small.Power;
                 bool note = t[0] is '*' or '†' or '‡' ? word >= 3 || before.Length > 0 && (Ends(before[^1]) || before[^1] == ',')
-                    : WholeRx().IsMatch(t) ? char.IsAsciiDigit(t[0]) && row.Is(before, int.Parse(t), listed.Contains(t)) : SeveralRx().IsMatch(t) && (word >= 3 || before.Length > 0 && (Ends(before[^1]) || before[^1] == ','));
+                    : WholeRx().IsMatch(t) ? what == Small.Mark : SeveralRx().IsMatch(t) && (word >= 3 || before.Length > 0 && (Ends(before[^1]) || before[^1] == ','));
                 if (note) { foreach (var no in t.Split(',')) marks.Add(no.Trim()); left.Add(LeftOut.Marks, 1); }
-                l.Text.Remove(m.Index, m.Length).Insert(m.Index, note ? "" : WholeRx().IsMatch(t) ? Raise(t) : t.Any(char.IsAsciiDigit) && before.Length > 0 && char.IsAsciiDigit(before[^1]) ? " " + t : t);
+                l.Text.Remove(m.Index, m.Length).Insert(m.Index, note ? "" : what == Small.Unsure ? $" {t} " : WholeRx().IsMatch(t) ? Raise(t) : t.Any(char.IsAsciiDigit) && before.Length > 0 && char.IsAsciiDigit(before[^1]) ? " " + t : t);
             }
     }
 
-    static Sheet Page(Pig.Content.Page page, NoteRow row, HashSet<(int, int, int, int)> known, SpeakLeft left)
+    static Sheet Page(Pig.Content.Page page, NoteRow row, HashSet<string> known, SpeakLeft left)
     {
         var sheet = new Sheet { Height = page.Height, Width = page.Width };
         sheet.Lines = Lines(page, sheet.Marks, row, left);

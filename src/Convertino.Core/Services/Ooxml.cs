@@ -133,7 +133,8 @@ public static class Ooxml
             foreach (var blip in holder.Descendants().Where(e => e.Name.LocalName is "blip" or "imagedata" && !e.Ancestors().TakeWhile(a => a != holder).Any(a => a.Name.LocalName == "txbxContent")))
             {
                 var id = blip.Name.LocalName == "blip" ? blip.A("embed") : blip.A("id");
-                if (!rels.TryGetValue(id, out var r) || r.External || Docs.Inline(r.Target, Docs.Entry(z, r.Target)) is not { } u) continue;
+                var u = rels.TryGetValue(id, out var r) && !r.External ? Docs.Inline(r.Target, Docs.Entry(z, r.Target)) : null;
+                if (u == null && !Docs.KeepLost) continue;
                 var ext = holder.Descendants().FirstOrDefault(e => e.Name.LocalName == "extent");
                 var style = holder.Descendants().FirstOrDefault(e => e.Name.LocalName == "shape").A("style");
                 double w = D(ext.A("cx")) / 12700, h = D(ext.A("cy")) / 12700;
@@ -142,6 +143,7 @@ public static class Ooxml
                 bool wrap = pos != null && pos.Elements().Any(e => e.Name.LocalName is "wrapSquare" or "wrapTight" or "wrapThrough");
                 var side = pos.One("positionH", "align")?.Value ?? "";
                 var css = wrap ? $"float:{(side == "right" || D(pos.One("positionH", "posOffset")?.Value) > 2500000 ? "right" : "left")};margin:4pt 8pt;" : "";
+                if (u == null) { sb.Append(Docs.Lost(r.Target ?? id, w > 0 ? $"width:{F(w)}pt;height:{F(h)}pt" : "")); continue; }
                 sb.Append($"<img src=\"{u}\" style=\"{(w > 0 ? $"width:{F(w)}pt;" : "")}{(h > 0 ? $"aspect-ratio:{F(w)}/{F(h)};" : "")}{css}\">");
             }
             return sb.ToString();
@@ -787,7 +789,7 @@ public static class Ooxml
         var rels = Rels(z, d.Target);
         var sb = new StringBuilder();
         foreach (var e in Docs.Xml(Docs.Entry(z, d.Target))?.Descendants() ?? [])
-            if (e.Name.LocalName == "blip" && rels.TryGetValue(e.A("embed"), out var r) && !r.External && Docs.Inline(r.Target, Docs.Entry(z, r.Target)) is { } u) sb.Append($"<p><img src=\"{u}\" style=\"max-height:170mm\"></p>");
+            if (e.Name.LocalName == "blip" && rels.TryGetValue(e.A("embed"), out var r) && !r.External) sb.Append(Docs.Inline(r.Target, Docs.Entry(z, r.Target)) is { } u ? $"<p><img src=\"{u}\" style=\"max-height:170mm\"></p>" : Docs.Lost(r.Target));
             else if (e.Name.LocalName == "chart" && rels.TryGetValue(e.A("id"), out var c))
             {
                 var (w, h) = Size(e);
@@ -1068,6 +1070,7 @@ public static class Ooxml
                     var op = D(bl.One("alphaModFix").A("amt"), 100000) / 100000;
                     sb.Append($"<div style=\"{box[0]}{flip}overflow:hidden;{round}{(stroke != null ? $"outline:{F(sw)}pt solid {stroke};" : "")}{(op < 1 ? $"opacity:{F(op)};" : "")}\"><img src=\"{u}\" style=\"left:{F(-cl * iw)}pt;top:{F(-ct * ih)}pt;width:{F(iw)}pt;height:{F(ih)}pt;max-width:none\"></div>");
                 }
+                else sb.Append(Docs.Lost(bl.A("embed") is { Length: > 0 } no ? rels.TryGetValue(no, out var gone) ? gone.Target : no : bl.A("link"), $"width:{F(w)}pt;height:{F(h)}pt"));
                 if (e.Name.LocalName == "pic") return;
             }
             else if (fill is not (null or "none") || stroke != null)

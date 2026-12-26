@@ -156,6 +156,10 @@ public static class Docs
         "png" => "image/png", "jpg" or "jpeg" or "jfif" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", "svg" => "image/svg+xml", "bmp" => "image/bmp", "avif" => "image/avif", _ => null,
     };
 
+    /// <summary>For reading aloud: a picture that can't be shown isn't dropped in silence but stays as an &lt;img&gt; whose address begins with "lost:".</summary>
+    [ThreadStatic] internal static bool KeepLost;
+    internal static string Lost(string name, string style = "") => KeepLost ? $"<img src=\"lost:{Html.Esc(name)}\" style=\"{style}\">" : "";
+
     /// <summary>A picture as a data: address; formats browsers don't draw (EMF, WMF, TIFF …) go through ImageMagick when it can.</summary>
     public static string? Inline(string name, byte[]? data)
     {
@@ -256,9 +260,9 @@ public static class Docs
         string Img(XElement i)
         {
             var id = i.A("href").TrimStart('#');
-            if (!pics.TryGetValue(id, out var b)) return "";
+            if (!pics.TryGetValue(id, out var b)) return Lost(id);
             var ext = b.A("content-type") switch { "image/png" => "x.png", "image/gif" => "x.gif", _ => "x.jpg" };
-            try { return Inline(ext, Convert.FromBase64String(b.Value)) is { } u ? $"<img src=\"{u}\">" : ""; } catch { return ""; }
+            try { return Inline(ext, Convert.FromBase64String(b.Value)) is { } u ? $"<img src=\"{u}\">" : Lost(id); } catch (FormatException) { return Lost(id); }
         }
         string Node(XNode n, int level) => n switch
         {
@@ -388,6 +392,7 @@ public static class Docs
                 for (int k; (k = s.Read(buf)) > 0;) { ms.Write(buf, 0, k); if ((total += k) > 2L << 30 || ms.Length > MaxPart) throw new IOException(L.En("The document unpacks to more than it should")); }
             }
             if (Inline(e.Key!, ms.ToArray()) is { } u) sb.Append($"<div><img src=\"{u}\"></div>");
+            else sb.Append(Lost(e.Key!));
         }
         if (sb.Length == 0) throw new IOException(L.En("No pages in this comic"));
         return Shell(Path.GetFileNameWithoutExtension(src), sb.ToString(), "div{height:297mm;display:flex;align-items:center;justify-content:center;break-after:page;overflow:hidden}div:last-child{break-after:auto}img{max-width:210mm;max-height:297mm}", "size:210mm 297mm;margin:0");

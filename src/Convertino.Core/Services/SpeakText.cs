@@ -36,7 +36,7 @@ public static partial class SpeakText
         {
             await Task.Run(() => Unseen(path, ext, left), ct);
             // a presentation of hidden slides only: said to be empty otherwise
-            var page = await Task.Run(() => { try { return Html.Parse(Docs.ToHtml(path)); } catch (IOException) when (left.Any) { return new Html { Tag = "root" }; } }, ct);
+            var page = await Task.Run(() => { Docs.KeepLost = true; try { return Html.Parse(Docs.ToHtml(path)); } catch (IOException) when (left.Any) { return new Html { Tag = "root" }; } finally { Docs.KeepLost = false; } }, ct);
             // first through the text for the pictures that stand in it, not in a menu or a hidden part
             var pictures = new List<Html>();
             blocks = await Task.Run(() => FromHtml(page, Docs.IsPage(path), new(), i => { pictures.Add(i); return null; }), ct);

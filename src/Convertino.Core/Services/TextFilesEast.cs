@@ -18,9 +18,10 @@ static class TextFilesEast
         if (high < 4) return null;
         // Japanese: a third and more of it are the signs of its own syllabaries, full of width
         foreach (var page in new[] { 932, 51932 })
-            if (Read(b, page) is { } s && Share(s, c => c is >= '\u3041' and <= '\u30FE') >= .2 && Share(s, c => c is >= '\uFF61' and <= '\uFF9F') < .2) return Encoding.GetEncoding(page);
+            if (Read(b, page) is { } s && s.Count(c => c is >= '\u3041' and <= '\u30FE') >= 4 && Share(s, c => c is >= '\u3041' and <= '\u30FE') >= .2 && Share(s, c => c is >= '\uFF61' and <= '\uFF9F') < .2) return Encoding.GetEncoding(page);
+        if (!Low(b)) return null;
         // Korean: nearly all of it syllables, and those of KS X 1001 start with B0 to C8
-        if (Read(b, 949) is { } ko && Share(ko, c => c is >= '\uAC00' and <= '\uD7A3') >= .8 && Pairs(b, 0xB0, 0xC8) >= .8) return Encoding.GetEncoding(949);
+        if (Read(b, 949) is { } ko && Share(ko, c => c is >= '\uAC00' and <= '\uD7A3') >= .8 && Pairs(b, 0xB0, 0xC8) >= .8 && ko.Count(c => c is >= '\uAC00' and <= '\uD7A3') >= 6) return Encoding.GetEncoding(949);
         // Chinese: characters of the first, common half, and its own full stop or comma, or no space in a long stretch
         if (Read(b, 54936) is { } zh && Pairs(b, 0xB0, 0xD7) >= .7 && (zh.AsSpan().ContainsAny("，。、：；！？") || Long(b))) return Encoding.GetEncoding(54936);
         if (Read(b, 950) is { } tw && Share(tw, c => c is >= '\u4E00' and <= '\u9FFF') >= .7 && Pairs(b, 0xA4, 0xC6) >= .7 && tw.AsSpan().ContainsAny("，。、：；！？")) return Encoding.GetEncoding(950);
@@ -50,6 +51,17 @@ static class TextFilesEast
         int all = 0, n = 0;
         for (int i = 0; i + 1 < b.Length; i++) if (b[i] >= 0x81) { all++; if (b[i] >= from && b[i] <= to) n++; i++; }
         return all == 0 ? 0 : (double)n / all;
+    }
+
+    /// <summary>
+    /// Second bytes below C0 are a third of these languages'. In the Western and Russian code pages every letter lies above it,
+    /// so a word of capitals (БАГДАД, ÄÖÜ), which would do as Korean otherwise, has none.
+    /// </summary>
+    static bool Low(ReadOnlySpan<byte> b)
+    {
+        int all = 0, n = 0;
+        for (int i = 0; i + 1 < b.Length; i++) if (b[i] >= 0x81) { all++; if (b[i + 1] < 0xC0) n++; i++; }
+        return n > 0 && n * 10 >= all;
     }
 
     /// <summary>Forty bytes and more without a space or a sign: no word of an alphabet is that long.</summary>

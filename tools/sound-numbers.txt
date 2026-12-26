@@ -31,6 +31,15 @@ $.50 and 99¢ and 1¢ and $.5 and $0.05.	fifty cents and ninety nine cents and o
 World War II, Chapter IV, an IV drip, I am.	World War two, Chapter four, an IV drip, I am.
 In his 20s, the '90s, wait 30s, the 2000s.	In his twenties, the nineties, wait thirty s, the two thousands.
 10⁶, 10⁻³, 5², m², 10^6, 10₂ and H₂O.	ten to the power of six, ten to the power of minus three, five squared, m squared, ten to the power of six, ten two and H two O.
+A4 500 sheets, CO2 400 ppm, COVID-19 500 cases, F1 500 and A4 paper.	A four, five hundred sheets, CO two, four hundred ppm, COVID-nineteen, five hundred cases, F one, five hundred and A four paper.
+Take 2 500 mg tablets, 2 500mg tablets, 2 500-mg tablets, 2 500/125 mg tablets.	Take two, five hundred mg tablets, two, five hundred mg tablets, two, five hundred-mg tablets, two, five hundred, one hundred and twenty five mg tablets.
+Take 2 500 tablets. Give 1 200 mg dose. Take 1 500 000 IU.	Take two, five hundred tablets. Give one, two hundred mg dose. Take one million five hundred thousand IU.
+2 500 milligram tablets, 3 250 ml bottles, 4 100 W lamps, 2 500 euro notes.	two, five hundred milligram tablets, three, two hundred and fifty ml bottles, four, one hundred W lamps, two, five hundred euros notes.
+2 500 to 600 mg, 2 187.5 mg, 2 000 mg and 1 500 000 mg.	two, five hundred to six hundred mg, two, one hundred and eighty seven point five mg, two thousand mg and one million five hundred thousand mg.
+Section 5.2 300 meters, version 1.2.3 400 users, 5.2 300 metres.	Section five point two, three hundred meters, version one point two point three, four hundred users, five point two, three hundred metres.
+1 500 men, 12 500 people, €2 500 and $1 250 000, EUR 2 500.	one thousand five hundred men, twelve thousand five hundred people, two thousand five hundred euros and one million two hundred and fifty thousand dollars, EUR two thousand five hundred.
+Take 1,500 mg and A4,500 and GPT-4.5 and v2.5.	Take one thousand five hundred mg and A four, five hundred and GPT-four point five and v two point five.
+Take 2 x 500 mg, 2/5 and 7/8.	Take two x five hundred mg, two five and seven eight.
 # ru
 Цена $1,250.50 сегодня.	Цена тысяча двести пятьдесят долларов пятьдесят центов сегодня.
 Цена 1 250,50 руб. и 1 250,50 руб. и 1 250,50 ₽.	Цена тысяча двести пятьдесят рублей пятьдесят копеек и тысяча двести пятьдесят рублей пятьдесят копеек и тысяча двести пятьдесят рублей пятьдесят копеек.
@@ -62,6 +71,9 @@ $5-10 млн и 5–10 руб.	пять — десять миллионов до
 5 - 3 = 2, 99¢, $.50, 1,5млн рублей и 2,5кВт.	пять минус три равно два, девяносто девять центов, пятьдесят центов, одна целая пять десятых миллиона рублей и две целых пять десятых кВт.
 глава 5 100 человек, 1 500 человек, 2 000.	глава пять, сто человек, тысяча пятьсот человек, две тысячи.
 10⁶, 10⁻³, 5², м² и 10^6.	десять в шестой степени, десять в минус третьей степени, пять в квадрате, м в квадрате и десять в шестой степени.
+Бумага А4 500 листов, CO2 400 ppm, COVID-19 500 случаев.	Бумага А четыре, пятьсот листов, си-оу два, четыреста ппм, си-оу-ви-ай-ди-девятнадцать, пятьсот случаев.
+Раздел 5.2 300 метров, 1 500 человек, 2 500 рублей, 1,5 300 200.	Раздел пять точка два, триста метров, тысяча пятьсот человек, две тысячи пятьсот рублей, одна целая пять десятых, триста тысяч двести.
+Ил-76 100 тонн, М1,5 и 12 500 000.	Ил-семьдесят шесть, сто тонн, М одна целая пять десятых и двенадцать миллионов пятьсот тысяч.
 # az
 Qiymət $1,250.50 idi.	Qiymət min iki yüz əlli dollar əlli sent idi.
 Qiymət 1 250,50 manat, 1.250,50 AZN, 1 250,50 ₼.	Qiymət min iki yüz əlli manat əlli qəpik, min iki yüz əlli manat əlli qəpik, min iki yüz əlli manat əlli qəpik.
@@ -86,3 +98,5 @@ IV Murad, I Pyotr, III sinif, V fəsil, X şəxs, fəsil II.	dördüncü Murad, 
 5 - 3 = 2, 99¢, $.50, 2,5kVt, 1,5mlrd manat.	beş minus üç bərabərdir iki, doxsan doqquz sent, əlli sent, iki tam onda beş kVt, bir tam onda beş milyard manat.
 2 000 manat, 1 500 nəfər, fəsil 5 100 nəfər.	iki min manat, min beş yüz nəfər, fəsil beş, yüz nəfər.
 10⁶, 10⁻³, 5² və 10^6.	on üstü altı, on üstü mənfi üç, beş kvadratı və on üstü altı.
+A4 500 vərəq, CO2 400 ppm, COVID-19 500 nəfər.	A dörd, beş yüz vərəq, CO iki, dörd yüz ppm, COVID-on doqquz, beş yüz nəfər.
+Bölmə 5.2 300 metr, 1 500 nəfər, 2 500 manat.	Bölmə beş nöqtə iki, üç yüz metr, min beş yüz nəfər, iki min beş yüz manat.

@@ -289,9 +289,10 @@ public sealed class Html
             if (n.Tag == "svg" && image != null && Only(n) is { } pic)
             {
                 if (image(pic["xlink:href"] is { Length: > 0 } x ? x : pic["href"]) is { } u) sb.Append("<img src=\"").Append(Esc(Clean(u))).Append("\"/>");
+                else sb.Append(Docs.Lost(pic["xlink:href"] is { Length: > 0 } y ? y : pic["href"]));
                 return;
             }
-            if (n.Tag == "img" && image != null && (shown = image(n["src"])) == null) return;
+            if (n.Tag == "img" && image != null && (shown = image(n["src"])) == null) { if (!Docs.KeepLost) return; shown = "lost:" + n["src"]; }
             sb.Append('<').Append(n.Tag);
             foreach (var (a, v0) in n.Attr)
             {
