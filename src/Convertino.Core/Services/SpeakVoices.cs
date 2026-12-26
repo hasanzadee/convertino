@@ -89,7 +89,7 @@ public static class SpeakVoices
         // built from whole sentences, so each can be translated
         var how = OperatingSystem.IsWindows() ? Windows.Contains(Languages.Base(language)) ? L.En("This computer has no voice for {0}. Add one in Settings › Time & language › Speech › Manage voices, then start Convertino again", name)
                 : L.En("This computer has no voice for {0}, and Windows has none to add", name)
-            : OperatingSystem.IsMacOS() ? L.En("This Mac has no voice for {0}. Look for one in System Settings › Accessibility › Spoken Content › System Voice › Manage Voices", name)
+            : OperatingSystem.IsMacOS() ? L.En("This Mac has no voice for {0}. Look for one in System Settings › Accessibility, next to System Voice", name)
             : System().Count == 0 ? L.En("This computer has no voices. Install the package espeak-ng, then start Convertino again")
             : L.En("This computer has no voice for {0}", name);
         return how;

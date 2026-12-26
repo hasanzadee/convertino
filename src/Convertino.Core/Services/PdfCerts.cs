@@ -115,8 +115,8 @@ public static class Certs
     public static void Create(string name, string password, string dst, int years = 5)
     {
         name = name.Trim();
-        if (name.Length is 0 or > 64) throw new ArgumentException(L.En("The name needs 1 to 64 letters"));
-        if (name.Any(char.IsControl)) throw new ArgumentException(L.En("The name needs 1 to 64 letters"));
+        if (name.Length is 0 or > 64) throw new ArgumentException(L.En("The name needs 1 to 64 characters"));
+        if (name.Any(char.IsControl)) throw new ArgumentException(L.En("The name needs 1 to 64 characters"));
         if (password.Length == 0) throw new ArgumentException(L.En("The password is empty"));
         using var key = RSA.Create(3072);
         var subject = new X500DistinguishedNameBuilder();
