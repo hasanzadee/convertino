@@ -135,7 +135,7 @@ public static class DoIt
     {
         var name = Recipes.Labels([id])[0];
         // the ones that need something installed or turned on say so by not being there
-        return id is "cutout" && !Models.Offered("cutout") ? L.T("{0} needs AI petals, which are turned off in the panel", name)
+        return id is "cutout" && Models.Get(id).Supported && !Models.Offered(id) ? L.T("{0} needs AI petals, which are turned off in the panel", name)
             : id == "compress" && Kinds.Of(files[0]) == Kind.Pdf && !Pdfs.CanCompress ? $"{name}: {L.Saved(Pdfs.NoGhostscript)}"
             : L.T("{0}: no petal does that with these files", name);
     }

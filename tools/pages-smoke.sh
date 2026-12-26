@@ -194,6 +194,8 @@ done
 if grep -qiE 'verify|revocation' out.log || grep -qi 'pdf.*verify' help.log || grep -qi checksigs actions.log; then fail "checking signatures is offered somewhere"; fi
 echo "ok   checking signatures isn't offered"
 
+# the one that comes with macOS is LibreSSL, which lacks some of it
+for d in /opt/homebrew/opt/openssl@3/bin /usr/local/opt/openssl@3/bin; do [ ! -x $d/openssl ] || PATH="$d:$PATH"; done
 if command -v openssl > /dev/null; then
   FORGE="$HERE/pages-forge.py"; mkdir signing; cd signing; cp ../a.pdf ../b.pdf ../pic.png .
   "$PY" "$FORGE" certs || fail "the test certificates"; "$PY" "$FORGE" form

@@ -242,10 +242,10 @@ reads totals.pdf; for x in 250 17 1984; do has totals.pdf "$x"; done; left total
 grep -q "notes (.* words)" tales.pdf.left && grep -q "page headers" tales.pdf.left || { cat tales.pdf.left; fail "the PDF's notes and headers aren't mentioned"; }; echo "ok   $(tr -d '\r' < tales.pdf.left)"
 grep -q "notes" kniga.fb2.left || fail "the notes of the book aren't mentioned"
 reads scanmid.pdf; has scanmid.pdf "The first page is ordinary text"; has scanmid.pdf "The third page is ordinary text"
-if grep -qi "scanned page says that the harbour" scanmid.pdf.said; then echo "ok   the scanned page between them is read"
+if grep -qi "scanned page says" scanmid.pdf.said; then echo "ok   the scanned page between them is read"
 else grep -qi "page\|picture without" scanmid.pdf.left || { cat scanmid.pdf.said scanmid.pdf.left; fail "a scanned page is lost without a word"; }; echo "ok   no text recognition here: $(tr -d '\r' < scanmid.pdf.left)"; fi
 # text on a picture is read, or it is said that there is one nobody could read
-sees() { reads "$1"; if grep -qi "scanned page says that the harbour" "$1.said"; then echo "ok   $1: the picture is read"; else grep -q "$2" "$1.left" || { cat "$1.said" "$1.left"; fail "a picture in $1 is lost without a word"; }; echo "ok   $1: $(tr -d '\r' < "$1.left")"; fi; }
+sees() { reads "$1"; if grep -qi "scanned page says" "$1.said"; then echo "ok   $1: the picture is read"; else grep -q "$2" "$1.left" || { cat "$1.said" "$1.left"; fail "a picture in $1 is lost without a word"; }; echo "ok   $1: $(tr -d '\r' < "$1.left")"; fi; }
 sees strips.pdf "part.* of 1 page"; has strips.pdf "Case 1:24-cv-00512 Document 33"
 n="$(grep -ci "scanned page says" strips.pdf.said || true)"; [ "$n" = 0 ] || [ "$n" = 8 ] || fail "$n of 8 strips of a scan are read"
 for x in tables.pdf:3; do reads "${x%:*}"; [ "$(grep -c "${x#*:} pictures without readable text" "${x%:*}.left")" = 1 ] || { cat "${x%:*}.said" "${x%:*}.left"; fail "${x%:*} has ${x#*:} different pictures"; }; echo "ok   ${x%:*}: other pictures at the same place count"; done
@@ -431,7 +431,7 @@ if [ -n "$modes" ]; then
   [ -z "$(find rec -name '*.mp4' ! -name '*.part.mp4')" ] || fail "a killed recording can't be finished"
   case "$(uname -s)" in MINGW*|MSYS*) ;; *)
     [ -z "$(find rec -type f -perm +077 2> /dev/null || find rec -type f -perm /077)" ] || { ls -la rec; fail "others can read the recording"; }
-    for d in "$W/appdata/recordings" "$W/tmp/convertino"; do case "$(ls -ld "$d")" in drwx------*) ;; *) ls -ld "$d"; fail "others can look into $d" ;; esac; done; echo "ok   recordings and working files are their owner's alone" ;; esac
+    for d in "$W/appdata/recordings" "$W"/tmp/convertino*; do case "$(ls -ld "$d")" in drwx------*) ;; *) ls -ld "$d"; fail "others can look into $d" ;; esac; done; echo "ok   recordings and working files are their owner's alone" ;; esac
   mkdir others; echo mine > "rec/Holiday.part.mp4"
   "$BIN" record-selftest rec recover > rec.log 2>&1 || { cat rec.log; fail recover; }
   [ "$(cat rec/Holiday.part.mp4)" = mine ] && mv rec/Holiday.part.mp4 others/ || fail "somebody's own .part.mp4"

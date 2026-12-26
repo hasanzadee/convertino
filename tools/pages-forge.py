@@ -18,7 +18,7 @@ def run(*a, data=None):
 def cert(name, subject, ext, ca=None, md='sha256', bits=2048):
     open('ext.cnf', 'w').write(ext)
     run('openssl', 'req', '-new', '-newkey', 'rsa:%d' % bits, '-nodes', '-keyout', name + '.key', '-out', name + '.csr', '-subj', subject, '-utf8')
-    run('openssl', 'x509', '-req', '-in', name + '.csr', '-days', '3000', '-' + md, '-extfile', 'ext.cnf', '-out', name + '.pem', *(['-CA', ca + '.pem', '-CAkey', ca + '.key', '-CAcreateserial'] if ca else ['-key', name + '.key']))
+    run('openssl', 'x509', '-req', '-in', name + '.csr', '-days', '3000', '-' + md, '-extfile', 'ext.cnf', '-out', name + '.pem', *(['-CA', ca + '.pem', '-CAkey', ca + '.key', '-CAcreateserial'] if ca else ['-signkey', name + '.key']))
     if ca: run('openssl', 'pkcs12', '-export', '-inkey', name + '.key', '-in', name + '.pem', '-certfile', ca + '.pem', '-out', name + '.p12', '-passout', 'env:CONVERTINO_CERT_PASSWORD')
 
 def certs():

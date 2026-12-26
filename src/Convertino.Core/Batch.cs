@@ -722,7 +722,9 @@ public sealed class Batch
     /// <summary>Tests: CONVERTINO_QUEUE_CRASH=staged:3 ends the process on the spot the third time it gets there.</summary>
     static void Crash(string at)
     {
-        if (CrashAt?.Split(':') is [var where, var n] && where == at && Interlocked.Increment(ref _crashes) >= int.Parse(n)) System.Diagnostics.Process.GetCurrentProcess().Kill();
+        if (CrashAt?.Split(':') is not [var where, var n] || where != at || Interlocked.Increment(ref _crashes) < int.Parse(n)) return;
+        System.Diagnostics.Process.GetCurrentProcess().Kill();
+        Thread.Sleep(Timeout.Infinite); // a Mac takes a moment, and nothing may happen in it
     }
 
     void Fail(BatchFile f, string why) { Write(new() { Say = "failed", Index = f.Index, Why = why }); Turn_(f, FileState.Failed, why); }

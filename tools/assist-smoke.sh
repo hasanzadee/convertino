@@ -16,6 +16,7 @@ export TMP="$(native "$W")/tmp"; export TEMP="$TMP" TMPDIR="$TMP"
 export BIN HERE="$(native "$W")"
 "$(command -v python3 || command -v python)" - <<'E'
 import concurrent.futures, glob, hashlib, http.server, itertools, json, os, re, struct, subprocess, threading, time, zipfile, zlib, xml.etree.ElementTree as ET
+CUT = None if os.name == 'posix' and os.uname()[0::4] == ('Darwin', 'x86_64') else 'cutout'  # no such petal on an Intel Mac
 BIN = os.environ['BIN']
 if os.name == 'nt' and BIN[0] == '/': BIN = BIN[1] + ':' + BIN[2:]
 KEY = 'not-a-real-key-5521'
@@ -171,7 +172,7 @@ pdf('p.pdf', [(50, 700, 12, 'Hello')]); png('p.png')
 wanted = [
     ('p.pdf', 'remove the metadata and the page numbers', None), ('p.pdf', 'убери метаданные и номера страниц', None), ('p.pdf', 'metadatanı və səhifə nömrələrini sil', None), ('p.pdf', 'üst verileri ve sayfa numaralarını kaldır', None),
     ('p.mp4', 'remove the sound and the subtitles', None), ('p.mp4', 'убери звук и субтитры', None), ('p.mp4', 'altyazısız yap', None), ('p.mp4', 'subtitrsiz et', None), ('p.mp4', 'без субтитров', None),
-    ('p.png', 'убери GPS без уменьшения размера', 'meta'), ('p.png', 'убери фон без увеличения', 'cutout'), ('p.png', 'remove metadata without smaller size', 'meta'), ('p.png', 'fonu sil, yüngülləşdirmə', 'cutout'), ('p.png', 'konumu sil, küçültme', 'meta'),
+    ('p.png', 'убери GPS без уменьшения размера', 'meta'), ('p.png', 'убери фон без увеличения', CUT), ('p.png', 'remove metadata without smaller size', 'meta'), ('p.png', 'fonu sil, yüngülləşdirmə', 'cutout'), ('p.png', 'konumu sil, küçültme', 'meta'),
     ('p.docx', 'translate from Russian', None), ('p.docx', 'переведи с русского', None), ('p.docx', 'Rusçadan çevir', None), ('p.docx', 'rus dilindən tərcümə et', None), ('p.docx', 'convert the Russian document to PDF', 'to-pdf'), ('p.docx', 'polish the document', None),
     ('p.docx', 'translate from Russian to English', 'translate-en'), ('p.docx', 'переведи с русского на английский', 'translate-en'), ('p.docx', 'rus dilindən ingilis dilinə tərcümə et', 'translate-en'), ('p.docx', 'Rusçadan İngilizceye çevir', 'translate-en'),
     ('p.pdf', 'reduce by 5 MB', None), ('p.pdf', 'на 5 МБ меньше', None), ('p.pdf', '5 MB azalt', None), ('p.pdf', '> 5 MB', None), ('p.pdf', 'от 5 мб', None), ('p.pdf', '5 MB-dan çox', None), ('p.pdf', 'under 1,500 MB', None), ('p.pdf', 'split by 5 MB', None),
@@ -498,6 +499,6 @@ for m in ('small', 'better'):
     code, said = run('ask', 'notes.txt', 'When?', '--engine', 'local', '--model', m, env=tight); check(f'memory: too little for the {m} model: refused with the figures', code == 1 and 'of free memory' in said and '--model small' not in said, said)
 code, said = run('ask', 'notes.txt', 'When?', '--engine', 'local', '--model', 'better', env={**plain, 'CONVERTINO_FREE_MB': '3000'}); check('memory: enough for the smaller one: offered', code == 1 and '--model small' in said, said)
 check('the key is in no log and no setting', not any(KEY in open(f, encoding='utf-8', errors='replace').read() for f in glob.glob('settings/**', recursive=True) if os.path.isfile(f)))
-check('nothing left in the temporary folder', not [f for f in glob.glob('tmp/convertino/*') if os.path.isfile(f)], glob.glob('tmp/convertino/*'))
+check('nothing left in the temporary folder', not [f for f in glob.glob('tmp/convertino*/*') if os.path.isfile(f)], glob.glob('tmp/convertino*/*'))
 print('assist: all good')
 E
