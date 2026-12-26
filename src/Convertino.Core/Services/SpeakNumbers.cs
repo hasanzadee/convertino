@@ -92,7 +92,7 @@ public static partial class SpeakWords
 
     /// <summary>A letter, or a word and a hyphen.</summary>
     [GeneratedRegex(@"(?:\p{L}|\p{L}[-‐‑–])(?<!USD|EUR|GBP|AZN|RUB|TRY)$")] private static partial Regex HungRx();
-    const string Amounts = @"[µμmkcdn]?g|mcg|[mcdµμ]?l|[kcmdnµμ]?m|IU|iu|units?|[kM]?W|[kM]?Wh|[mk]?V|[mk]?A|mAh|[kMG]?Hz|[KkMGT]B|lbs?|oz|ft|in|yd|k?cal|k?J|sq|°|%|milli\p{L}+|micro\p{L}+|kilo\p{L}+|centi\p{L}+|mega\p{L}+|giga\p{L}+|tera\p{L}+|grams?|grammes?|lit(?:er|re)s?|met(?:er|re)s?|watts?|volts?|ounces?|pounds?|inch(?:es)?|f(?:ee|oo)t|percent|calories|euro|dollar|manat|cent";
+    const string Amounts = @"(?i:mg|mcg|ml|iu|g|tab(?:let)?s?|caps?|capsules?|pills?|doses?|drops?|puffs?|vials?|ampoules?|sachets?)|[µμmkcdn]?g|mcg|[mcdµμ]?l|[kcmdnµμ]?m|IU|iu|units?|[kM]?W|[kM]?Wh|[mk]?V|[mk]?A|mAh|[kMG]?Hz|[KkMGT]B|lbs?|oz|ft|in|yd|k?cal|k?J|sq|°|%|milli\p{L}+|micro\p{L}+|kilo\p{L}+|centi\p{L}+|mega\p{L}+|giga\p{L}+|tera\p{L}+|grams?|grammes?|lit(?:er|re)s?|met(?:er|re)s?|watts?|volts?|ounces?|pounds?|inch(?:es)?|f(?:ee|oo)t|percent|calories|euro|dollar|manat|cent";
     /// <summary>What follows a figure that may be the strength or the size of each: "mg", "-mg", "/125 mg", "to 600 mg".</summary>
     [GeneratedRegex(@"^\s?(?:(?:[/x×+–—-]|to|or|and)\s?[\d.,]+\s?)*[-‐‑]?\s?(?:" + Amounts + @")(?![\p{L}\d])")] private static partial Regex DoseRx();
     [GeneratedRegex(@"(?<!\p{L})(?:tak(?:e|es|en|ing)|took|giv(?:e|es|en|ing)|gave|swallow\p{L}*|inject\p{L}*|administer\p{L}*|prescrib\p{L}*|dos(?:e|es|age)(?: of)?|use)\s(?:(?:only|just|about|up to)\s)?$", RegexOptions.IgnoreCase)] private static partial Regex TakeRx();

@@ -40,6 +40,7 @@ Section 5.2 300 meters, version 1.2.3 400 users, 5.2 300 metres.	Section five po
 1 500 men, 12 500 people, €2 500 and $1 250 000, EUR 2 500.	one thousand five hundred men, twelve thousand five hundred people, two thousand five hundred euros and one million two hundred and fifty thousand dollars, EUR two thousand five hundred.
 Take 1,500 mg and A4,500 and GPT-4.5 and v2.5.	Take one thousand five hundred mg and A four, five hundred and GPT-four point five and v two point five.
 Take 2 x 500 mg, 2/5 and 7/8.	Take two x five hundred mg, two five and seven eight.
+2 500 MG, 2 500 tablets daily and 2 500 Capsules.	two, five hundred MG, two, five hundred tablets daily and two, five hundred Capsules.
 # ru
 Цена $1,250.50 сегодня.	Цена тысяча двести пятьдесят долларов пятьдесят центов сегодня.
 Цена 1 250,50 руб. и 1 250,50 руб. и 1 250,50 ₽.	Цена тысяча двести пятьдесят рублей пятьдесят копеек и тысяча двести пятьдесят рублей пятьдесят копеек и тысяча двести пятьдесят рублей пятьдесят копеек.
