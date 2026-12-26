@@ -251,7 +251,7 @@ check('data: what is not in the text is left out', not field(s, 'VAT')[0] and fi
 check('data: what the model filled in is marked in its cells', field(s, 'Total')[1] and any('tiny' in str(v[0]) for r in s for v in r.values()), s)
 os.remove('odd (data).xlsx')
 # two totals under labels the rules don't know: what the model fills in elsewhere must not take the mark off the total
-invoice('levy.pdf', H[:3], [top, B, N], [('Total before levy', '35.00'), ('Plus levy', '7.00'), ('Total with levy', '42.00')])
+invoice('levy.pdf', H[:3], [top, B, N], [('Total goods', '35.00'), ('Plus levy', '7.00'), ('Total with levy', '42.00')])
 code, said = answer({'seller': '', 'document_number': '0123456789', 'currency': '', 'total': '35.00', 'vat': '', 'lines': []}, 'run', 'data-xlsx', 'levy.pdf'); s = book('levy (data).xlsx')['Data']; os.remove('levy (data).xlsx')
 check('data: the model leaves the doubt about the total standing', field(s, 'Total') == (35, True), s)
 code, said = answer({'seller': '', 'currency': '', 'total': '35.00', 'vat': '7.00', 'lines': []}, 'run', 'data-xlsx', 'levy.pdf'); s = book('levy (data).xlsx')['Data']; os.remove('levy (data).xlsx'); os.remove('levy.pdf')
@@ -395,6 +395,7 @@ withpicture('poster.pdf', 'The keys are under the blue flowerpot.'); code, said 
 code, said = run('ask', 'notes.txt', 'When?'); check('ask: no model set up: says how', code == 1 and 'model install' in said, said)
 # what is free counts, and it is looked at before anything is downloaded
 tight = {**plain, 'CONVERTINO_FREE_MB': '300'}
+code, said = run('ask', 'notes.txt', 'When?', env={**plain, 'CONVERTINO_FREE_MB': '3000'}); check('memory: none set up: how to get the one that fits', code == 1 and 'model install' in said and 'assistant-small' in said, said)
 for m in ('small', 'better'):
     code, said = run('ask', 'notes.txt', 'When?', '--engine', 'local', '--model', m, env=tight); check(f'memory: too little for the {m} model: refused with the figures', code == 1 and 'of free memory' in said and '--model small' not in said, said)
 code, said = run('ask', 'notes.txt', 'When?', '--engine', 'local', '--model', 'better', env={**plain, 'CONVERTINO_FREE_MB': '3000'}); check('memory: enough for the smaller one: offered', code == 1 and '--model small' in said, said)

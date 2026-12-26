@@ -266,7 +266,7 @@ public partial class App : Application
         Log.Info($"Convertino {Cli.Version} starting");
         Images.WarmUp();
         Task.Run(Renames.Recover); // a rename the power cut in half
-        Task.Run(Services.Llama.Sweep); // a model left running when the app was killed
+        _ = Task.Run(Services.Llama.Sweep); // a model left running when the app was killed
 
         _input = new GlobalInput(Dispatcher);
         _input.Start();

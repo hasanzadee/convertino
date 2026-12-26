@@ -65,6 +65,9 @@ public static class Assistant
         engine ??= Chosen is { Length: > 0 } c ? c : Prefs.Engine;
         if (engine == "local")
         {
+            // nothing here yet and nobody to ask: how to get one comes before how much memory it takes
+            if (job.Ask == null && !agreed && model is not (Small or Better) && !Models.Get(Local).Installed)
+                await Fetch(job, Llama.Room(Models.Get(Local)) != null && Llama.Room(Models.Get(Small)) == null ? Small : Local, false);
             var id = await Roomy(job, model is Small or Better ? model : Local);
             await Fetch(job, id, agreed);
             return new Chat(await Llama.Start(Models.Get(id), job.Token));
