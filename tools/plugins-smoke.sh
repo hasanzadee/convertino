@@ -72,7 +72,7 @@ fi
 
 echo "== catalogues to test with, on 127.0.0.1"
 cat > server.py <<'E'
-import functools, http.server, sys, time
+import functools, http.server, socketserver, sys, time
 class H(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         with open("asked.txt", "a") as f: f.write(f"{self.path} {self.headers.get('User-Agent')} {self.headers.get('Cookie')}\n")
@@ -85,12 +85,15 @@ class H(http.server.SimpleHTTPRequestHandler):
             except OSError: return
         super().do_GET()
     def log_message(self, *a): pass
-s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(H, directory="www"))
+class S(http.server.ThreadingHTTPServer):
+    def server_bind(self):  # the usual one asks for this computer's full name, which takes half a minute on some Macs
+        socketserver.TCPServer.server_bind(self); self.server_name, self.server_port = self.server_address[:2]
+s = S(("127.0.0.1", 0), functools.partial(H, directory="www"))
 open("port.txt", "w").write(str(s.server_port))
 s.serve_forever()
 E
 mkdir www; "$PY" server.py & PID=$!
-for i in 1 2 3 4 5 6 7 8 9 10; do [ -s port.txt ] && break; sleep 0.5; done
+for i in $(seq 40); do [ -s port.txt ] && break; sleep 0.5; done
 AT="http://127.0.0.1:$(cat port.txt)"
 fresh repo
 mkdir repo/community/echo-path

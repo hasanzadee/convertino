@@ -288,7 +288,7 @@ public static class Catalog
                 tools.Add(Tool("rotate", "Rotate", "rotate", "Rotate 90°", Pdfs.Rotate));
                 tools.Add(Tool("clean", "Clean", "tag", "Strip metadata", Pdfs.Clean));
                 if (single) tools.Add(ZipA);
-                if (Receipts.Available && Receipts.Fits(files) && !PdfLock.Locked(files)) more.Add(Receipts.Petal);
+                if (Receipts.Fits(files) && !PdfLock.Locked(files)) more.Add(Receipts.Petal); // only a scan needs text recognition, and says so
                 more.AddRange(MediaPetals.Sizes());
                 break;
             case Kind.Word when hasOffice(Kind.Word):
