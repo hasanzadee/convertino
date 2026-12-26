@@ -117,8 +117,8 @@ public sealed class WaylandGuide : HandyWindow
         if (_said != null) _body.Children.Add(new TextBlock { Text = _said, FontSize = 12, Foreground = B(T.Danger), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(30, 6, 0, 0) });
 
         Part("folder", L.T("In the file manager"), Package.Flatpak
-            ? L.T("Right-click a file → Open with → Convertino.")
-            : L.T("Right-click files → Convertino (in GNOME Files it can be under Scripts)."));
+            ? L.T("Right-click a file → Open with, and pick Convertino from the list of all apps.")
+            : L.T("Right-click files → Convertino. In GNOME Files it can be under Scripts, elsewhere under Open with, in the list of all apps."));
         Part("star", L.T("No icon in the bar?"), L.T("Start Convertino once more and its panel opens."));
         var done = Accent(L.T("Got it"), Close);
         done.HorizontalAlignment = HorizontalAlignment.Center;

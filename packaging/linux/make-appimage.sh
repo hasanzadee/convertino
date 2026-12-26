@@ -22,7 +22,9 @@ ln -s convertino.png "$R/.DirIcon"
 # the name AppImage's tools look the AppStream file up by
 ln -s "$ID.metainfo.xml" "$R/usr/share/metainfo/convertino.appdata.xml"
 mkdir -p "$R/usr/share/doc/convertino"
-for f in LICENSE THIRD-PARTY-NOTICES.md; do sed 's/\r$//' "$ROOT/$f" > "$R/usr/share/doc/convertino/$f"; done
+sed 's/\r$//' "$ROOT/LICENSE" > "$R/usr/share/doc/convertino/LICENSE"
+notices appimage.md > "$R/usr/share/doc/convertino/THIRD-PARTY-NOTICES.md"
+sed 's/\r$//' "$HERE/notices/AppImage-runtime.txt" > "$R/usr/share/doc/convertino/AppImage-runtime.txt"
 
 if [ -n "${RUNTIME:-}" ]; then cp "$RUNTIME" "$T/runtime"
 else curl -fsSL --retry 3 -o "$T/runtime" "https://github.com/AppImage/type2-runtime/releases/download/$RUNTIME_TAG/runtime-$M"; fi

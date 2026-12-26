@@ -20,8 +20,8 @@ namespace Convertino;
 public sealed class App : Application
 {
     public static string[] StartupMenu = [];
-    /// <summary>A Flatpak was given a file it can't see.</summary>
-    public static string? StartupHidden;
+    /// <summary>A Flatpak was given files it can't see.</summary>
+    public static string[] StartupHidden = [];
     /// <summary>"convertino menu --shelf": open the shelf, with StartupMenu on it.</summary>
     public static bool StartupShelf;
     /// <summary>"clip" or "capture" from "convertino menu --clipboard / --capture" when it started the app.</summary>
@@ -50,7 +50,7 @@ public sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            desktop.Exit += (_, _) => { _hotkeys?.Dispose(); _input?.Dispose(); _server?.Dispose(); try { File.Delete(Ipc.SocketPath); } catch { } };
+            desktop.Exit += (_, _) => { _hotkeys?.Dispose(); _input?.Dispose(); if (_server != null) { _server.Dispose(); try { File.Delete(Ipc.SocketPath); } catch { } } };
         }
 
         Settings.Load();
@@ -81,6 +81,7 @@ public sealed class App : Application
         Toasts.ScreensHost = _overlay.Host;
         var photo = Environment.GetEnvironmentVariable("CONVERTINO_PHOTO_SNAPSHOT");
         ShelfWindow.Flower = files => _overlay.Menu(files);
+        ShelfWindow.Unseen = Reach.Card;
         var handy = Environment.GetEnvironmentVariable("CONVERTINO_HANDY_SELFTEST");
         bool selftest = (Environment.GetEnvironmentVariable("CONVERTINO_EDIT_SELFTEST") ?? Environment.GetEnvironmentVariable("CONVERTINO_PDF_SELFTEST")) is { Length: > 0 }
             || Environment.GetEnvironmentVariable("CONVERTINO_MEDIA_SNAPSHOT") is { Length: > 0 } || handy is { Length: > 0 } || photo is { Length: > 0 };
@@ -104,7 +105,7 @@ public sealed class App : Application
                 WaylandGuide.TabChanged = TrayPanel.TabChanged = _tab.Apply;
                 Hotkey.SettingsChanged += _tab.Apply;
             }
-            _shortcuts = new ClipShortcuts((IHotkeys?)portal ?? _hotkeys, overlay.Open, () => RegionCapture.Run(capInput, overlay.Host, unmanaged), overlay.CloseIfOpen) { Change = portal != null ? () => WaylandGuide.Open() : null };
+            _shortcuts = new ClipShortcuts((IHotkeys?)portal ?? _hotkeys, overlay.Open, () => RegionCapture.Run(capInput, overlay.Host, unmanaged), overlay.CloseIfOpen) { Change = portal != null ? () => WaylandGuide.Open() : null, NoFlower = overlay.Under is { } layer ? () => layer.Release() : null };
             if (portal != null) _ = FindShortcuts(portal);
         }
         if (!selftest)
@@ -118,6 +119,9 @@ public sealed class App : Application
             {
                 _panel.Pointer = () => u.Pointer;
                 u.Dismissed += _panel.HideAnimated;
+                _panel.Reopen = () => OpenPanel();
+                // a window of ours with a frame: the layer would lie above it and take its first click
+                Window.WindowOpenedEvent.AddClassHandler(typeof(Window), (s, _) => { if (s is Window { ShowInTaskbar: true }) u.Dismiss(); });
             }
             if (input != null)
             {
@@ -132,6 +136,7 @@ public sealed class App : Application
             StartIpc();
             _tab?.Apply();
             Watches.StartAll();
+            Upgraded.Watch(Restart);
         }
         Log.Info($"Convertino {Cli.Version} (Linux) started; session={Environment.GetEnvironmentVariable("XDG_SESSION_TYPE")} x11={x11}");
 
@@ -200,8 +205,8 @@ public sealed class App : Application
         // CONVERTINO_PANEL=1 opens the tray panel at start, =demo with two weeks of made-up activity (screenshots), =langs also unfolds the languages
         if (Environment.GetEnvironmentVariable("CONVERTINO_PANEL") is { Length: > 0 } panel)
             Dispatcher.UIThread.Post(() => OpenPanel(panel is "demo" or "langs" ? Stats.Demo() : null, langs: panel == "langs"), DispatcherPriority.Background);
-        if (StartupShelf) Dispatcher.UIThread.Post(() => ToShelf(StartupMenu), DispatcherPriority.Background);
-        else if (StartupHidden is { } hidden) Dispatcher.UIThread.Post(() => Reach.Card(hidden), DispatcherPriority.Background);
+        if (StartupHidden.Length > 0) Dispatcher.UIThread.Post(() => Reach.Card(StartupHidden), DispatcherPriority.Background);
+        else if (StartupShelf) Dispatcher.UIThread.Post(() => ToShelf(StartupMenu), DispatcherPriority.Background);
         else if (StartupMenu.Length > 0) Dispatcher.UIThread.Post(() => _overlay.Menu(StartupMenu), DispatcherPriority.Background);
         else if (StartupVerb != null) Dispatcher.UIThread.Post(() => Verb(StartupVerb), DispatcherPriority.Background);
         else if (!Settings.Current.FirstRunDone)
@@ -222,6 +227,22 @@ public sealed class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
+    /// <summary>The new version of this copy instead of this one. The socket and the keys are let go first: it takes them over at once.</summary>
+    void Restart()
+    {
+        _hotkeys?.Dispose();
+        _hotkeys = null;
+        _server?.Dispose();
+        _server = null;
+        try
+        {
+            File.Delete(Ipc.SocketPath);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Package.Launcher) { UseShellExecute = false, WorkingDirectory = "/" });
+        }
+        catch (Exception ex) { Log.Error("restart", ex); }
+        (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+    }
+
     /// <summary>On Wayland the pointer has to be asked for, and a click elsewhere caught (<see cref="Underlay"/>).</summary>
     async void OpenPanel(Stats? stats = null, bool langs = false)
     {
@@ -229,7 +250,7 @@ public sealed class App : Application
         if (_overlay?.Under is { } under)
         {
             await under.Open(focus: false);
-            under.Keep();
+            under.Keep(panel);
         }
         panel.Open(stats, langs);
     }
@@ -397,7 +418,7 @@ public sealed class App : Application
                         while (!string.IsNullOrEmpty(line = r.ReadLine())) files.Add(line);
                         if (cmd == "menu") Dispatcher.UIThread.Post(() => _overlay?.Menu(files));
                         else if (cmd == "shelf") Dispatcher.UIThread.Post(() => ToShelf(files));
-                        else if (cmd == "hidden" && files.Count == 1) Dispatcher.UIThread.Post(() => Reach.Card(files[0]));
+                        else if (cmd == "hidden" && files.Count > 0) Dispatcher.UIThread.Post(() => Reach.Card(files));
                         else if (cmd is "clip" or "capture" or "panel" or "tab") Dispatcher.UIThread.Post(() => Verb(cmd));
                     }
                     catch (ObjectDisposedException) { return; }

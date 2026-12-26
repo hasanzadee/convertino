@@ -136,11 +136,14 @@ public sealed class LinuxPlatform : IPlatform
     /// <summary>Reads what's there (UI thread); the returned step decodes it (any thread).</summary>
     static async Task<Func<ClipContent?>> ReadAvalonia(IClipboard cb)
     {
-        var types = (await cb.GetDataFormatsAsync()).Select(f => f.Identifier).ToList();
+        var asked = cb.GetDataFormatsAsync();
+        // whoever holds the clipboard says at once what it is; with nobody there GNOME leaves Avalonia waiting for five seconds
+        if (Session.Wayland && await Task.WhenAny(asked, Task.Delay(1200)) != asked) return () => null;
+        var types = (await asked).Select(f => f.Identifier).ToList();
         if (Overlay.OverlayController.Diag) Log.Info("clipboard types: " + string.Join(", ", types));
         if (await cb.TryGetFilesAsync() is { Length: > 0 } items)
         {
-            var paths = items.Select(i => i.TryGetLocalPath()).OfType<string>().Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
+            var paths = Seen(items.Select(i => i.TryGetLocalPath()).OfType<string>()).Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
             if (paths.Count > 0) return () => new ClipContent.Files(paths);
         }
         var text = await cb.TryGetTextAsync();
@@ -159,6 +162,13 @@ public sealed class LinuxPlatform : IPlatform
                 };
         }
         return () => hasText ? new ClipContent.Text(text!, secret) : null;
+    }
+
+    /// <summary>Copied files a Flatpak can't see are said, not left out.</summary>
+    static List<string> Seen(IEnumerable<string> files)
+    {
+        var all = files.Select(Package.RealPath).ToList();
+        return Package.Hidden(all) is [var first, ..] ? throw new IOException(L.En("The Flatpak can't see “{0}”: its folder isn't open to it", Path.GetFileName(first))) : all;
     }
 
     static ClipContent? ReadWithTools()
@@ -277,10 +287,12 @@ public sealed class LinuxPlatform : IPlatform
             var dir = Path.Combine(Environment.GetEnvironmentVariable("XDG_CONFIG_HOME") is { Length: > 0 } x ? x
                 : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config"), "autostart");
             var file = Path.Combine(dir, "convertino.desktop");
+            // another copy of Convertino that starts at login stays the one that does
+            if (!Package.MayReplace(file)) { Log.Info("start at login: the entry belongs to another copy"); return; }
             if (!on) { if (File.Exists(file)) File.Delete(file); return; }
             Directory.CreateDirectory(dir);
-            // an AppImage's program runs from a mount that is gone after it; a package's is behind /usr/bin, gone once it's removed (TryExec)
-            var exe = Package.AppImageFile ?? (Package.Current == Package.Form.Deb ? "/usr/bin/convertino" : Environment.ProcessPath) ?? "convertino";
+            // TryExec: nothing happens at login once the program is removed
+            var exe = Package.Launcher;
             File.WriteAllText(file, $"""
                 [Desktop Entry]
                 Type=Application

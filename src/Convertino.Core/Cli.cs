@@ -485,7 +485,7 @@ public static class Cli
         foreach (var raw in paths)
         {
             var p = Path.GetFullPath(raw);
-            if (!File.Exists(p) && !Directory.Exists(p)) { o.WriteLine($"not found: {raw}"); if (Package.Flatpak) o.WriteLine("If it is there, the Flatpak can't see its folder. This lets it in: " + Package.LetIn(Path.GetDirectoryName(p) ?? p)); return null; }
+            if (!File.Exists(p) && !Directory.Exists(p)) { o.WriteLine($"not found: {raw}"); if (Package.Flatpak) o.WriteLine("If it is there, the Flatpak can't see its folder. This lets it in: " + Package.LetIn([p])); return null; }
             list.Add(p);
         }
         if (list.Count == 0) { o.WriteLine("no files given"); return null; }

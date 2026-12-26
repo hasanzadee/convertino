@@ -16,7 +16,7 @@ public sealed class PortalHotkeys(Action<Action> post, IHotkeys? x11) : IHotkeys
     readonly Dictionary<string, (Hotkey Key, Action Run)> _wanted = [];
     readonly Dictionary<string, string> _shown = [];
     string? _session;
-    IDisposable? _pressed, _changed;
+    IDisposable? _pressed, _changed, _owner;
     bool _queued, _busy;
 
     /// <summary>The interface's version here, 0 for none.</summary>
@@ -69,6 +69,10 @@ public sealed class PortalHotkeys(Action<Action> post, IHotkeys? x11) : IHotkeys
             _changed = await bus.AddMatchAsync(new MatchRule { Type = MessageType.Signal, Sender = "org.freedesktop.portal.Desktop", Interface = Iface, Member = "ShortcutsChanged" },
                 (m, _) => { var r = m.GetBodyReader(); var at = r.ReadObjectPathAsString(); return (at, List(ref r)); },
                 (Notification<(string Session, Dictionary<string, string> Keys)> n) => { if (n.HasValue && n.Value.Session == session) { var keys = n.Value.Keys; post(() => Show(keys)); } }, false);
+            _owner?.Dispose();
+            _owner = await bus.AddMatchAsync(new MatchRule { Type = MessageType.Signal, Sender = "org.freedesktop.DBus", Interface = "org.freedesktop.DBus", Member = "NameOwnerChanged", Arg0 = "org.freedesktop.portal.Desktop" },
+                (m, _) => { var r = m.GetBodyReader(); r.ReadString(); return r.ReadString(); },
+                (Notification<string> n) => { if (n.HasValue && n.Value.Length > 0) post(() => { if (_session == session) _ = Again(); }); }, false);
             var s = Settings.Current;
             Dictionary<string, VariantValue>? bound = null;
             try
@@ -102,6 +106,24 @@ public sealed class PortalHotkeys(Action<Action> post, IHotkeys? x11) : IHotkeys
         finally { _busy = false; }
     }
 
+    /// <summary>The portal went away (an update, a crash) and our session with it: ask the next one. It knows our keys and shows no window.</summary>
+    async Task Again()
+    {
+        var old = _session!;
+        _session = null;
+        Log.Info("portal: gone, asking for the shortcuts again");
+        foreach (var wait in new[] { 1, 3, 10, 30, 120 })
+        {
+            await Task.Delay(TimeSpan.FromSeconds(wait));
+            if (_session != null || !Settings.Current.PortalShortcuts) return;
+            await Portal.Forget();
+            // GNOME's half of the portal is a process of its own: when it stayed, it holds our keys for the session nobody hears any more
+            if (Session.Kind == Session.Desktop.Gnome) await Close(old, "org.freedesktop.impl.portal.desktop.gnome", "org.freedesktop.impl.portal.Session");
+            if (await Find() && await Bind() == null && _session != null) return;
+        }
+        post(() => { _shown.Clear(); Changed?.Invoke(); });
+    }
+
     /// <summary>The desktop's own window for changing the keys (portal version 2); false when it has none.</summary>
     public async Task<bool> Configure()
     {
@@ -114,7 +136,7 @@ public sealed class PortalHotkeys(Action<Action> post, IHotkeys? x11) : IHotkeys
         catch (Exception ex) { Log.Info($"portal: ConfigureShortcuts {ex.Message}"); return false; }
     }
 
-    static async Task Close(string session)
+    static async Task Close(string session, string at = "org.freedesktop.portal.Desktop", string iface = "org.freedesktop.portal.Session")
     {
         try
         {
@@ -122,7 +144,7 @@ public sealed class PortalHotkeys(Action<Action> post, IHotkeys? x11) : IHotkeys
             MessageBuffer m;
             using (var w = bus.GetMessageWriter())
             {
-                w.WriteMethodCallHeader("org.freedesktop.portal.Desktop", session, "org.freedesktop.portal.Session", "Close", null);
+                w.WriteMethodCallHeader(at, session, iface, "Close", null);
                 m = w.CreateMessage();
             }
             await bus.CallMethodAsync(m);

@@ -23,7 +23,8 @@ a convertino-nautilus.py /usr/share/caja-python/extensions/convertino-caja.py
 D="$R/usr/share/doc/convertino"
 mkdir -p "$D" "$R/usr/share/man/man1" "$R/usr/share/lintian/overrides" "$R/DEBIAN"
 sed 's/\r$//' "$HERE/convertino.1" | gzip -9n > "$R/usr/share/man/man1/convertino.1.gz"
-sed 's/\r$//' "$ROOT/THIRD-PARTY-NOTICES.md" | gzip -9n > "$D/THIRD-PARTY-NOTICES.md.gz"
+notices | gzip -9n > "$D/THIRD-PARTY-NOTICES.md.gz"
+ln -s ../../../lib/convertino/licenses "$D/licenses"
 {
   printf 'Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: Convertino\nSource: https://github.com/hasanzadee/convertino\nComment: The libraries that come with it are listed in THIRD-PARTY-NOTICES.md.gz.\n\nFiles: *\nCopyright: %s\nLicense: Expat\n' \
     "$(sed -n 's/^Copyright (c) //p' "$ROOT/LICENSE" | tr -d '\r' | head -1)"

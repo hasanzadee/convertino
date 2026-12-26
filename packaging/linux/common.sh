@@ -22,6 +22,9 @@ mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 T="$(mktemp -d "${TMPDIR:-/tmp}/convertino-package.XXXXXX")"
 trap 'rm -rf "$T"' EXIT
 
+# the shared list of what Convertino is built from, and what only these packages bring: notices [appimage.md]
+notices() { cat "$ROOT/THIRD-PARTY-NOTICES.md" "$HERE/notices/linux.md" ${1:+"$HERE/notices/$1"} | sed 's/\r$//'; }
+
 # stage <root>: usr/lib/convertino, desktop entries, icons, AppStream
 stage() {
   local r="$1" s
@@ -32,6 +35,7 @@ stage() {
   find "$r/usr/lib/convertino" -type d -exec chmod 755 {} +
   find "$r/usr/lib/convertino" -type f -exec chmod 644 {} +
   chmod 755 "$r/usr/lib/convertino/convertino"
+  [ -f "$r/usr/lib/convertino/licenses/PDFium.txt" ] || { echo "no licenses/PDFium.txt in $APP: publish it again" >&2; return 1; }
   [ ! -f "$r/usr/lib/convertino/createdump" ] || chmod 755 "$r/usr/lib/convertino/createdump"
   # whisper.cpp's libraries look for each other in the folder they were built in, on somebody's machine; here they are neighbours
   command -v patchelf >/dev/null || { echo "needs patchelf" >&2; return 1; }

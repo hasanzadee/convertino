@@ -28,6 +28,9 @@ public sealed partial class TrayPanel : Window
     /// <summary>Where the pointer is now; the panel opens next to it (the tray icon, the menu-bar item).</summary>
     public Func<ScreenPoint?>? Pointer { get; set; }
 
+    /// <summary>Wayland: opens the panel the way the tray does, after a dialog of its own. Null elsewhere: there it stays open beside one.</summary>
+    public Action? Reopen { get; set; }
+
     /// <summary>Wayland: shows or hides the drop tab after its setting changed. Null where there is none.</summary>
     public static Action? TabChanged { get; set; }
 
@@ -888,15 +891,19 @@ public sealed partial class TrayPanel : Window
         _picking = true;
         try
         {
-            var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            var asked = StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
                 Title = L.T("New files in this folder will be converted automatically"), AllowMultiple = false,
             });
+            // Wayland: with the panel goes the layer around it, which would lie over the dialog
+            if (Reopen != null) Hide();
+            var picked = await asked;
             if (picked.Count > 0 && picked[0].TryGetLocalPath() is { } path) _pendingWatch = path;
         }
         catch (Exception ex) { Log.Error("folder picker", ex); }
         finally { _picking = false; }
-        if (IsVisible && !_hiding) { Rebuild(); Activate(); }
+        if (Reopen != null) Reopen();
+        else if (IsVisible && !_hiding) { Rebuild(); Activate(); }
         else { _hiddenAt = -1e9; Open(); }
     }
 

@@ -46,7 +46,8 @@ public static class Portal
 
     static string DataHome => Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } x ? x : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");
     static string Entry => Path.Combine(DataHome, "applications", Package.AppId + ".desktop");
-    static bool HasEntry => File.Exists(Entry) || (Environment.GetEnvironmentVariable("XDG_DATA_DIRS") is { Length: > 0 } d ? d : "/usr/local/share:/usr/share").Split(':').Any(p => File.Exists(Path.Combine(p, "applications", Package.AppId + ".desktop")));
+    // one of a copy that is gone is as good as none: the portal turns it down
+    static bool HasEntry => File.Exists(Entry) && !(Package.MayReplace(Entry) && !File.ReadAllText(Entry).Contains($"TryExec={Package.Launcher}\n", StringComparison.Ordinal)) || (Environment.GetEnvironmentVariable("XDG_DATA_DIRS") is { Length: > 0 } d ? d : "/usr/local/share:/usr/share").Split(':').Any(p => File.Exists(Path.Combine(p, "applications", Package.AppId + ".desktop")));
 
     /// <summary>
     /// Shortcuts belong to an app the desktop knows by its .desktop file. Ours is called convertino.desktop, which won't do
@@ -57,7 +58,7 @@ public static class Portal
         if (await Connect() == null || _known) return;
         if (!HasEntry)
         {
-            var exe = Package.AppImageFile ?? Environment.ProcessPath ?? "convertino";
+            var exe = Package.Launcher;
             Directory.CreateDirectory(Path.GetDirectoryName(Entry)!);
             File.WriteAllText(Entry, $"""
                 [Desktop Entry]
@@ -78,6 +79,18 @@ public static class Portal
             if (i > 0) await Task.Delay(400);
             await Connect();
         }
+    }
+
+    /// <summary>The portal was restarted: it has forgotten who we are, and tells a connection only once.</summary>
+    public static async Task Forget()
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            _bus?.Dispose();
+            (_bus, _known) = (null, false);
+        }
+        finally { Gate.Release(); }
     }
 
     public delegate void Write(ref MessageWriter w);

@@ -145,14 +145,18 @@ public sealed class OverlayController
         if (files.Count == 0) return;
         if (Under != null) await Under.Open(focus: false);
         if (_state != State.Hidden) { _state = State.Leaving; FinishHide(); _offer?.Closed(used: false); _offer = null; }
+        bool again = _win.IsVisible;
         ShowAt(AtPointer(), State.Click);
+        if (again) Raise();
         Bloom(files);
         _win.Activate();
     }
 
     /// <summary>Open the flower in click mode for something that wasn't dragged: the clipboard, a screenshot. The shortcut again closes it.</summary>
-    public void Open(Offer offer, ScreenPoint? at)
+    public async void Open(Offer offer, ScreenPoint? at)
     {
+        // after a capture it isn't there yet: without it neither a click elsewhere nor Esc would close the flower
+        if (_state == State.Hidden && Under is { IsOpen: false }) await Under.Open(focus: false);
         if (_state != State.Hidden)
         {
             if (_state == State.Click) Hide();
@@ -206,7 +210,7 @@ public sealed class OverlayController
             _input.Hot = true;
             if (Under != null && !_win.IsVisible) X11.OverrideRedirect(_input.Display, _win.XWindow, Wayland.Session.Unmanaged(drag: state == State.Seed));
         }
-        if (state == State.Click) Under?.Keep();
+        if (state == State.Click) Under?.Keep(_win);
         _win.Show();
         if (Under != null) _win.Position = new PixelPoint(x, y); // a window manager may have had its own idea
         if (Diag) Log.Info($"show at {x},{y} size={size} transparency={_win.ActualTransparencyLevel} backdrop={v.Backdrop != null}");
@@ -357,8 +361,7 @@ public sealed class OverlayController
         _win.View.Reset();
         await Task.Delay(34);
         if (_state != State.Leaving) return;
-        _win.Hide();
-        Under?.Close();
+        _win.Hide(); // and with it the layer that caught the clicks
         if (_shaped && _input != null && _win.XWindow != IntPtr.Zero) { X11.Unshape(_input.Display, _win.XWindow); _shaped = false; }
         _state = State.Hidden;
         if (_input != null) _input.Hot = false;
@@ -378,7 +381,9 @@ public sealed class OverlayController
         {
             var items = e.DataTransfer.TryGetFiles();
             if (items == null) return null;
-            return items.Select(i => i.TryGetLocalPath()).Where(p => p != null && (File.Exists(p) || Directory.Exists(p))).Select(p => p!).ToList();
+            var all = items.Select(i => i.TryGetLocalPath()).OfType<string>().Select(Package.RealPath).ToList();
+            // some of them out of the Flatpak's sight: none then, and the card says which, rather than a flower for the rest as if that were all
+            return Package.Hidden(all).Count > 0 ? [] : all.Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
         }
         catch { return null; }
     }
@@ -423,8 +428,22 @@ public sealed class OverlayController
         _state = State.Click;
         _releaseTimer.Stop();
         _leaveTimer.Stop();
+        if (Under != null)
+        {
+            Under.Catch(_win);
+            Raise();
+        }
         _win.Activate();
         return true;
+    }
+
+    /// <summary>Above the layer that catches the clicks, which came later. wlroots stacks unmanaged windows in the order they appear and knows no other.</summary>
+    void Raise()
+    {
+        var at = _win.Position;
+        _win.Hide();
+        _win.Show();
+        _win.Position = at;
     }
 
     public static bool Diag = Environment.GetEnvironmentVariable("CONVERTINO_DEBUG") == "1";
@@ -507,7 +526,7 @@ public sealed class OverlayController
         // a pasted picture moves from temp into Pictures/Convertino only now, when a petal uses it
         var files = offer?.Use() ?? _files;
         var where = new ScreenPoint(_rect.X + _rect.Width / 2, _rect.Y + _rect.Height / 2);
-        Under?.Close();
+        Under?.Release(_win);
         _state = State.Leaving;
         _seedTimeout.Stop();
         int session = _session;

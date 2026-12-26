@@ -71,6 +71,7 @@ public sealed class DropTab
             Topmost = true, ShowInTaskbar = false, ShowActivated = false, Focusable = false, CanResize = false, Width = W, Height = H, Title = "Convertino drop tab",
             Content = new Panel { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)), Children = { face } },
         };
+        w.Tag = this;
         ToolTip.SetTip(face, L.T("Drag files here for the flower · click for the panel"));
         DragDrop.SetAllowDrop(w, true);
         w.AddHandler(DragDrop.DragEnterEvent, (_, e) =>

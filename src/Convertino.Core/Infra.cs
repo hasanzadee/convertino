@@ -31,15 +31,8 @@ public static class Paths
 
     public static string Settings => Path.Combine(AppData, "settings.json");
     public static string LogFile => Path.Combine(AppData, "convertino.log");
-    public static string Temp
-    {
-        get
-        {
-            var d = Path.Combine(Path.GetTempPath(), "convertino");
-            Directory.CreateDirectory(d);
-            return d;
-        }
-    }
+    /// <summary>Working files, in a folder of this user's own (<see cref="Services.OwnFolder"/>).</summary>
+    public static string Temp => Services.OwnFolder.Temp();
 
     /// <summary>"dir/name.ext", or "dir/name (2).ext" … if taken.</summary>
     public static string Unique(string dir, string baseName, string ext)

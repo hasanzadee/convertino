@@ -445,6 +445,8 @@ public sealed class ShelfWindow : HandyWindow
     static ShelfWindow? _open;
     /// <summary>Opens the flower for these files (set by the app).</summary>
     public static Action<IReadOnlyList<string>>? Flower { get; set; }
+    /// <summary>Files were dropped here that a Flatpak can't see.</summary>
+    public static Action<IReadOnlyList<string>>? Unseen { get; set; }
 
     readonly StackPanel _rows = new();
     readonly TextBlock _count = Text("", 12, dim: true), _hint = Para(HandyText.ShelfHint, 12);
@@ -535,7 +537,12 @@ public sealed class ShelfWindow : HandyWindow
         AddHandler(DragDrop.DropEvent, (_, e) =>
         {
             _zone.BorderBrush = Brushes.Transparent;
-            if (!_dragging && FilesOf(e) is { Count: > 0 } f) Shelf.Add(f);
+            if (!_dragging && FilesOf(e) is { Count: > 0 } f)
+            {
+                f = [.. f.Select(Package.RealPath)];
+                if (Package.Hidden(f) is { Count: > 0 } hidden) Unseen?.Invoke(hidden);
+                Shelf.Add(f.Where(p => File.Exists(p) || Directory.Exists(p)).Except(Package.Hidden(f)).ToList());
+            }
             e.Handled = true;
         });
         void Changed() => Dispatcher.UIThread.Post(Fill);

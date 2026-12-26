@@ -1,5 +1,7 @@
 # Convertino as a Flatpak. packaging/linux/make-flatpak.sh builds it from this checkout; for Flathub replace the last
-# source of the last module by "type: git" with the release's tag and commit.
+# source of the last module by "type: git" with the release's tag and commit, and add this to its build-commands, so that the
+# app says "flatpak update" instead of "download the new file" (a copy installed from our file has no address to update from):
+#   - echo store > ${FLATPAK_DEST}/lib/convertino/package
 #
 # What it may do, and why:
 #   x11 + ipc     the windows (through XWayland on Wayland: a drop tab at the edge is something plain Wayland has no way to ask for)

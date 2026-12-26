@@ -5,6 +5,7 @@
 HERE="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 MARK="# made by Convertino.AppImage --add-to-menu"
+ID=io.github.hasanzadee.Convertino
 
 files() {
   echo "$DATA/applications/convertino.desktop"
@@ -13,13 +14,20 @@ files() {
   echo "$DATA/nautilus/scripts/Convertino"
 }
 
+# a file of that name which --add-to-menu didn't make: the user's own, or install.sh's. It stays as it is
+foreign() { { [ -e "$1" ] || [ -L "$1" ]; } && ! grep -qsF "$MARK" "$1"; }
+
 remove() {
-  # only what this option made: install.sh puts files of the same names there
   files | while IFS= read -r f; do
     if grep -qsF "$MARK" "$f"; then rm -f "$f"; fi
   done
-  if [ ! -e "$DATA/applications/convertino.desktop" ] && [ ! -e "$DATA/convertino/convertino" ]; then
-    for s in 64 128 256 512; do rm -f "$DATA/icons/hicolor/${s}x$s/apps/convertino.png"; done
+  # the hidden entry the app writes for the desktop's shortcuts, when it is for this file
+  if [ -n "${APPIMAGE:-}" ] && grep -qsxF "TryExec=$APPIMAGE" "$DATA/applications/$ID.desktop"; then rm -f "$DATA/applications/$ID.desktop"; fi
+  if [ ! -e "$DATA/applications/convertino.desktop" ]; then
+    for s in 64 128 256 512; do
+      i="icons/hicolor/${s}x$s/apps/convertino.png"
+      if cmp -s "$HERE/usr/share/$i" "$DATA/$i"; then rm -f "$DATA/$i"; fi
+    done
   fi
 }
 
@@ -31,18 +39,28 @@ case "${1:-}" in
     fi
     case "$APPIMAGE" in *[\"\`\$\\%]*|*"
 "*) echo "please rename the file or its folder: a menu entry can't hold the characters in $APPIMAGE" >&2; exit 1;; esac
+    T="$(mktemp -d)" || exit 1
+    trap 'rm -rf "$T"' EXIT
     remove
-    files | while IFS= read -r f; do mkdir -p "$(dirname "$f")"; done
-    { sed "s|^Exec=.*|Exec=\"@FILE@\" %F|; s|^\[Desktop Entry\]|&\nTryExec=@FILE@|" "$HERE/usr/share/applications/convertino.desktop"; echo "$MARK"; } > "$DATA/applications/convertino.desktop"
-    printf '%s\n[Nemo Action]\nName=Convertino\nComment=Convert or edit with Convertino\nExec="@FILE@" menu %%F\nIcon-Name=convertino\nSelection=notnone\nExtensions=any;\n' "$MARK" > "$DATA/nemo/actions/convertino.nemo_action"
-    printf '%s\n[Desktop Entry]\nType=Service\nMimeType=all/allfiles;inode/directory;\nActions=convertino\nX-KDE-Priority=TopLevel\n\n[Desktop Action convertino]\nName=Convertino…\nIcon=convertino\nExec="@FILE@" menu %%F\n' "$MARK" > "$DATA/kio/servicemenus/convertino.desktop"
-    printf '#!/bin/sh\n%s\nIFS="\n"\nset -f\nexec "@FILE@" menu $NAUTILUS_SCRIPT_SELECTED_FILE_PATHS\n' "$MARK" > "$DATA/nautilus/scripts/Convertino"
-    files | while IFS= read -r f; do
+    n=0
+    { sed "s|^Exec=.*|Exec=\"@FILE@\" %F|; s|^\[Desktop Entry\]|&\nTryExec=@FILE@|" "$HERE/usr/share/applications/convertino.desktop"; echo "$MARK"; } > "$T/1"
+    printf '%s\n[Nemo Action]\nName=Convertino\nComment=Convert or edit with Convertino\nExec="@FILE@" menu %%F\nIcon-Name=convertino\nSelection=notnone\nExtensions=any;\n' "$MARK" > "$T/2"
+    printf '%s\n[Desktop Entry]\nType=Service\nMimeType=all/allfiles;inode/directory;\nActions=convertino\nX-KDE-Priority=TopLevel\n\n[Desktop Action convertino]\nName=Convertino…\nIcon=convertino\nExec="@FILE@" menu %%F\n' "$MARK" > "$T/3"
+    printf '#!/bin/sh\n%s\nIFS="\n"\nset -f\nexec "@FILE@" menu $NAUTILUS_SCRIPT_SELECTED_FILE_PATHS\n' "$MARK" > "$T/4"
+    chmod 755 "$T/3" "$T/4"
+    files | { while IFS= read -r f; do
+      n=$((n + 1))
+      if foreign "$f"; then echo "left as it is, it isn't from this option: $f" >&2; continue; fi
+      mkdir -p "$(dirname "$f")"
       # the path goes in as plain text, whatever it holds
-      FILE="$APPIMAGE" awk '{ while ((i = index($0, "@FILE@")) > 0) $0 = substr($0, 1, i - 1) ENVIRON["FILE"] substr($0, i + 6); print }' "$f" > "$f.new" && mv "$f.new" "$f"
+      FILE="$APPIMAGE" awk '{ while ((i = index($0, "@FILE@")) > 0) $0 = substr($0, 1, i - 1) ENVIRON["FILE"] substr($0, i + 6); print }' "$T/$n" > "$T/new" && cp "$T/new" "$f" || exit 1
+      [ "$n" -lt 3 ] || chmod 755 "$f"
+    done; } || exit 1
+    for s in 64 128 256 512; do
+      i="icons/hicolor/${s}x$s/apps/convertino.png"
+      if [ ! -e "$DATA/$i" ]; then mkdir -p "$DATA/icons/hicolor/${s}x$s/apps"; cp "$HERE/usr/share/$i" "$DATA/$i"; fi
     done
-    chmod 755 "$DATA/kio/servicemenus/convertino.desktop" "$DATA/nautilus/scripts/Convertino"
-    for s in 64 128 256 512; do mkdir -p "$DATA/icons/hicolor/${s}x$s/apps"; cp "$HERE/usr/share/icons/hicolor/${s}x$s/apps/convertino.png" "$DATA/icons/hicolor/${s}x$s/apps/"; done
+    if foreign "$DATA/applications/convertino.desktop"; then echo "The menu already had a Convertino of its own; the rest is added." >&2; exit 1; fi
     if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database "$DATA/applications" >/dev/null 2>&1; fi
     echo "Convertino is in the menu, started from $APPIMAGE (after moving the file, do this again)."
     exit 0;;

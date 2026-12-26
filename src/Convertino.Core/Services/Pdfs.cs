@@ -220,7 +220,7 @@ public static class Pdfs
                 var src = job.Inputs[i];
                 if (Kinds.Of(src) == Kind.Image)
                 {
-                    var tmp = Path.Combine(Path.GetTempPath(), $"petal-{Guid.NewGuid():N}.pdf");
+                    var tmp = Path.Combine(Paths.Temp, $"petal-{Guid.NewGuid():N}.pdf");
                     WriteImagesPdf([src], tmp, job);
                     using (var imp = PdfSafe.Open(tmp, PdfDocumentOpenMode.Import))
                         foreach (var p in imp.Pages) output.AddPage(p);

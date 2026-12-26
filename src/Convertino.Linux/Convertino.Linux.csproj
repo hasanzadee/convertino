@@ -27,6 +27,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- goes wherever libpdfium.so goes: tarball, .deb, AppImage, Flatpak -->
+    <None Include="..\..\packaging\linux\notices\PDFium.txt" Link="licenses\PDFium.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Convertino.Core\Convertino.Core.csproj" />
   </ItemGroup>
 
