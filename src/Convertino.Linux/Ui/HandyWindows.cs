@@ -24,6 +24,8 @@ public static class HandyHost
     {
         "rename" => Rename,
         "phone" => Phone,
+        "do" => DoIt,
+        "ask" => Ask,
         "shelf" => job =>
         {
             Shelf.Add(job.Inputs);
@@ -44,6 +46,26 @@ public static class HandyHost
         // never in job.Outputs: these are the user's own files, and a cancelled job deletes its outputs
         job.Title = L.N(w.Renamed, "{0} file renamed", "{0} files renamed");
         job.Summary = L.T("Undo is in the panel and in this petal");
+    }
+
+    /// <summary>The steps run as any petal does, with a card that shows progress and can cancel.</summary>
+    static async Task DoIt(Job job)
+    {
+        var w = new DoWindow(job.Inputs);
+        w.Show();
+        w.Activate();
+        await w.Done;
+        job.Silent = true;
+        if (w.Result is { } plan) _ = Jobs.Start(Services.DoIt.Petal(plan, job.Inputs), job.Inputs, job.Where);
+    }
+
+    static async Task Ask(Job job)
+    {
+        var w = new AskWindow(job.Inputs[0]);
+        w.Show();
+        w.Activate();
+        await w.Done;
+        job.Silent = true;
     }
 
     static async Task Phone(Job job)

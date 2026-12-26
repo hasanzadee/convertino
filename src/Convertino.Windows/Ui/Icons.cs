@@ -24,6 +24,8 @@ public static class Icons
         ["recipe"] = "\uE945", ["terminal"] = "\uE756",
         // files as they are: rename, to the phone, the shelf; plugins
         ["rename"] = "\uE8AC", ["phone"] = "\uE8EA", ["shelf"] = "\uE7B8", ["plugin"] = "\uEA86",
+        // the assistant
+        ["wand"] = "\uEA80", ["ask"] = "\uE8F2", ["receipt"] = "\uE9F9",
         // drops out of a browser
         ["download"] = "\uE896",
         // size targets, speech and sound

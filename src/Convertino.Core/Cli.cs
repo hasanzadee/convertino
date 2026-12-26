@@ -15,7 +15,7 @@ public static class Cli
     public static readonly string Version = typeof(Cli).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
     public static bool IsCommand(string[] args) =>
-        args.Length > 0 && args[0] is "convert" or "run" or "pdf" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "rename" or "send" or "receive" or "plugin" or "petals" or "queue" or "lang-check" or "media" or "translate" or "speak" or "photo-selftest" or "record-selftest" or "update" or "--help" or "-h" or "help" or "--version" or "-v" || AsksHelp(args);
+        args.Length > 0 && args[0] is "convert" or "run" or "pdf" or "actions" or "model" or "watch" or "preview" or "recipe" or "fetch" or "clip" or "rename" or "send" or "receive" or "plugin" or "petals" or "queue" or "lang-check" or "media" or "translate" or "speak" or "do" or "ask" or "photo-selftest" or "record-selftest" or "update" or "--help" or "-h" or "help" or "--version" or "-v" || AsksHelp(args);
 
     /// <summary>--help after a command explains it and does nothing else, whatever else is there.</summary>
     static bool AsksHelp(string[] args) => args.Skip(1).Any(a => a is "--help" or "-h");
@@ -24,7 +24,7 @@ public static class Cli
     {
         string? usage = command switch
         {
-            "pdf" => PdfCli.Usage + PdfPagesCli.Usage, "media" => MediaCli.Usage, "translate" => TranslateCli.Usage, "speak" => SpeakCli.Usage, "recipe" => RecipeUsage, "watch" => WatchUsage,
+            "pdf" => PdfCli.Usage + PdfPagesCli.Usage, "media" => MediaCli.Usage, "translate" => TranslateCli.Usage, "speak" => SpeakCli.Usage, "do" => AssistCli.DoUsage, "ask" => AssistCli.AskUsage, "recipe" => RecipeUsage, "watch" => WatchUsage,
             "clip" => ClipUsage, "fetch" => FetchUsage, "queue" => QueueCli.Usage, "petals" => Layouts.Usage, "plugin" => Plugins.Usage, "send" or "receive" => Services.PhoneShare.Usage,
             "rename" => Services.Renames.Usage, "update" => "usage: convertino update [--check]   install the latest release (--check: only look)" + (Package.HowToUpdate is { } how ? "\n" + how : ""), _ => null,
         };
@@ -40,7 +40,7 @@ public static class Cli
             if (AsksHelp(args)) { HelpFor(args[0], o); return 0; }
             // --out <place> for convert, run and recipe run: where results go (default: next to the original)
             string? outPlace = null;
-            if (args[0] is "convert" or "run" or "pdf" or "translate" or "speak" || args is ["recipe", "run", ..])
+            if (args[0] is "convert" or "run" or "pdf" or "translate" or "speak" or "do" || args is ["recipe", "run", ..])
             {
                 int at = Array.IndexOf(args, "--out");
                 if (at > 0)
@@ -114,6 +114,10 @@ public static class Cli
                     return await MediaCli.Run(args.Skip(1).ToArray(), o);
                 case "translate":
                     return await TranslateCli.Run(args[1..], o, outPlace);
+                case "do":
+                    return await AssistCli.Do(args[1..], o, outPlace);
+                case "ask":
+                    return await AssistCli.Ask(args[1..], o);
                 case "record-selftest": return await RecordTest.Run(args[1..]);
                 case "speak":
                     return await SpeakCli.Run(args[1..], o, outPlace);
@@ -530,6 +534,8 @@ public static class Cli
               convertino run fit-20 <files…>               make a video, photo or PDF fit into 20 MB (any number)
               convertino media trim|speech|join …          cut, transcribe or join videos ("convertino media" for the options)
               convertino translate <files…> --to ru [--as pdf]   the same file in another language ("convertino translate --help")
+              convertino do "under 5 MB, as a PDF" <files…>   say what you want, see the steps, run them ("convertino do --help")
+              convertino ask <file> "question"   an answer from a document, with its place ("convertino ask --help")
               convertino speak <files…> [--to mp3]              a document, book, page or subtitles read aloud into a sound file ("convertino speak --help")
               convertino rename <files…> --pattern "{"{taken}_{n:3}"}" new names for many files; shows them first, --apply does it, --undo takes it back
               convertino send <files…>                     a QR code and address to fetch these files with a phone on the same Wi-Fi
@@ -565,7 +571,13 @@ public static class Cli
         if (!m.Supported) { o.WriteLine($"{m.For} isn't available on this Mac (ONNX Runtime has no Intel-Mac build) - it needs Apple silicon."); return 2; }
         if (verb == "status") { o.WriteLine(m.Installed ? $"installed: {m.Path}" : $"not installed - run: convertino model install {m.Id}"); return 0; }
         if (verb == "remove") { Services.Models.Remove(m); o.WriteLine("removed"); return 0; }
-        if (m.Installed) { o.WriteLine($"already installed: {m.Path}"); return 0; }
+        if (m.Installed)
+        {
+            // "install" is what one tries when a model stopped working, so look whether it is still whole
+            if (await Task.Run(() => Services.Models.Whole(m))) { if (m.Id == Llama.Runtime) Llama.Forget(); o.WriteLine($"already installed, checked: {m.Path}"); return 0; }
+            o.WriteLine("the file is damaged: downloading it again");
+            Services.Models.Remove(m);
+        }
         o.WriteLine($"Downloading {m.Name}, {Paths.HumanSize(m.Size)}...");
         int last = -1;
         using var stop = new CancellationTokenSource();

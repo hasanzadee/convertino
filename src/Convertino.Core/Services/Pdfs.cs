@@ -320,13 +320,15 @@ public static class Pdfs
 
     public static bool CanCompress => Ghostscript != null;
 
+    internal static string NoGhostscript => OperatingSystem.IsWindows()
+        ? L.En("Ghostscript not found — install it with: {0}", "winget install ArtifexSoftware.GhostScript")
+        : OperatingSystem.IsMacOS() ? L.En("Ghostscript not found — install it with: {0}", "brew install ghostscript")
+        : L.En("Ghostscript not found — install it with your package manager (e.g. sudo apt install ghostscript)");
+
     /// <summary>Re-distill with Ghostscript's /ebook preset; keeps the result only when it's really smaller.</summary>
     public static async Task Compress(Job job)
     {
-        var gs = Ghostscript ?? throw new InvalidOperationException(OperatingSystem.IsWindows()
-            ? L.En("Ghostscript not found — install it with: {0}", "winget install ArtifexSoftware.GhostScript")
-            : OperatingSystem.IsMacOS() ? L.En("Ghostscript not found — install it with: {0}", "brew install ghostscript")
-            : L.En("Ghostscript not found — install it with your package manager (e.g. sudo apt install ghostscript)"));
+        var gs = Ghostscript ?? throw new InvalidOperationException(NoGhostscript);
         long before = 0, after = 0;
         int n = job.Inputs.Count, smaller = 0;
         for (int i = 0; i < n; i++)

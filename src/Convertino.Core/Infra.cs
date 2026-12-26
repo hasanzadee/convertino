@@ -214,6 +214,8 @@ public sealed class Settings
     public Services.WatermarkLook Watermark { get; set; } = new();
     /// <summary>The Translate window: engine, languages, addresses. Keys are kept apart (<see cref="Services.Secrets"/>).</summary>
     public Services.TranslatePrefs Translate { get; set; } = new();
+    /// <summary>The assistant behind "Do it", "Data to Excel" and "Ask".</summary>
+    public Services.AssistantPrefs Assistant { get; set; } = new();
     /// <summary>The Read aloud window: voices, speed, format.</summary>
     public Services.SpeakPrefs Speak { get; set; } = new();
     public Services.RecordPrefs Record { get; set; } = new();

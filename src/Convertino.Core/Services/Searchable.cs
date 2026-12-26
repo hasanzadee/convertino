@@ -71,7 +71,7 @@ public static class Searchable
     static Task Save(PdfDocument doc, Layer layer, string dst, CancellationToken ct) => Task.Run(() => { layer.Finish(); doc.Keep(dst); }, ct);
 
     /// <summary>Real text on the page. A stamp or a page number over a scan of the whole page doesn't count.</summary>
-    static bool HasText(UglyToad.PdfPig.PdfDocument doc, int no)
+    internal static bool HasText(UglyToad.PdfPig.PdfDocument doc, int no)
     {
         try
         {

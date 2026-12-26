@@ -22,21 +22,23 @@ public static class WinOcr
         var results = await Task.WhenAll(engines.Select(async e => (e.tag, r: await e.engine.RecognizeAsync(bmp))));
         OcrResult? best = null;
         double bestScore = -1;
+        var all = new List<OcrResult>();
         foreach (var (tag, r) in results)
         {
             var text = string.Join("\n", r.Lines.Select(l => l.Text));
             double score = Ocr.Score(text, tag);
-            if (score <= bestScore) continue;
-            bestScore = score;
-            best = new OcrResult(text,
+            var one = new OcrResult(text,
                 r.Lines.Select(l => Scale(Union(l.Words.Select(w => w.BoundingRect)), k)).ToList(),
                 r.Lines.SelectMany(l => l.Words).Select(w => Scale(ToRect(w.BoundingRect), k)).ToList())
             {
                 Said = [.. r.Lines.SelectMany((l, i) => l.Words.Select(w => (w.Text, i)))],
                 Angle = r.TextAngle ?? 0,
             };
+            all.Add(one);
+            if (score <= bestScore) continue;
+            (bestScore, best) = (score, one);
         }
-        return best!;
+        return best! with { Others = [.. all.Where(o => o != best)] };
     }
 
     static byte[] FitForEngine(byte[] bytes, out double k)

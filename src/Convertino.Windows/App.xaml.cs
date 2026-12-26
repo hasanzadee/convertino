@@ -154,6 +154,18 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 2 && e.Args[0] == "--assist-snapshot")
+        {
+            Settings.Load();
+            L.Use(Settings.Current.Language);
+            Theme.Apply(e.Args.Length > 2 ? e.Args[2] : "Mocha");
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            try { await DevAssist.Shots(System.IO.Path.GetFullPath(e.Args[1])); }
+            catch (Exception ex) { Log.Error("DEV assist", ex); }
+            Shutdown();
+            return;
+        }
+
         if (e.Args.Length >= 2 && e.Args[0] == "--snapshot")
         {
             Settings.Load();
@@ -301,6 +313,7 @@ public partial class App : Application
         Log.Info($"Convertino {Cli.Version} starting{(Packaged.Is ? " (Store)" : "")}");
         Images.WarmUp();
         Task.Run(Renames.Recover); // a rename the power cut in half
+        _ = Task.Run(Services.Llama.Sweep); // a model left running when the app was killed
         _ = Task.Run(() => { HalfMade.Sweep(); Recordings.Recover((title, text) => Dispatcher.BeginInvoke(() => Shortcuts.Card(title, text, "record"))); }); // a recording it cut short
 
         _input = new GlobalInput(Dispatcher);
