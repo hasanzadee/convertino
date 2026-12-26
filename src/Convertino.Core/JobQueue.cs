@@ -86,11 +86,20 @@ public static class JobQueue
         kind is Kind.Video or Kind.Word or Kind.Slides || id is "cutout" or "upscale2" or "upscale4" or "blurfaces" or "searchable" or "denoise" or "cleanvoice" or "vocals" or "to-srt" or "to-vtt"
         || id == "to-pdf" || kind is Kind.Audio && id == "to-txt" || id.StartsWith("recipe-", StringComparison.Ordinal);
 
+    /// <summary>
+    /// Small texts turned into other texts by our own code. The conversion is nothing; what takes time is waiting for the disk to
+    /// say that each result is really there, and many can wait at once.
+    /// </summary>
+    static bool Light(Kind kind, string id, IReadOnlyList<BatchFile> files) =>
+        (id is "utf8" or "lf" or "crlf" or "pretty" or "minify" || id is "to-json" or "to-jsonl" or "to-yaml" or "to-toml" or "to-xml" or "to-csv" && files.All(f => kind == Kind.Data || Kinds.Ext(f.Path) is "csv" or "tsv"))
+        && files.All(f => f.Size <= 1 << 20);
+
     /// <summary>How many files of this petal run at once: pictures on half the processor, sound a few, the rest one by one.</summary>
-    internal static int Slots(Kind kind, string id)
+    internal static int Slots(Kind kind, string id, IReadOnlyList<BatchFile> files)
     {
         if (int.TryParse(Environment.GetEnvironmentVariable("CONVERTINO_QUEUE_SLOTS"), out var n) && n > 0) return n;
         if (Heavy(kind, id)) return 1;
+        if (Light(kind, id, files)) return Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
         // these encoders use many threads (and much memory) for one picture already
         if (kind == Kind.Image && id is "to-avif" or "to-heic" or "to-jxl") return Math.Clamp(Environment.ProcessorCount / 5, 1, 3);
         return kind switch { Kind.Image => Math.Clamp(Environment.ProcessorCount / 2, 1, 8), Kind.Audio => Math.Clamp(Environment.ProcessorCount / 4, 1, 4), _ => 1 };

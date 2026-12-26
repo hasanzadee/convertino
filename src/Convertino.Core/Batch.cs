@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using System.Threading.Channels;
 using Convertino.Services;
 using ImageMagick;
+using Microsoft.Win32.SafeHandles;
 
 namespace Convertino;
 
@@ -80,7 +81,8 @@ public sealed class BatchFile
 }
 
 /// <summary>From its hidden name in the target folder to its own one; written down when it's whole under the first, with what's in it.</summary>
-sealed record Move(string Part, string To, string Print, long Time);
+/// <param name="Held">The time of the empty file we put under the name, on a drive that needs one (<see cref="Landing.Rename"/>); 0: none.</param>
+sealed record Move(string Part, string To, string Print, long Time, long Held = 0);
 
 /// <summary>
 /// One petal over many files, each a job of its own. Files are read where they are; what a job makes goes to a private
@@ -118,6 +120,7 @@ public sealed class Batch
     readonly object _gate = new();
     readonly SemaphoreSlim _placing = new(1, 1), _asking = new(1, 1);
     readonly Dictionary<string, bool> _answers = [];
+    readonly HashSet<string> _names = new(StringComparer.OrdinalIgnoreCase); // chosen for results that are on their way
     // time left: only while it runs
     long _since;
     double _sinceDone;
@@ -245,15 +248,37 @@ public sealed class Batch
         catch (Exception ex) when (!sure && ex is IOException or UnauthorizedAccessException) { Log.Error($"queue {Id}: journal", ex); }
     }
 
+    readonly object _flushing = new();
+    long _written, _flushed, _lost; // lines
+    SafeFileHandle? _disk;
+
     void Append(byte[] line, bool sure)
     {
+        long mine;
+        SafeFileHandle disk;
         lock (_gate)
         {
             if (_journal == null)
+            {
                 _journal = Landing.PrivateFile(FileOf(Id, ".log"), FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                _disk = _journal.SafeFileHandle;
+            }
             // in one piece, and an end before it too: the line before may have been cut, by a crash or a full disk
             _journal.Write([(byte)'\n', .. line, (byte)'\n']);
-            if (sure) _journal.Flush(true);
+            mine = ++_written;
+            disk = _disk!;
+        }
+        if (!sure) return;
+        // files that get here together share one: whoever comes first flushes for all that is written by then, the others find it done
+        lock (_flushing)
+        {
+            if (_flushed >= mine) return;
+            if (_lost >= mine) throw new IOException("the journal couldn't be written"); // Linux reports a failed flush once, to whoever asked
+            long upTo;
+            lock (_gate) upTo = _written;
+            try { RandomAccess.FlushToDisk(disk); }
+            catch { _lost = upTo; throw; }
+            _flushed = upTo;
         }
     }
 
@@ -280,13 +305,13 @@ public sealed class Batch
             }
             if (i < 0 || i >= Files.Count) continue;
             var file = Files[i];
-            file.Moving = e.Say == "moving" ? e.To?.Where(m => m is { Part: not null, To: not null, Print: not null }).ToList() : null;
+            file.Moving = e.Say == "moving" && e.To?.TrueForAll(m => m is { Print: not null } && Sane(m.Part) && Sane(m.To)) == true ? e.To : null;
             if (e.Say == "start") { if (!file.Begun) file.Deaths++; file.Begun = true; continue; }
             if (e.Say == "back") { if (file.Begun) file.Deaths--; file.Begun = false; continue; }
             if (e.Say != "moving") { file.Deaths = 0; file.Begun = false; }
             switch (e.Say)
             {
-                case "done": file.State = FileState.Done; file.Outs = [.. (e.Out ?? []).Where(o => o is { Path: not null, Print: not null })]; break;
+                case "done": file.State = FileState.Done; file.Outs = [.. (e.Out ?? []).Where(o => o is { Print: not null } && Sane(o.Path))]; break;
                 case "nothing": file.State = FileState.Nothing; file.Why = e.Why; break;
                 case "failed": file.State = FileState.Failed; file.Why = e.Why; break;
                 case "again": file.State = FileState.Waiting; file.Why = null; if (e.Size is { } s) file.Size = s; if (e.Time is { } t) file.Time = t; break;
@@ -310,10 +335,16 @@ public sealed class Batch
     /// </summary>
     static bool In(string folder, string path) => Path.IsPathFullyQualified(path) && string.Equals(Path.GetFullPath(path), path, Names) && Path.GetDirectoryName(path) is { } dir && string.Equals(dir, folder, Names);
 
+    /// <summary>A path the system can be asked about at all.</summary>
+    static bool Sane(string? path) => Path.IsPathFullyQualified(path ?? "") && !path!.Contains('\0');
+
+    /// <summary>One of the files the batch was given, or a folder one is in: never ours, whatever the list says.</summary>
+    bool IsSource(string path) => Files.Exists(f => string.Equals(f.Path, path, Names) || f.Path.StartsWith(path + Path.DirectorySeparatorChar, Names));
+
     bool Ours(BatchFile f, Move m)
     {
         var target = TargetOf(f);
-        return In(target, m.Part) && In(target, m.To) && HalfOf(Path.GetFileName(m.Part), Id) == f.Index && HalfOf(Path.GetFileName(m.To), Id) == null;
+        return In(target, m.Part) && In(target, m.To) && HalfOf(Path.GetFileName(m.Part), Id) == f.Index && HalfOf(Path.GetFileName(m.To), Id) == null && !IsSource(m.To);
     }
 
     /// <summary>The file a hidden half belongs to, by its name: ".convertino-&lt;id&gt;-&lt;file&gt;-&lt;number&gt;.part".</summary>
@@ -332,15 +363,15 @@ public sealed class Batch
             {
                 foreach (var m in moves.Where(m => File.Exists(m.To) && Landing.Is(m.Part, m.Print, m.Time)))
                     // both names there: a drive without the atomic rename takes two steps (Landing.Rename), and was cut between them
-                    if (Landing.Is(m.To, m.Print, m.Time)) Landing.Remove(m.Part);
-                    else if (!OperatingSystem.IsWindows() && new FileInfo(m.To) is { Length: 0, LinkTarget: null }) Landing.Remove(m.To);
+                    if (Landing.Is(m.To, m.Print, m.Time, exact: true)) Landing.Remove(m.Part);
+                    else if (m.Held != 0 && new FileInfo(m.To) is { Length: 0, LinkTarget: null } && Landing.TimeOf(m.To) == m.Held) Landing.Remove(m.To); // an empty one of somebody else's stays
                 var here = moves.Where(m => !Landing.Exists(m.Part) && Landing.Is(m.To, m.Print, m.Time)).ToList();
                 if (moves.All(m => here.Contains(m) || Landing.Is(m.Part, m.Print, m.Time)))
                 {
                     Finish(f, moves, here);
                     f.State = FileState.Done;
                 }
-                else foreach (var m in here) Landing.Remove(m.To);
+                else foreach (var m in here) if (Landing.Is(m.To, m.Print, m.Time, exact: true)) Landing.Remove(m.To);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error($"queue {Id}: {f.Path}", ex); }
         }
@@ -413,7 +444,7 @@ public sealed class Batch
         Changed?.Invoke();
         Log.Info($"queue {Id}: {Info.Action}, {Left} of {Files.Count} to do");
 
-        int slots = JobQueue.Slots(_kind, Info.Action), together = JobQueue.Together(_kind, Info.Action);
+        int slots = JobQueue.Slots(_kind, Info.Action, Files), together = JobQueue.Together(_kind, Info.Action);
         long room = Room, used = 0;
         int most = 0;
         bool alone = false;
@@ -605,6 +636,7 @@ public sealed class Batch
         var others = new List<Made>();
         var parts = new List<string>();
         var moves = new List<Move>();
+        var names = new List<string>();
         try
         {
             foreach (var m in made)
@@ -618,13 +650,14 @@ public sealed class Batch
                 Landing.Remove(m);
             }
             Crash("copied");
+            lock (_names)
+                for (int k = 0; k < moves.Count; k++) moves[k] = moves[k] with { To = Free(target, moves[k].To, Directory.Exists(moves[k].Part), _names) };
+            names.AddRange(moves.Select(m => m.To));
+            if (moves.Count > 0) Write(new() { Say = "moving", Index = f.Index, To = moves }, sure: true);
+            Crash("staged");
             await _placing.WaitAsync();
             try
             {
-                var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                for (int k = 0; k < moves.Count; k++) moves[k] = moves[k] with { To = Free(target, moves[k].To, Directory.Exists(moves[k].Part), taken) };
-                if (moves.Count > 0) Write(new() { Say = "moving", Index = f.Index, To = moves }, sure: true);
-                Crash("staged");
                 var here = new List<Move>();
                 try { Finish(f, moves, here, others); }
                 catch { foreach (var m in here) Landing.Remove(m.To); throw; } // a result in pieces is none
@@ -637,20 +670,32 @@ public sealed class Batch
             if (ex is OperationCanceledException && _cts.IsCancellationRequested) return;
             throw;
         }
+        finally { lock (_names) _names.ExceptWith(names); }
         Turn_(f, FileState.Done, null);
     }
 
     /// <summary>Give the pieces their names; <paramref name="here"/> has the ones that have it already, and gets the others.</summary>
     void Finish(BatchFile f, List<Move> moves, List<Move> here, List<Made>? others = null)
     {
-        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int k = 0; k < moves.Count; k++)
         {
             if (here.Contains(moves[k])) continue;
-            while (!Landing.Rename(moves[k].Part, moves[k].To))
+            int at = k;
+            void Held()
+            {
+                moves[at] = moves[at] with { Held = Landing.TimeOf(moves[at].To) };
+                Write(new() { Say = "moving", Index = f.Index, To = moves }, sure: true);
+                Crash("held");
+            }
+            while (!Landing.Rename(moves[k].Part, moves[k].To, Held))
             {
                 // somebody else took the name in between
-                moves[k] = moves[k] with { To = Free(TargetOf(f), moves[k].To, Directory.Exists(moves[k].Part), taken) };
+                lock (_names)
+                {
+                    var next = Free(TargetOf(f), moves[k].To, Directory.Exists(moves[k].Part), _names);
+                    moves[k] = moves[k] with { To = next, Held = 0 };
+                    // stays taken until the batch ends: only a number is lost
+                }
                 Write(new() { Say = "moving", Index = f.Index, To = moves }, sure: true);
             }
             here.Add(moves[k]);
@@ -801,7 +846,7 @@ public sealed class Batch
     {
         foreach (var f in Files)
             foreach (var o in f.Outs)
-                if (In(TargetOf(f), o.Path) && Files.TrueForAll(x => !string.Equals(x.Path, o.Path, Names)) && Landing.Is(o.Path, o.Print, o.Time)) Landing.Remove(o.Path);
+                if (In(TargetOf(f), o.Path) && !IsSource(o.Path) && Landing.Is(o.Path, o.Print, o.Time, exact: true)) Landing.Remove(o.Path);
                 else if (Landing.Exists(o.Path)) Kept.Add(o.Path);
         ResultsGone = true;
     }

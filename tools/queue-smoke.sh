@@ -243,10 +243,11 @@ import hashlib, json, os, sys
 q, name, act, lines, files = sys.argv[1], sys.argv[2], sys.argv[3], json.loads(sys.argv[4]), [os.path.abspath(f) for f in sys.argv[5:]]
 os.makedirs(q, exist_ok=True)
 ticks = lambda f: os.stat(f).st_mtime_ns // 100 + 621355968000000000
+def newest(p): return max([newest(os.path.join(p, n)) for n in os.listdir(p)] or [0]) if os.path.isdir(p) else ticks(p)
 def stamp(p):   # as Landing.Print has it, so that only the place can give a path away
     of = lambda f: hashlib.sha256(open(f, 'rb').read()).hexdigest()
     if not os.path.exists(p): return {"Print": "0" * 64, "Time": 0}
-    if os.path.isdir(p): return {"Print": "d" + hashlib.sha256(b''.join(('f/%s\0%s\n' % (n, of(os.path.join(p, n)))).encode() for n in sorted(os.listdir(p)))).hexdigest(), "Time": ticks(p)}
+    if os.path.isdir(p): return {"Print": "d" + hashlib.sha256(b''.join(('f/%s\0%s\n' % (n, of(os.path.join(p, n)))).encode() for n in sorted(os.listdir(p)))).hexdigest(), "Time": newest(p)}
     return {"Print": of(p), "Time": ticks(p)}
 for l in lines:
     for m in (l.get("to") or []) + (l.get("out") or []):
@@ -277,6 +278,18 @@ if part paths; then
         [ $verb = resume ] || { code 2 queue cancel; }
         rm -f "$P-9-0.part"; clean
     done
+    echo "== a journal that takes a source for a result, and one with empty paths"
+    for verb in resume cancel; do
+        fresh 6; H="$(native "$W/w")"; mkdir box; mv p006.png box; cp p001.png want.png
+        plant to-webp "[{\"s\":\"moving\",\"i\":0,\"to\":[{\"Part\":\"$H/$P-0-0.part\",\"To\":\"$H/p001.png\"},{\"Part\":\"$H/$P-0-1.part\",\"To\":\"$H/no\"}]},
+            {\"s\":\"moving\",\"i\":1,\"to\":[{\"Part\":\"$H/$P-1-0.part\",\"To\":\"$H/box\"},{\"Part\":\"$H/$P-1-1.part\",\"To\":\"$H/no\"}]},
+            {\"s\":\"moving\",\"i\":2,\"to\":[{\"Part\":\"\",\"To\":\"\"}]}, {\"s\":\"done\",\"i\":3,\"out\":[{\"Path\":\"\"},{\"Path\":\"a\\u0000b\"}]},
+            {\"s\":\"done\",\"i\":4,\"out\":[{\"Path\":\"$H/box\"}]}]" p00[1-5].png box/p006.png
+        if [ $verb = resume ]; then code 0 queue resume; else code 0 queue cancel --delete-results; fi
+        cmp p001.png want.png || fail "queue $verb took the source"
+        [ -s box/p006.png ] || fail "queue $verb took the folder of a source"
+        clean
+    done
     echo "== a hidden half that is a link"
     fresh 6; H="$(native "$W/w")"; mkdir victim; echo precious > victim/a
     if command -v cygpath > /dev/null; then cmd //c mklink //J "$P-0-0.part" victim > /dev/null; else ln -s victim "$P-0-0.part"; fi
@@ -304,6 +317,35 @@ if part own; then
     code 0 queue cancel --delete-results
     says "doc2 (PNG)"
     is "folders left" "$(ls -d doc*PNG*)" "doc2 (PNG)"
+    echo "== a folder made again by hand"
+    rm -r doc*PNG*
+    if CONVERTINO_QUEUE_CRASH=moving:4 CONVERTINO_QUEUE_SLOTS=1 "$BIN" convert doc?.pdf --to png > /dev/null 2>&1; then fail "it should have died"; fi
+    rm -r "doc2 (PNG)"; "$BIN" convert doc2.pdf --to png > /dev/null
+    code 0 queue cancel --delete-results
+    says "doc2 (PNG)"
+    is "folders left" "$(ls -d doc*PNG*)" "doc2 (PNG)"
+    echo "== an empty file somebody put under a result's name"
+    for way in atomic link reserve; do
+        if command -v cygpath > /dev/null && [ $way != atomic ]; then continue; fi
+        fresh 6; [ $way = atomic ] || export CONVERTINO_QUEUE_RENAME=$way
+        if CONVERTINO_QUEUE_CRASH=staged:3 CONVERTINO_QUEUE_SLOTS=1 "$BIN" convert ./*.png --to webp > /dev/null 2>&1; then fail "it should have died"; fi
+        : > p003.webp
+        code 0 queue resume
+        [ -e p003.webp ] && [ ! -s p003.webp ] && [ -s "p003 (2).webp" ] || fail "the empty file was taken ($way)"
+        is "webp files" "$(count '\.webp$')" 7
+        clean
+    done
+    if ! command -v cygpath > /dev/null; then
+        echo "== our own empty file, where a name is taken in two steps"
+        fresh 6
+        if CONVERTINO_QUEUE_CRASH=held:3 CONVERTINO_QUEUE_SLOTS=1 "$BIN" convert ./*.png --to webp > /dev/null 2>&1; then fail "it should have died"; fi
+        [ -e p003.webp ] && [ ! -s p003.webp ] || fail "nothing held the name"
+        code 0 queue resume
+        is "webp files" "$(count '\.webp$')" 6
+        [ -s p003.webp ] || fail "p003.webp is empty"
+        clean
+    fi
+    unset CONVERTINO_QUEUE_RENAME
 fi
 
 if part rights; then
@@ -366,6 +408,19 @@ if part crasher; then
     plant to-webp '[{"s":"start","i":0},{"s":"stopped"},{"s":"start","i":0},{"s":"stopped"}]' p00?.png
     code 0 queue resume
     is "results" "$(count '\.webp$')" 6
+fi
+
+if part small; then
+    echo "== many small texts at once, cut and gone on with"
+    for at in staged:20 half:20 moved:20; do
+        fresh 1; for i in $(seq 60); do echo "{\"a\": $i}" > "t$i.json"; echo "{\"b\": $i}" > "t$i.yaml"; done
+        if CONVERTINO_QUEUE_CRASH=$at "$BIN" convert ./*.json --to yaml > /dev/null 2>&1; then fail "it should have died"; fi
+        code 0 queue resume
+        is "results after $at" "$(count ' (2)\.yaml$')" 60
+        is "duplicates" "$(count '(3)')" 0
+        for i in $(seq 60); do grep -q "a: $i\b" "t$i (2).yaml" && grep -q '"b"' "t$i.yaml" || fail "t$i is wrong"; done
+        clean
+    done
 fi
 
 if part memory; then
