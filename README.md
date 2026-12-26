@@ -29,7 +29,7 @@ Converting a file usually means opening an app, finding *Export…*, picking a f
 
 - **No windows to open.** The flower appears where your cursor is, and only while you drag.
 - **Nothing to configure.** The output goes beside the source (`photo.heic` → `photo.jpg`), never overwriting anything.
-- **Offline.** Every conversion, OCR and the AI models run on your machine. Only translation can use an online service, if you choose one.
+- **Offline.** Every conversion, OCR and the AI models run on your machine. Only translation, the assistant petals and the time stamp of a signature can use a server, if you choose one.
 - **Fast.** Most image conversions finish in under 100 ms. Long jobs (video, office documents) show a progress card you can cancel.
 
 ## Highlights
@@ -60,20 +60,28 @@ Converting a file usually means opening an app, finding *Export…*, picking a f
 | ✂️ **Video** | **Trim** on a timeline, **Join**, **Burn in** subtitles, **9:16** for Reels and TikTok |
 | 🎙 **Speech & sound** | Speech → TXT / SRT / VTT with Whisper, offline; **Denoise**, **Clean voice**, vocals and music apart |
 | 🌐 **Translate** | Word, Excel, PowerPoint, OpenDocument, PDF, HTML, Markdown, EPUB, subtitles and text into another language, with layout and formatting kept, or straight into another format. Offline, or with your own Google Cloud, DeepL, LibreTranslate or Ollama ([how](#translating)) |
+| 💬 **Do it** | Say what you want in your own words (`under 5 MB, without the GPS, as a PDF`, `в вебп и поменьше`). Convertino shows the steps first; nothing runs before you press Run. Common requests in English, Russian, Azerbaijani and Turkish need no AI model |
+| 🧮 **Data** | A photo, scan or PDF of a receipt, invoice or waybill → an Excel workbook: seller, tax number, date, totals, VAT and the lines, with sums checked and doubtful places marked. Look it over before you use the numbers |
+| ❓ **Ask** | A short summary of a document and answers to your questions, with the page and the quoted words they rest on. Needs an AI model, on your computer or on a server you choose ([how](#the-assistant)) |
+| 🔊 **Read aloud** | A document, book, web page, PDF, text or subtitles → MP3, M4A, OPUS, WAV or an M4B audiobook with chapters. The voices of your system, or better ones downloaded only if you want them ([more](#read-aloud)) |
+| 🔴 **Screen recording** | An area, a window or the whole screen as MP4 or GIF, with pause, the pointer, and on request the computer's sound and the microphone ([more](#recording-the-screen)) |
 | 🔤 **Text** | Copy text from images and scanned PDFs (Windows OCR / Apple Vision / Tesseract) |
 | 🧹 **Clean** | Strip EXIF & GPS — losslessly for JPEGs; strip PDF metadata |
 | 🗜 **Compress** | Smart image compression with the savings shown: `1.2 MB → 340 KB (−72%)` |
-| 📑 **PDF tools** | Merge, split, rotate, page numbers, cover image, extract every image at original quality, compress (with Ghostscript); **Searchable** scans, **Sign** (a picture, not a certificate), **Watermark**, **Password** / **Unlock**, **Fill in** forms, tables → XLSX |
+| 📑 **PDF tools** | Merge, split, rotate, page numbers, cover image, extract every image at original quality, compress (with Ghostscript); **Searchable** scans, **Sign** with a picture or stamp, or with a **Certificate** ([a digital signature](#digital-signatures)), **Watermark**, **Password** / **Unlock**, **Fill in** forms, tables → XLSX |
+| 🗐 **Pages of a PDF** | See every page of one or several PDFs, drag them into order, turn, delete, duplicate, add blank pages, pictures or pages of another PDF, save a selection on its own. Links, bookmarks, form fields and picture quality stay; undo and the keyboard work |
 | 🔍 **Compare** | Drop two documents together: a report with every added and removed word marked |
 | ✍️ **Rename** | Many files by a pattern (`{taken}_{n:3}`), with a live preview and Undo |
 | 📱 **To phone** | A QR code, and the phone fetches the files over your own Wi-Fi, or sends you some |
 | 🗂 **Shelf** | Collect files from several folders, then open one flower for all of them |
 | 🔎 **Search & favourites** | Type `pdf` while the flower is open; reorder, hide and star petals in the panel |
-| 🧩 **Plugins** | Petals made by other people, shown to you before they run ([docs](docs/PLUGINS.md)) |
+| 🧩 **Plugins** | Petals made by other people. A catalogue to browse, search and install from; every plugin shows its commands and waits for your yes. Nine to start with: subtitle shift, file list, folder checksums, CSV check, log digest, link tools, text tidy, sound picture, playback speed ([docs](docs/PLUGINS.md)) |
 | 📥 **Watch folders** | New files in a folder convert by themselves into its `Converted` subfolder (panel, or `convertino watch`) |
 | 🧪 **Recipes** | Chain petals into one: *Web-ready* = Full HD → WEBP → Clean, *Email PDF* = PDF → Compress, *Insta square* = Square → JPG. They get a ring of their own right after Convert; make them in the panel (one-click templates or a small builder), with `convertino recipe add` or in `recipes.json`. Only the final result lands ([how](#recipes-and-your-own-commands)) |
 | ⚙️ **Your commands** | Your own programs as petals (`optipng`, `ffmpeg`, an upload script…) with `{in}` / `{out}` placeholders, run without a shell so file names can't inject anything; they can be recipe steps too |
 | 📂 **Save results** | Next to the original, in a subfolder, or in one fixed folder, for every petal; a recipe can pick its own place |
+| 🚦 **Hundreds of files** | Drop a whole folder's worth on a petal and it becomes a queue: pause it, stop it, retry what failed. One bad file doesn't stop the rest. After a restart Convertino asks whether to go on, and files that are done aren't made twice |
+| ⚡ **Video on the graphics chip** | MP4, MOV, 720p, vertical video and burned-in subtitles use the hardware encoder when it really works on your computer, and x264 otherwise. The files come out somewhat bigger; Compress and Fit into a size always use x264. Switch it off in the panel |
 | 🗃 **Archives** | Extract ZIP · 7Z · RAR · TAR · TAR.GZ / BZ2 / XZ · GZ · BZ2 · XZ into a new folder, refusing `../` and absolute paths, skipping links and stopping decompression bombs; pack folders as ZIP · 7Z · TAR.GZ |
 | 🧰 **File tools** | Split big files into 25 / 50 / 100 MB… parts and join the `.001` back; find duplicates (an HTML report, nothing is deleted); verify a `.sha256` / `SHA256SUMS` (*Matches ✓*); copy MD5 · SHA-1 · SHA-256 · SHA-512 |
 | 🧰 **Image tools** | One tap, no questions: **Messenger** (≤ 2560 px JPEG, GPS gone), **Square** (blurred fill), **Rounded** (corners + shadow), **Palette**, **Favicon** set, **Copy** the picture itself, **Read QR** / make a **QR** from a text or link file; for several images **Contact sheet**, **Slideshow** (GIF + WEBP) and **Compare** |
@@ -174,7 +182,7 @@ On an Intel Mac Homebrew no longer has ready-made ffmpeg builds and compiles it 
 
 PDF rendering and OCR use what's built into macOS (CoreGraphics, the Vision framework), so they need nothing extra.
 
-**Permissions.** Convertino watches the mouse buttons and the trigger key by polling their state (no keyboard tap). That works without any permission (seen on a MacBook M4 with macOS 27 and in CI), and no Accessibility or Screen Recording access is needed either: the frosted glass is the system's own blur. Only *Capture an area* asks for Screen Recording, the first time you use it. If the flower doesn't open on your Mac, macOS may be holding back the Shift key: click the first-start card (or *Input Monitoring…* in the menu you get by right-clicking the menu-bar icon), switch Convertino on in *System Settings → Privacy & Security → Input Monitoring*, then quit and reopen Convertino.
+**Permissions.** Convertino watches the mouse buttons and the trigger key by polling their state (no keyboard tap). That works without any permission (seen on a MacBook M4 with macOS 27 and in CI), and no Accessibility or Screen Recording access is needed either: the frosted glass is the system's own blur. Only *Capture an area* and *Record an area* ask for Screen Recording, the first time you use them, and the microphone is asked for only when you switch it on for a recording. If the flower doesn't open on your Mac, macOS may be holding back the Shift key: click the first-start card (or *Input Monitoring…* in the menu you get by right-clicking the menu-bar icon), switch Convertino on in *System Settings → Privacy & Security → Input Monitoring*, then quit and reopen Convertino.
 
 **Gatekeeper.** Convertino isn't signed with an Apple Developer ID or notarized. `install.sh` clears the download quarantine for the copy it installs, so it opens normally. If you move `Convertino.app` somewhere yourself instead, macOS says it *can't verify* the app: click *Done*, open *System Settings → Privacy & Security*, scroll down to *"Convertino" was blocked…* and click **Open Anyway** (once). Or, in Terminal: `xattr -dr com.apple.quarantine /path/to/Convertino.app`.
 
@@ -199,8 +207,11 @@ convertino model install cutout
 | Clean voice | DeepFilterNet3 (MIT) | 8 MB |
 | Vocals and music | Spleeter (MIT) | 38 MB |
 | Translate | Firefox Translations (MPL-2.0), one for each language | 26–69 MB |
+| Read aloud: Russian and Azerbaijani | Silero v5 CIS (MIT) | 141 MB |
+| Read aloud: English | Paradee-8M (Apache-2.0) | 20 MB |
+| Do it, Data, Ask | Qwen3.5 2B / 4B (Apache-2.0), run by llama.cpp (MIT) | 1.3 / 2.6 GB |
 
-Speech: *small* is fine for the big languages; for Azerbaijani and other smaller ones take *large*. Models that run on ONNX Runtime need Apple silicon on a Mac; Whisper and Translate also run on Intel. On Linux speech needs `libgomp1`. Don't want any of it? Turn off **AI petals** in the panel.
+Speech: *small* is fine for the big languages; for Azerbaijani and other smaller ones take *large*. Models that run on ONNX Runtime need Apple silicon on a Mac; Whisper, Translate and the assistant also run on Intel, and Read aloud uses the system's voices there. On Linux speech needs `libgomp1`. Don't want any of it? Turn off **AI petals** in the panel.
 
 ## Using it
 
@@ -217,6 +228,7 @@ Speech: *small* is fine for the big languages; for Azerbaijani and other smaller
 | Right-click → **Quick Actions → Convertino** *(macOS Finder)* | Same flower for the selected files |
 | <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> (<kbd>⌃</kbd><kbd>⌥</kbd><kbd>X</kbd> on macOS) | The flower for what's on the clipboard, at the cursor — click a petal |
 | <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> (<kbd>⌃</kbd><kbd>⌥</kbd><kbd>A</kbd> on macOS) | Capture an area of the screen, then its flower where you let go |
+| <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> (<kbd>⌃</kbd><kbd>⌥</kbd><kbd>R</kbd> on macOS) | Record an area of the screen; the same keys stop it |
 | Click the result card | Open the file · folder icon reveals it · copy icon puts the result on the clipboard · × cancels a running job |
 
 The interface speaks your system's language when there's a translation for it (English otherwise). To pick another one, open **Language** in the tray panel or the tray / menu-bar menu: the panel, the menus and the next flower switch at once, no restart. The command line always speaks English.
@@ -248,18 +260,19 @@ On Windows, files dragged out of Outlook (attachments, and mails as `.msg`) open
 
 ## Clipboard & screenshots
 
-No file to drag? Two global shortcuts open the same flower anyway (on Linux, <kbd>Win</kbd> is <kbd>Super</kbd>):
+No file to drag? Three global shortcuts open the same flower anyway (on Linux, <kbd>Win</kbd> is <kbd>Super</kbd>):
 
 | Shortcut | What you get |
 |---|---|
 | <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> · macOS <kbd>⌃ Control</kbd>+<kbd>⌥ Option</kbd>+<kbd>X</kbd> | The flower for **what's on the clipboard**, at the cursor. **Files** copied in Explorer, Finder or a file manager get their usual flower — handy on Wayland or whenever drag + key is awkward. A **picture** (a copied image, a screenshot tool's output) gets the image flower. **Text** gets TXT · MD · QR, plus JSON when it is JSON and CSV for cells copied from a spreadsheet; a **link** gets a QR code first. A password copied from a password manager shows as *Hidden text · 16 chars*, never as itself. |
 | <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> · macOS <kbd>⌃ Control</kbd>+<kbd>⌥ Option</kbd>+<kbd>A</kbd> | **Capture an area**: the screens dim, drag a rectangle (its size shows live), click for the whole screen, <kbd>Esc</kbd> or right-click to cancel. Works across monitors with different scaling. The capture is saved as PNG and the image flower opens where you let go, starting with a **Quick** ring: Copy · Text (OCR to the clipboard) · Read QR · Annotate · Crop · Redact · JPG · WEBP · PDF · Cut out. |
+| <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> · macOS <kbd>⌃ Control</kbd>+<kbd>⌥ Option</kbd>+<kbd>R</kbd> | **Record an area**: drag a rectangle, click for the whole screen (<kbd>Ctrl</kbd>+click for one window on Windows and X11), then **Record**. The same shortcut stops. Saved in Videos/Convertino, and the flower opens for it. |
 
 - Captures, and pasted pictures once you pick a petal, are real files, not temp: `Pictures/Convertino/Screenshot 2026-10-20 14.32.05.png`, `Clipboard 2026-10-20 14.32.05.png` (the Pictures folder wherever Windows or `XDG_PICTURES_DIR` put it). Results land next to them, as always. Until then a pasted picture waits in a private temp folder and is gone when the flower closes unused, so nothing reaches a synced Pictures folder just because the flower opened. Copied text stays in memory until a petal writes its own result.
 - Password managers mark what they copy (KeePass, KeePassXC, Bitwarden, 1Password …: `ExcludeClipboardContentFromMonitorProcessing` on Windows, `org.nspasteboard.ConcealedType` on macOS, `x-kde-passwordManagerHint` on Linux). Such text is shown as *Hidden text* with its length, and cards never quote it.
 - Every result card has a **copy** button: a picture goes onto the clipboard as a picture, a text file as its text, anything else as files to paste into a folder or a chat.
 - **Why these keys:** the obvious ones are taken — <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> / <kbd>V</kbd> / <kbd>C</kbd> / <kbd>T</kbd> belong to Snipping Tool and PowerToys, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+letter to browsers, Office and IDEs, and <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+letter *is* <kbd>AltGr</kbd> on Polish, German, Czech… keyboards, where it types ą, €, @. On macOS, <kbd>⌘</kbd>+<kbd>⇧</kbd>+letter belongs to apps and <kbd>⌥</kbd> alone types characters, so it's <kbd>⌃</kbd><kbd>⌥</kbd>.
-- **Change or switch off** either shortcut under *Clipboard & screenshots* in the tray / menu-bar panel (click a shortcut to step through the alternatives: <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, <kbd>Q</kbd>; macOS <kbd>⌃</kbd><kbd>⌥</kbd><kbd>V</kbd>, <kbd>S</kbd>), or set any combination in `settings.json` (`"ClipboardHotkey": "Super+Shift+J"`, `"CaptureHotkey"`, `…HotkeyOn`) — with <kbd>Ctrl</kbd> or <kbd>Win</kbd> in it, since <kbd>Shift</kbd> or <kbd>Alt</kbd> alone with a letter types characters. If another app already owns a shortcut, a card and the panel say so. While Convertino is paused (*Enabled* off) the shortcuts are released. On macOS the letter follows your keyboard layout (on AZERTY, <kbd>⌃</kbd><kbd>⌥</kbd><kbd>A</kbd> is the A key). The tray / menu-bar menu has both actions too.
+- **Change or switch off** any of them under *Clipboard & screenshots* in the tray / menu-bar panel (click a shortcut to step through the alternatives: <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, <kbd>Q</kbd>; macOS <kbd>⌃</kbd><kbd>⌥</kbd><kbd>V</kbd>, <kbd>S</kbd>), or set any combination in `settings.json` (`"ClipboardHotkey": "Super+Shift+J"`, `"CaptureHotkey"`, `…HotkeyOn`) — with <kbd>Ctrl</kbd> or <kbd>Win</kbd> in it, since <kbd>Shift</kbd> or <kbd>Alt</kbd> alone with a letter types characters. If another app already owns a shortcut, a card and the panel say so. While Convertino is paused (*Enabled* off) the shortcuts are released. On macOS the letter follows your keyboard layout (on AZERTY, <kbd>⌃</kbd><kbd>⌥</kbd><kbd>A</kbd> is the A key). The tray / menu-bar menu has both actions too.
 - **Linux:** the shortcuts are X11 key grabs, and the capture freezes the screen with XGetImage. On **Wayland**, the desktop only lets its own settings bind keys: add shortcuts there for `convertino menu --clipboard` and `convertino menu --capture`. The capture then uses the desktop's own picker: Spectacle on KDE, `gnome-screenshot` on GNOME, `grim` + `slurp` on Sway, Hyprland and other wlroots compositors, otherwise whichever of them or Flameshot is installed. Reading the clipboard from the command line needs `wl-clipboard` (Wayland) or `xclip` (X11); the app itself needs neither on X11.
 - **macOS:** the capture is macOS's own `screencapture -i`; the first time, macOS asks for *Screen Recording* permission. The shortcuts need no permission.
 
@@ -270,7 +283,7 @@ No file to drag? Two global shortcuts open the same flower anyway (on Linux, <kb
 | **Image** | PNG · JPG · WEBP · AVIF · PDF · GIF | Cut out · Compress · Clean · Adjust · Annotate · Add BG · Crop · Redact · Text |
 | **Several images** | same, as a batch; PDF merges them | Compress · Clean · Cut out · Text · Zip |
 | **Images + PDFs** | Merge into one PDF · Zip · Path | |
-| **PDF** | DOCX · JPG · TXT · PNG · XLSX | Sign · Fill in · Searchable · Password · Watermark · Text (OCR) · Split · Rotate · Clean · Merge · Zip |
+| **PDF** | DOCX · JPG · TXT · PNG · XLSX | Pages · Sign · Certificate · Fill in · Searchable · Password · Watermark · Text (OCR) · Split · Rotate · Clean · Merge · Zip |
 | **Word / RTF / ODT** | PDF · DOCX · TXT · PNG pages · HTML · MD · EPUB *(RTF · ODT with an office suite)* | Zip · Path · SHA-256 |
 | **Excel / CSV / ODS** | PDF · XLSX · CSV · ODS · HTML · JSON · MD *(CSV ⇄ XLSX, JSON and the HTML / Markdown tables without an office suite)* | Zip · Path · SHA-256 |
 | **JSON / YAML / TOML / XML** | JSON · YAML · TOML · XML · CSV · XLSX *(+ JSONL for JSON)* | Pretty · Minify *(JSON, XML)* · Copy · Zip · Path · SHA-256 · Base64 |
@@ -335,6 +348,38 @@ What to expect:
 - PDF: the translation is written into the boxes of the original with similar fonts, smaller where it's longer. A scan has no text: run **Searchable** on it first. Languages whose letters join or stack (Arabic, Hebrew, Hindi, Thai and their neighbours) can't be written into PDF pages; choose DOCX.
 - Addresses, paths, account and phone numbers, hashes and codes are carried over as they are, and every number of three digits and more is compared with the original. A paragraph whose numbers don't come through stays untranslated, and the result says how many there are; the same for paragraphs that may have lost words (on this computer only).
 - It's a machine's translation. Have someone read anything that matters.
+
+## The assistant
+
+**Do it** turns a sentence into a chain of petals and shows it before anything runs. If a part of what you asked for isn't covered, it doesn't run at all and says which part. Common requests work without a model; a freer wording needs one. A chain you like can be saved as a recipe.
+
+**Data** reads a receipt, an invoice or a waybill into Excel with real numbers and dates. It needs no model. Values it isn't sure of are marked, sums that don't add up are noted, and missing lines are mentioned when the total shows it. Photos of till receipts are hard: expect to fix some. An unmarked value isn't a checked one, so look it over before it goes into your books.
+
+**Ask** gives a summary or answers a question, and shows the quoted words and where they stand. What the quotes don't bear out is shown as *Not confirmed*. It can still be wrong: read the quote.
+
+The model runs on your computer (Qwen3.5 with llama.cpp, 1.3 or 2.6 GB, downloaded after you agree) or on a server you choose, such as Ollama, LM Studio or a company's with your own key. Before anything goes to a server Convertino says what would be sent and asks.
+
+## Read aloud
+
+The downloaded voices say numbers, amounts, dates and common abbreviations in words. Page numbers, running headers and menus are left out, and Convertino says what it left out. Scans and pictures with text are read with text recognition.
+
+The language is found out by itself. Windows, macOS and Linux (with `espeak-ng`, which you install) bring their own voices; for Russian, Azerbaijani and English there are better ones to download. If there is no voice for a language, Convertino says how to add one. A machine speaks: names and rare words can come out wrong.
+
+## Recording the screen
+
+- 30 pictures a second. A video ends after 3 hours, a GIF after 2 minutes. Areas above 4096 × 2304 are saved at half size.
+- The computer's sound and the microphone are off every time, and the bar shows when they are on. On macOS the computer's sound can't be recorded.
+- Choosing a window records its place on the screen, so whatever covers it is recorded too.
+- After a crash the unfinished recording is put together at the next start.
+- Windows needs ffmpeg only for GIF. Linux needs it for everything. On macOS you get a MOV without it, and no pause.
+- On X11 the bar stands beside the area; if there's no room, it's in the picture, and says so. On Wayland the desktop asks what to record; this needs GStreamer with its PipeWire and "good" plugins.
+
+## Digital signatures
+
+- **Certificate** adds a PAdES signature with a certificate from a `.p12` / `.pfx` file, the Windows certificate store (smart cards too: Windows asks for the PIN) or the macOS keychain. Earlier signatures aren't touched. It can be visible (picture, name, date) or not, with a reason and a place.
+- A time server is asked only if you name one. It gets a fingerprint of the signature and sees your internet address.
+- You can make a certificate in the app. It shows that a file wasn't changed since you signed it, not who you are: other programs will say they don't know the signer.
+- Convertino signs, it doesn't check signatures: a PDF viewer such as Adobe Reader or Okular does.
 
 ## Recipes and your own commands
 
@@ -412,7 +457,15 @@ convertino pdf lock | unlock | sign | watermark | form …
 convertino translate report.docx --to ru           # → report (ru).docx; --as pdf, --engine deepl, --from en, --languages
 convertino rename *.jpg --pattern "{taken}_{n:3}"   # shows the names; --apply renames, --undo takes it back
 convertino send <files> · convertino receive      # QR code for a phone on the same network
-convertino petals image · convertino plugin list
+convertino petals image
+convertino plugin search subtitles                # the catalogue; also: plugin install <id> | update | list
+convertino do "under 5 MB, without the GPS, as a PDF" photo.jpg --dry-run   # show the steps, run nothing
+convertino run data-xlsx receipt.jpg invoice.pdf  # receipts and invoices → Excel
+convertino ask contract.pdf "When is the deposit returned?"   # exit code 3: not in the document, 4: not confirmed
+convertino speak book.epub --to m4b               # also --voice, --speed, --split; --voices lists them
+convertino menu --record                          # start or stop a screen recording
+convertino pdf pages | sign | certificate --help  # passwords come from the environment or standard input
+convertino queue list | pause | resume | retry | cancel
 convertino watch ~/Inbox --to pdf                 # convert every new file there, until Ctrl+C
 convertino watch add ~/Inbox --to webp            # same, run by the desktop app (also: watch list | remove)
 convertino recipe add Web-ready --steps fithd,to-webp,meta   # a chain of petals as one (also: recipe list | run | remove)
@@ -478,7 +531,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for developer flags (render the flower to
 
 ## FAQ
 
-**Does it upload anything?** Not unless you choose an online engine for [Translate](#translating): then the text of that file goes to it, after you agree. Otherwise nothing leaves your machine, except a one-time download of each AI model you ask for and, if you say yes when Convertino asks, a daily check of the latest release on GitHub. That check is one anonymous request, with no ID or usage data, and it only shows a card when a new version is out. Press **Update** on that card and Convertino downloads the release from GitHub, checks it against the SHA-256 GitHub lists for it, and installs it; nothing is downloaded before you do. Your own HTML page printed to PDF may load what it links to, as in a browser; books, mail and documents may not. Turn it off any time with *Tell me about new versions* in the tray panel or menu, or check by hand with *Check for updates…*.
+**Does it upload anything?** Not unless you choose an online engine for [Translate](#translating) or a server for [the assistant](#the-assistant): then the text of that file, or your request, goes to it, after you agree. A time server you name for a [digital signature](#digital-signatures) gets a fingerprint of the signature. Otherwise nothing leaves your machine, except a one-time download of each AI model you ask for, the plugin catalogue on GitHub when you open it, and, if you say yes when Convertino asks, a daily check of the latest release on GitHub. That check is one anonymous request, with no ID or usage data, and it only shows a card when a new version is out. Press **Update** on that card and Convertino downloads the release from GitHub, checks it against the SHA-256 GitHub lists for it, and installs it; nothing is downloaded before you do. Your own HTML page printed to PDF may load what it links to, as in a browser; books, mail and documents may not. Turn it off any time with *Tell me about new versions* in the tray panel or menu, or check by hand with *Check for updates…*.
 
 **Shift-drag already means "move" in Explorer — does Convertino break that?** No. The flower only takes the drop if you release over a petal. Drag away from the flower and it fades after half a second, so a normal Shift-move carries on.
 

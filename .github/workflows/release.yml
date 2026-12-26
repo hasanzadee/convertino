@@ -21,7 +21,7 @@ jobs:
         shell: pwsh
         run: |
           dotnet publish src/Convertino.Windows -c Release -r win-x64 --self-contained -o out/convertino/app
-          Copy-Item packaging/windows/*.ps1 out/convertino/
+          Copy-Item packaging/windows/install.ps1, packaging/windows/uninstall.ps1 out/convertino/
           Copy-Item README.md, LICENSE, THIRD-PARTY-NOTICES.md out/convertino/
           Compress-Archive -Path out/convertino/* -DestinationPath convertino-win-x64.zip
       - name: Setup.exe
