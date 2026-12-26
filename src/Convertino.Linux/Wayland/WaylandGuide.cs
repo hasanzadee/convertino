@@ -108,7 +108,7 @@ public sealed class WaylandGuide : HandyWindow
                 var problem = await keys.Bind();
                 if (!keys.Bound) s.PortalShortcuts = false; // or every start would ask again
                 s.Save();
-                _said = problem == null ? null : L.Saved(problem);
+                _said = problem == null || L.Saved(problem) is not { Length: > 0 } why ? null : char.ToUpper(why[0], L.Culture) + why[1..];
                 Hotkey.Changed();
                 Build();
             }));
