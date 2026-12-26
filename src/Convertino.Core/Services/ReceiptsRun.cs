@@ -289,7 +289,7 @@ public static partial class Receipts
             Field(L.T("Number"), p.Number, "number");
             Field(L.T("Date"), p.Date, "date");
             Field(L.T("Currency"), p.Currency, "currency");
-            if (p.Net != null) Field(L.T("Before tax"), p.Net, "net");
+            if (p.Net != null && (Untaxed(p) || p.Notes.ContainsKey("net"))) Field(L.T("Before tax"), p.Net, "net");
             Field(p.Rate is { } r ? L.T("VAT") + $" {r.ToString("0.#", CultureInfo.InvariantCulture)}%" : L.T("VAT"), p.Vat, "vat");
             Field(L.T("Total"), p.Total, "total");
             if (p.Less != 0) book.Line(s, false, C(L.T("Discount")), C(new Num(p.Less, Two(p.Less)), true), C(L.T("Look it over"), true));
@@ -306,7 +306,7 @@ public static partial class Receipts
             {
                 var x = p.Items[i];
                 bool Odd(Cell c) => (x.Marks & c) != 0;
-                book.Line(s, false, C(new Num(i + 1, (i + 1).ToString())), C(x.Name, Odd(Cell.Name)), C(x.Code, Odd(Cell.Code)), C(x.Qty, Odd(Cell.Qty)), C(x.Unit), C(x.Price, Odd(Cell.Price)), C(x.Sum, Odd(Cell.Sum)), C(x.Note, x.Marks != 0));
+                book.Line(s, false, C(new Num(i + 1, (i + 1).ToString())), C(x.Name, Odd(Cell.Name)), C(x.Code, Odd(Cell.Code)), C(x.Qty, Odd(Cell.Qty)), C(x.Unit, Odd(Cell.Unit)), C(x.Price, Odd(Cell.Price)), C(x.Sum, Odd(Cell.Sum)), C(x.Note, x.Marks != 0));
             }
         }
         var t = book.Add(L.T("Text"));

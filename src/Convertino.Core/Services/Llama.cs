@@ -115,6 +115,13 @@ public sealed partial class Llama
     }
 
     /// <summary>What a model takes to work: itself, what it keeps of the text, and some for everybody else.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    struct MemoryStatus { public uint Length, Load; public ulong Total, Available, TotalCommit, AvailableCommit, TotalVirtual, AvailableVirtual, Extended; }
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+
     static long Takes(Models.Model m) => m.Bytes * 5 / 4 + (512L << 20);
 
     /// <summary>Null when there is memory for it now, else a sentence about how much is missing. What is free counts, not what is built in.</summary>
@@ -125,6 +132,8 @@ public sealed partial class Llama
         GC.Collect(0);
         var info = GC.GetGCMemoryInfo();
         long all = info.TotalAvailableMemoryBytes, free = all - info.MemoryLoadBytes;
+        // Windows turns an allocation down when what all programs were promised is used up, however much is still free
+        if (OperatingSystem.IsWindows() && new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() } is var now && GlobalMemoryStatusEx(ref now)) free = Math.Min(free, (long)Math.Min(now.AvailableCommit, long.MaxValue));
         if (int.TryParse(Environment.GetEnvironmentVariable("CONVERTINO_FREE_MB"), out int mb)) free = (long)mb << 20; // for trying this out
         // the other model makes room when it goes
         if (_now is { } other && !other._process.HasExited) try { free += other._process.WorkingSet64; } catch (InvalidOperationException) { }
@@ -170,6 +179,8 @@ public sealed partial class Llama
                     lock (tail) said = string.Join(" | ", tail);
                     Log.Error($"llama: exit {p.ExitCode}: {said}");
                     if (said.Contains("bind", StringComparison.OrdinalIgnoreCase)) throw new PortTaken();
+                    if (Regex.IsMatch(said, @"failed to allocate|unable to allocate|out of memory|OutOfDeviceMemory|ErrorOutOf", RegexOptions.IgnoreCase))
+                        throw new IOException(L.En("There wasn't enough memory for the AI model. Close some programs and try again, or use the smaller model."));
                     var why = Regex.Match(said, @"[^|]*(error|failed|cannot|not found)[^|]*", RegexOptions.IgnoreCase).Value.Trim();
                     throw new IOException(L.En("The AI model couldn't be started: {0}", why.Length > 0 ? why[..Math.Min(160, why.Length)] : "exit code " + p.ExitCode));
                 }

@@ -138,6 +138,12 @@ public static partial class Receipts
 
     static readonly Regex NoName = new(@"\d\s*\p{L}{0,5}\.?\s*[xхXХ×*]\s*\d[\d  ]*[.,]\d|^\W*\w{0,3}\s*[xхXХ×*]\s|\s[xхXХ×*]\s?\w{0,3}$|\d[.,]\d\d$|^\W*(шт|ед|pcs?|ədəd|eded|adet|ad|кг|kg|kq|l|л)\W*$|^[\d\s.,]*$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
+    /// <summary>Units as they are written; anything else on a picture is likely one of them misread.</summary>
+    static readonly Regex Units = new(@"^(шт|штук[аи]?|ед|кг|г|гр|т|л|мл|м|см|мм|м2|м3|м²|м³|п\.?м|уп|упак|пач|кор|компл|набор|рул|бут|час|ч|усл|мес|pcs?|piece|pieces|ea|each|unit|units|kg|g|gr|t|l|ml|m|cm|mm|m2|m3|m²|m³|box|boxes|pack|packs|pkg|set|sets|roll|bottle|hour|hours|h|hrs?|day|days|month|ədəd|əd|kq|qr|q|litr|metr|qutu|bağlama|dəst|saat|ay|adet|ad|kutu|paket|takım|lt|metre|koli|şişe)\.?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>The sum before tax, and not just the sum before a discount: with the tax it makes the total.</summary>
+    static bool Untaxed(Paper p) => p is { Net: { } n, Vat: { } v, Total: { } t } && new[] { n.Value, n.Value - p.Less, n.Value + p.More, n.Value - p.Less + p.More }.Any(x => Near(x + v.Value, t.Value, .02));
+
     static bool Near(double a, double b, double slack = .011) => Math.Abs(a - b) <= slack;
     static string Two(double v) => v.ToString("0.00", CultureInfo.InvariantCulture);
 
@@ -161,6 +167,8 @@ public static partial class Receipts
             // "3 pcs x 41.15", "pcs", "Tape 12 11.99": something of the line, but not what was bought
             else if (NoName.IsMatch(i.Name)) i.Doubt(Cell.Name, L.T("This may not be the name"));
         }
+        // the same word for goods at different prices is a unit or a scrap: "pes" on every line
+        foreach (var g in p.Items.Where(i => i.Name.Length > 0).GroupBy(i => i.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 2 && g.Select(i => i.Price?.Value ?? i.Sum?.Value).Distinct().Count() > 2)) foreach (var i in g) i.Doubt(Cell.Name, L.T("This may not be the name"));
         if (p.Empty) return;
         if (p.Total == null) p.Doubt("total", L.T("The total wasn't found"));
         bool borne = p.Total is { } sum && Borne(p, sum.Value), lines = false;
@@ -248,7 +256,8 @@ public static partial class Receipts
             // "АА" on a battery may be either
             if (latin && i.Name.Any(c => c is >= 'Ѐ' and <= 'ӿ') || cyrillic && Regex.IsMatch(i.Name, @"(?<!\p{L})[АВСЕНКМОРТХУ]{2,3}(?!\p{L})")) i.Doubt(Cell.Name, L.T("Read with the letters of another alphabet"));
             if (cyrillic && i.Name.Any(char.IsLetter) && !i.Name.Any(c => c is >= 'Ѐ' and <= 'ӿ')) i.Doubt(Cell.Name, L.T("Read with the letters of another alphabet"));
-            if (i.Code.Length > 0 && !Same(i.Code)) i.Doubt(Cell.Code, twice);
+            if (i.Code.Length > 0 && (!Same(i.Code) || !char.IsLetterOrDigit(i.Code[0]) || !char.IsLetterOrDigit(i.Code[^1]))) i.Doubt(Cell.Code, twice);
+            if (i.Unit.Length > 0 && !Units.IsMatch(i.Unit)) i.Doubt(Cell.Unit, L.T("This may not be the unit"));
             if (cents) foreach (var (cell, n) in new[] { (Cell.Price, i.Price), (Cell.Sum, i.Sum) }) if (n is { Decimals: 0 }) i.Doubt(cell, L.T("Read without cents, unlike the rest"));
             // a lone amount may have landed in the wrong column
             if (i is { Qty: not null, Price: null }) i.Doubt(Cell.Qty, L.T("Nothing on the paper confirms it"));

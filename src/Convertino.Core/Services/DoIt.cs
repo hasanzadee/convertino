@@ -154,7 +154,7 @@ public static class DoIt
         var shape = Chat.Shape(("steps", Chat.Many(step, 8)), ("left", Chat.Many(Chat.Text, 8)), ("all", Chat.YesNo));
         var kinds = string.Join(", ", files.GroupBy(f => Kinds.Of(f) == Kind.Folder ? "folder" : Safe(Kinds.Ext(f))).Take(8).Select(g => $"{g.Count()} × {g.Key}"));
         var o = await chat.Fill("You turn a request about files into steps. Use only steps from the list, only those the request asks for, in a sensible order. Never add a step that wasn't asked for."
-            + " In \"words\" copy the words of the request that ask for this step, exactly as they are written there, and no others."
+            + " In \"words\" copy the whole part of the request that this step answers, from its first word to its last, exactly as it is written there, the reason given for it too; but nothing another step does and nothing no step does."
             + " In \"left\" copy the parts of the request that no step does (sending, printing, deleting, writing something new, what it says not to do, anything not in the list), and then put false in \"all\"."
             + " \"mb\" is 0 and \"to\" is empty where a step has no use for them.\n\nFiles: " + kinds + "\nSteps:\n" + list,
             request, shape, """{"steps":[{"id":"…","mb":0,"to":"","words":"…"}],"left":[],"all":true}""", 400, ct);

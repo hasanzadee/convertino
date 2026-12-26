@@ -16,7 +16,7 @@ public static partial class Receipts
     internal readonly record struct Num(double Value, string Raw) { public int Decimals => Raw.LastIndexOfAny(['.', ',']) is var i and >= 0 && Raw.Length - i - 1 < 3 ? Raw.Length - i - 1 : 0; }
 
     [Flags]
-    internal enum Cell { None = 0, Name = 1, Code = 2, Qty = 4, Price = 8, Sum = 16, Numbers = Qty | Price | Sum }
+    internal enum Cell { None = 0, Name = 1, Code = 2, Qty = 4, Price = 8, Sum = 16, Unit = 32, Numbers = Qty | Price | Sum }
 
     internal sealed record Item(string Code, string Name, Num? Qty, string Unit, Num? Price, Num? Sum)
     {
@@ -279,6 +279,8 @@ public static partial class Receipts
         var best = found.OrderBy(d => Regex.IsMatch(f[Math.Max(0, d.At - 24)..d.At], @"(due|pay\s*by|until|valid|срок|до|действ|son|odeme|delivery|достав)\w*\W*$") ? 1 : 0).ThenBy(d => Regex.IsMatch(f[Math.Max(0, d.At - 24)..d.At], @"\b(date|dated|issued|дата|tarix\w*|tarih\w*)\W*$") ? 0 : 1).ThenBy(d => d.At).First();
         (p.Date, p.DateRaw) = (best.Day, best.Raw);
         if (best.Either) p.Doubt("date", L.T("Day and month could be the other way round: {0}", best.Raw));
+        // "1 1.07.2026": the 11th, read with a gap
+        if (best.At > 1 && Regex.IsMatch(f[..best.At], @"(?<![\d.,])\d[ \u00A0]{1,2}$")) p.Doubt("date", L.T("There may be a digit more in front of it"));
         // a day no paper can have yet, or one of many
         if (best.Day > DateTime.Today.AddDays(1) || best.Day < DateTime.Today.AddYears(-15)) p.Doubt("date", L.T("An unlikely date"));
         bool Named(int at) => Regex.IsMatch(f[Math.Max(0, at - 24)..at], @"\b(date|dated|issued|дата|от|tarix\w*|tarih\w*|duzenle\w*)\W*$");
@@ -393,7 +395,10 @@ public static partial class Receipts
         if (name.Length == 0 && code.Length == 0 && !(qty != null && price != null)) return null;
         // "1 Copy paper": the line's number, when it has slipped into the name
         if (cols.Any(c => c.Col == Col.Index) && !at.ContainsKey(Col.Index)) name = Regex.Replace(name, @"^\d{1,3}[.)]?\s+", "");
-        return new(code, name.Trim(), qty, at.GetValueOrDefault(Col.Unit, ""), price, sum);
+        // "24" under "Unit" is a quantity that slipped over, or nothing one can use
+        var unit = at.GetValueOrDefault(Col.Unit, "");
+        if (!unit.Any(char.IsLetter)) unit = "";
+        return new(code, name.Trim(), qty, unit, price, sum);
     }
 
     [GeneratedRegex(@"(?<q>\d+(?:[.,]\d{1,3})?)\s*(?:\p{L}{1,4}\.?)?\s*[xх×XХ@]\s*(?<p>\d[\d  ]*(?:[.,]\d{1,2})?)", RegexOptions.CultureInvariant)]
