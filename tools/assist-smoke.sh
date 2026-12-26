@@ -137,7 +137,15 @@ for words, f, away in (('zip it with a password', 'a photo.png', ''), ('make a p
     if f == 'n.pdf': pdf(f, [(50, 700, 12, 'one')], [(50, 700, 12, 'two')]); files = sorted({*files, f})
     code, said = run('do', words, f, '--yes', '--engine', 'none'); check(f'do: {words}: nothing runs, and what is missing is named', code == 1 and here() == files and away in said, (code, said, here()))
     code, said = run('do', words, f, '--save', 'half', '--dry-run', '--engine', 'none'); check('do: nor is half of it kept as a recipe', code == 1 and 'Saved' not in said, said)
-os.remove('n.pdf'); files = here()
+os.remove('n.pdf')
+# many files: one ordinary job for the request, a batch for the same chain kept as a recipe
+for n in 'uvw': png(f'{n}.png')
+code, said = run('do', 'black and white, under 1 MB', 'u.png', 'v.png', 'w.png', '--yes', '--save', 'bw', '--engine', 'none'); check('do: three files', code == 0 and len(glob.glob('[uvw] (Do it).png')) == 3, said)
+code, said = run('recipe', 'run', 'bw', 'u.png', 'v.png', 'w.png'); check('do: the chain as a recipe, file by file', code == 0 and len(glob.glob('[uvw] (bw).png')) == 3, said)
+code, said = run('do', 'put both into one pdf', 'u.png', 'v.png', '--yes', '--engine', 'none'); check('do: both into one PDF', code == 0 and len(glob.glob('u*.pdf')) == 1, said)
+code, said = run('do', 'put both into one pdf', 'u.png', 'v.png', 'w.png', '--yes', '--engine', 'none'); check('do: "both" of three files is not understood', code == 1 and len(glob.glob('*.pdf')) == 1, said)
+for f in glob.glob('[uvw]*.p*'): os.remove(f)
+files = here()
 code, said = run('do', 'black and white', 'a photo.png'); check('do: nothing runs without a yes', code == 0 and here() == files, said)
 code, said = run('do', 'black and white webp', 'a photo.png', '--yes', '--save', 'My grey'); new = [f for f in here() if f not in files]
 check('do: runs, one result', code == 0 and len(new) == 1 and new[0].endswith('.webp'), f'{said} {new}')
