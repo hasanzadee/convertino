@@ -39,8 +39,8 @@ public static partial class SpeakText
             else if (n > 1 && p is ')' or ']') (mark, unsure) = (listed, true);
             // nobody writes a word to the power of five; a second or third one after notes may be a note named again
             else if (word >= 3 || word == 0 && figures == 0) (mark, unsure) = (n is 1 or >= 4 || next || listed, _last > 0);
-            // nothing is raised to the power of one; "in 2019²" may be a note when its turn has come, "10⁶" and "1024²" aren't
-            else if (figures > 0) (mark, unsure) = (n == 1 && figures >= 3, n == 1 || next && _last > 0 && YearRx().IsMatch(before));
+            // nothing is raised to the power of one, though 5¹/₂ is written so; "in 2019²" may be a note when its turn has come, "10⁶" and "1024²" aren't
+            else if (figures > 0) (mark, unsure) = (n == 1 && figures >= 3, next && _last > 0 && YearRx().IsMatch(before));
             else (mark, unsure) = (word == 2 && next && !UnitRx().IsMatch(before), word == 2 && n >= 4 && !UnitRx().IsMatch(before));
             if (mark || unsure && next) _last = n;
             return mark ? Small.Mark : unsure ? Small.Unsure : Small.Power;
