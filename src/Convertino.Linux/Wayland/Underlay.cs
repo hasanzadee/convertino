@@ -98,6 +98,8 @@ public sealed class Underlay
         Pointer = await kwin is { } k ? new ScreenPoint((int)Math.Round(all.X + k.X * all.Width / k.Width), (int)Math.Round(all.Y + k.Y * all.Width / k.Width))
             : _input.Pointer;
         if (Overlay.OverlayController.Diag) Log.Info($"underlay {all} scale {scale}: at {_win.Position} pointer {Pointer} x11 {_input.Pointer} active {_win.IsActive}");
+        // the panel was open already: this one took its focus, so it closed and took this one with it
+        if (!_win.IsVisible) Show(all, scale);
         if (!Needed) _alone.Start(); // unless a flower opens above it
     }
 

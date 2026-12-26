@@ -85,7 +85,10 @@ public sealed class DropTab
         w.AddHandler(DragDrop.DropEvent, (_, e) => { Wide(false); e.DragEffects = _overlay.DroppedOnTab(e) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; });
         w.PointerEntered += (_, _) => Wide(true);
         w.PointerExited += (_, _) => Wide(false);
-        w.PointerReleased += (_, e) => { if (e.InitialPressMouseButton == MouseButton.Left) Clicked?.Invoke(); };
+        // GNOME can pass on the release that ends a drop here: a click also began on the tab
+        bool pressed = false;
+        w.PointerPressed += (_, e) => pressed = e.GetCurrentPoint(w).Properties.IsLeftButtonPressed;
+        w.PointerReleased += (_, e) => { if (pressed && e.InitialPressMouseButton == MouseButton.Left) Clicked?.Invoke(); pressed = false; };
         if (w.TryGetPlatformHandle()?.Handle is { } h && h != IntPtr.Zero)
         {
             X11.OverrideRedirect(_input.Display, h, Session.Unmanaged(drag: true));
