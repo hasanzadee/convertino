@@ -14,7 +14,7 @@ public static partial class Receipts
 
     public static bool Fits(IReadOnlyList<string> files) => files.Count is > 0 and <= 200 && files.All(f => Kinds.Of(f) == Kind.Image && Kinds.Ext(f) is not ("svg" or "ico") || Kinds.Of(f) == Kind.Pdf);
 
-    public static PetalAction Petal => Catalog.Tool("data-xlsx", "Data", "receipt", "Receipt to Excel", Run);
+    public static PetalAction Petal => Catalog.Tool("data-xlsx", "Data", "receipt", "Put the receipt into Excel", Run);
 
     public static async Task Run(Job job)
     {

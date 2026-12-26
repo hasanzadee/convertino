@@ -1661,7 +1661,7 @@
   "Read without cents, unlike the rest": "识别结果没有小数部分，与其他金额不同",
   "Read without some of the letters of its language": "识别时缺少该语言的部分字母",
   "Reading and summing up…": "正在阅读并总结…",
-  "Receipt to Excel": "收据转 Excel",
+  "Put the receipt into Excel": "收据转 Excel",
   "Recognised text": "识别出的文字",
   "Run": "运行",
   "Runs on this computer; nothing is sent anywhere.": "在此电脑上运行，不会向任何地方发送任何内容。",

@@ -114,7 +114,9 @@ jobs:
       - name: It installs and runs
         run: |
           dbus-run-session -- flatpak install --user -y ./packages/*.flatpak > /dev/null
-          mkdir -p ~/Downloads && cp packaging/linux/icons/convertino-256.png ~/Downloads/pkg.png
+          # a server has no named folders; a desktop always does
+          mkdir -p ~/Downloads ~/.config && echo 'XDG_DOWNLOAD_DIR="$HOME/Downloads"' > ~/.config/user-dirs.dirs
+          cp packaging/linux/icons/convertino-256.png ~/Downloads/pkg.png
           dbus-run-session -- flatpak run io.github.hasanzadee.Convertino convert ~/Downloads/pkg.png --to webp && test -s ~/Downloads/pkg.webp
       - uses: actions/upload-artifact@v7
         with: { name: flatpak, path: packages/*.flatpak }

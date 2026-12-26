@@ -1661,7 +1661,7 @@
   "Read without cents, unlike the rest": "他と違い、小数点以下なしで読み取られています",
   "Read without some of the letters of its language": "その言語の一部の文字が欠けた状態で読み取られています",
   "Reading and summing up…": "読んで要約しています…",
-  "Receipt to Excel": "領収書を Excel に",
+  "Put the receipt into Excel": "領収書を Excel に",
   "Recognised text": "認識されたテキスト",
   "Run": "実行",
   "Runs on this computer; nothing is sent anywhere.": "このコンピューター上で動作し、どこにも何も送信しません。",

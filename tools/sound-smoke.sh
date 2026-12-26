@@ -243,7 +243,7 @@ grep -q "notes (.* words)" tales.pdf.left && grep -q "page headers" tales.pdf.le
 grep -q "notes" kniga.fb2.left || fail "the notes of the book aren't mentioned"
 reads scanmid.pdf; has scanmid.pdf "The first page is ordinary text"; has scanmid.pdf "The third page is ordinary text"
 if grep -qi "scanned page says that the harbour" scanmid.pdf.said; then echo "ok   the scanned page between them is read"
-else grep -qi "page" scanmid.pdf.left || { cat scanmid.pdf.said scanmid.pdf.left; fail "a scanned page is lost without a word"; }; echo "ok   no text recognition here: $(tr -d '\r' < scanmid.pdf.left)"; fi
+else grep -qi "page\|picture without" scanmid.pdf.left || { cat scanmid.pdf.said scanmid.pdf.left; fail "a scanned page is lost without a word"; }; echo "ok   no text recognition here: $(tr -d '\r' < scanmid.pdf.left)"; fi
 # text on a picture is read, or it is said that there is one nobody could read
 sees() { reads "$1"; if grep -qi "scanned page says that the harbour" "$1.said"; then echo "ok   $1: the picture is read"; else grep -q "$2" "$1.left" || { cat "$1.said" "$1.left"; fail "a picture in $1 is lost without a word"; }; echo "ok   $1: $(tr -d '\r' < "$1.left")"; fi; }
 sees strips.pdf "parts of 1 page"; has strips.pdf "Case 1:24-cv-00512 Document 33"

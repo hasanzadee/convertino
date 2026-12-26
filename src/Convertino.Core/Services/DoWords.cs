@@ -200,7 +200,7 @@ static class DoWords
         return i == 0 || all[i - 1].Word != W.The && all[i - 1].Text is not ("a" or "an");
     }
 
-    static string Number(double mb) => mb.ToString("0.##", CultureInfo.InvariantCulture);
+    static string Number(double mb) => mb.ToString("0.###", CultureInfo.InvariantCulture);
 
     /// <summary>The request as lists of tokens, with what joins each to the one before.</summary>
     static List<(Join Join, List<Token> Tokens)> Items(string request)

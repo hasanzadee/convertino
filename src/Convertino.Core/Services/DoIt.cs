@@ -193,7 +193,7 @@ public static class DoIt
             {
                 if (!double.TryParse(s.Get("mb").Str(), NumberStyles.Float, CultureInfo.InvariantCulture, out var mb) || !(mb is >= FitSize.MinMb and <= FitSize.MaxMb)) return No(L.T("The model gave no usable answer. Try saying it in other words."));
                 if (!DoWords.Says(request, mb) || heard.Unknown.Contains(mb.ToString("0.##", CultureInfo.InvariantCulture) + " MB")) return No(L.T("The model gave no usable answer. Try saying it in other words."));
-                id = "fit-" + mb.ToString("0.##", CultureInfo.InvariantCulture);
+                id = "fit-" + mb.ToString("0.###", CultureInfo.InvariantCulture);
             }
             else if (id == "translate")
             {
