@@ -119,7 +119,8 @@ H="$W/home one"; D="$H/.local/share"; mkdir -p "$D/nautilus/scripts" "$D/icons/h
 ai() { env -u XDG_DATA_HOME HOME="$H" APPDIR="$A" APPIMAGE="$W/My App.AppImage" sh "$A/AppRun" "$1" > out.log 2>&1 || { cat out.log; fail "AppImage $1"; }; }
 ai --add-to-menu; grep -qF "Exec=\"$W/My App.AppImage\"" "$D/applications/convertino.desktop" && [ -s "$D/nemo/actions/convertino.nemo_action" ] || fail "no menu entry"
 grep -q "nautilus/scripts/Convertino" out.log || { cat out.log; fail "says nothing of the file it left alone"; }
-ai --remove-from-menu; [ "$(cd "$D" && find . -type f | sort | tr '\n' ' ')" = "./icons/hicolor/64x64/apps/convertino.png ./nautilus/scripts/Convertino " ] || { find "$D" -type f; fail "--remove-from-menu"; }
+# mimeinfo.cache is the system's own list, written where desktop-file-utils is installed
+ai --remove-from-menu; [ "$(cd "$D" && find . -type f ! -name mimeinfo.cache | sort | tr '\n' ' ')" = "./icons/hicolor/64x64/apps/convertino.png ./nautilus/scripts/Convertino " ] || { find "$D" -type f; fail "--remove-from-menu"; }
 [ "$(cat "$D/nautilus/scripts/Convertino")" = mine ] || fail "--add-to-menu wrote over a file of the user's"
 ok "the AppImage's menu option leaves other files alone"
 
