@@ -141,7 +141,7 @@ Take one file from the [latest release](https://github.com/hasanzadee/convertino
 | `convertino-linux-x64.tar.gz` | per user, no root, updates itself | `tar xf convertino-linux-x64.tar.gz && cd convertino && ./install.sh` |
 
 - **AppImage** without FUSE: `APPIMAGE_EXTRACT_AND_RUN=1 ./Convertino-X-x86_64.AppImage`. `--remove-from-menu` takes it out of the menu again.
-- **Flatpak** sees Desktop, Documents, Downloads, Pictures, Videos, Music and mounted drives; for another folder run `flatpak override --user --filesystem=/that/folder io.github.hasanzadee.Convertino`. ffmpeg and text recognition (12 languages) are inside. It can't use Ghostscript, LibreOffice or a browser, so no smaller PDFs, no HTML → PDF and no exact office layout.
+- **Flatpak** sees Desktop, Documents, Downloads, Pictures, Videos, Music and mounted drives; for another folder run `flatpak override --user --filesystem=/that/folder io.github.hasanzadee.Convertino`. ffmpeg and text recognition (12 languages) are inside. It can't use Ghostscript, LibreOffice or a browser, so no smaller PDFs, no HTML → PDF and no exact office layout. On sway the flower opened from a Flatpak appears where the pointer was last seen, not always where it is now.
 - Convertino never makes itself the program that opens your files by double click.
 
 The `install.sh` of the `.tar.gz` adds the `convertino` command, a desktop entry, autostart, and a **Convertino** entry in the right-click menu of Nautilus, Nemo, Dolphin, Caja, Thunar (Send To) and PCManFM; the .deb and the AppImage bring the same. Click the tray icon (or **Open panel**, the first item of its menu) for the panel: activity, theme, options, recent files. Optional helpers it will offer to install:

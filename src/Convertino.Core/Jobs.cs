@@ -6,6 +6,18 @@ public static class Jobs
     /// <param name="ready">The flower's run of this petal, if it already started one while the petal was hovered (<see cref="Preview"/>).</param>
     public static async Task Start(PetalAction action, IReadOnlyList<string> files, ScreenPoint where, Preview.Handoff? ready = null)
     {
+        Interlocked.Increment(ref _running);
+        try { await Work(action, files, where, ready); }
+        finally { Interlocked.Decrement(ref _running); }
+    }
+
+    static int _running;
+
+    /// <summary>A petal is at work, whether or not its card is still open: the app may not start itself again now.</summary>
+    public static bool Working => Volatile.Read(ref _running) > 0;
+
+    static async Task Work(PetalAction action, IReadOnlyList<string> files, ScreenPoint where, Preview.Handoff? ready)
+    {
         if (ready == null && await JobQueue.Start(action, files, where)) return; // hundreds of files, each on its own: a batch
         var ui = Platform.Current.Ui;
         var cts = new CancellationTokenSource();

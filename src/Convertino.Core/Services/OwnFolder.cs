@@ -14,7 +14,15 @@ public static class OwnFolder
     /// <summary>For working files: temp/convertino (Windows and macOS give every user a temp folder of their own).</summary>
     public static string Temp()
     {
-        if (!OperatingSystem.IsLinux()) return Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "convertino")).FullName;
+        if (!OperatingSystem.IsLinux())
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "convertino");
+            if (!OperatingSystem.IsMacOS()) return Directory.CreateDirectory(dir).FullName;
+            // the temporary folder of a Mac is the user's own already, unless TMPDIR says otherwise
+            var made = Directory.CreateDirectory(dir, Mine);
+            if ((made.UnixFileMode & ~Mine) != 0) try { made.UnixFileMode = Mine; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            return made.FullName;
+        }
         return Make(Path.Combine(Path.GetTempPath(), "convertino-" + geteuid()));
     }
 

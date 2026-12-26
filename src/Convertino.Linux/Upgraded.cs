@@ -38,8 +38,8 @@ static class Upgraded
         t.Start();
     }
 
-    /// <summary>A window (the running jobs' cards too), files on the shelf, a queue, a recording or a watched folder at work.</summary>
-    static bool InUse => Shelf.Count > 0 || Watches.Busy || JobQueue.Working || RecordSession.Active != null
+    /// <summary>A window, a petal at work (its card may be closed), files on the shelf, a queue, a recording or a watched folder at work.</summary>
+    static bool InUse => Shelf.Count > 0 || Watches.Busy || Jobs.Working || JobQueue.Working || RecordSession.Active != null
         || Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime d
             && d.Windows.Any(w => w.IsVisible && w is not { Tag: Wayland.DropTab });
 }

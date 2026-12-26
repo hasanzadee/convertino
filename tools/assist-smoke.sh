@@ -202,6 +202,8 @@ files = here()
 names = {'read the text in this picture': 'Text: ', 'resize to 800 px': 'Adjust: ', 'delete page 2': 'Pages: ', 'удали страницу 2': 'Pages: ', 'extract pages 2-4': 'Pages: ', 'set a password': 'Password: ', 'lock it with a password': 'Password: ', 'read it aloud': 'Read aloud: '}
 def dry(t):
     code, said = run('do', t[1], t[0], '--dry-run', '--engine', 'none'); return code, set(re.findall(r'\[([\w.-]+)\]', said)), said
+if CUT is None:
+    wanted = [(f, w, None if s and 'cutout' in s else s) for f, w, s in wanted]; mixed = [m for m in mixed if 'cutout' not in m[2]]
 with concurrent.futures.ThreadPoolExecutor(6) as pool:
     for (f, words, steps), (code, got, said) in zip(wanted, pool.map(dry, wanted)):
         # what can't run here (a missing helper program) is refused, which is right too, as long as it isn't something else

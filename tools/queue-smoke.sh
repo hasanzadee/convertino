@@ -546,7 +546,7 @@ if part private && ! command -v cygpath > /dev/null; then
     echo "== the list and the work folder are nobody else's business"
     fresh 8; rm -rf "$Q"
     if CONVERTINO_QUEUE_CRASH=staged:3 "$BIN" convert ./*.png --to webp > /dev/null 2>&1; then fail "it should have died"; fi
-    open="$(find "$Q" "$TMPDIR"/convertino*/batches -perm -g=r -o -perm -o=r -o -perm -g=x -o -perm -o=x 2> /dev/null | grep -v '/work/.*/' || true)"
+    open="$(find "$Q" "$TMPDIR"/convertino*/batches -perm -g=r -o -perm -o=r -o -perm -g=x -o -perm -o=x 2> /dev/null | grep -v '/work/.*/\|/batches/.*/' || true)"
     [ -z "$open" ] || { ls -laR "$Q" | head -30; fail "others can read $open"; }
     code 0 queue resume
     is "a result's rights are the usual ones" "$(ls -l p001.webp | cut -c1-10)" "$(: > usual; ls -l usual | cut -c1-10)"

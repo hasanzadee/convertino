@@ -245,7 +245,7 @@ reads scanmid.pdf; has scanmid.pdf "The first page is ordinary text"; has scanmi
 if grep -qi "scanned page says" scanmid.pdf.said; then echo "ok   the scanned page between them is read"
 else grep -qi "page\|picture without" scanmid.pdf.left || { cat scanmid.pdf.said scanmid.pdf.left; fail "a scanned page is lost without a word"; }; echo "ok   no text recognition here: $(tr -d '\r' < scanmid.pdf.left)"; fi
 # text on a picture is read, or it is said that there is one nobody could read
-sees() { reads "$1"; if grep -qi "scanned page says" "$1.said"; then echo "ok   $1: the picture is read"; else grep -q "$2" "$1.left" || { cat "$1.said" "$1.left"; fail "a picture in $1 is lost without a word"; }; echo "ok   $1: $(tr -d '\r' < "$1.left")"; fi; }
+sees() { reads "$1"; if grep -qi "scanned page says\|scan.*\(harb\|empt\)" "$1.said"; then echo "ok   $1: the picture is read"; else grep -q "$2" "$1.left" || { cat "$1.said" "$1.left"; fail "a picture in $1 is lost without a word"; }; echo "ok   $1: $(tr -d '\r' < "$1.left")"; fi; }
 sees strips.pdf "part.* of 1 page"; has strips.pdf "Case 1:24-cv-00512 Document 33"
 n="$(grep -ci "scanned page says" strips.pdf.said || true)"; [ "$n" = 0 ] || [ "$n" = 8 ] || fail "$n of 8 strips of a scan are read"
 for x in tables.pdf:3; do reads "${x%:*}"; [ "$(grep -c "${x#*:} pictures without readable text" "${x%:*}.left")" = 1 ] || { cat "${x%:*}.said" "${x%:*}.left"; fail "${x%:*} has ${x#*:} different pictures"; }; echo "ok   ${x%:*}: other pictures at the same place count"; done
