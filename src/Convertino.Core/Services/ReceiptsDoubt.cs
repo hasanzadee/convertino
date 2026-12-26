@@ -13,7 +13,7 @@ public static partial class Receipts
         Counted = Rx(@"\b(points?|items?|articles?|qty|quantity|units|pcs|pieces|hours|weight|sav\w*|discount\w*|bonus\w*|баллов|балл\w*|бонус\w*|наименован\w*|позици\w*|количеств\w*|мест|вес|скид\w*|экономи\w*|bal|ballar|puan\w*|endirim\w*|indirim\w*|eded|adet|adedi|sayi|ceki|miqdar\w*|miktar\w*|urun\w*|mehsul\w*|gun|gece|дней|days|nights)\b"),
         OfTax = Rx(@"^\W*(total|итого|всего|cemi|yekun|toplam|summe|gesamt|totale)\s+(vat|tax|gst|ндс|e?dv|kdv|mwst|ust|tva|iva)\b"),
         Less = Rx(@"^\W*(discount|coupon|voucher|promo\w*|savings?|you\s*saved?|скидка|скидки|endirim\w*|indirim\w*|iskonto)\b"),
-        More = Rx(@"^\W*(shipping|delivery|postage|freight|handling|service\s*(charge|fee)|tip|gratuity|доставка|обслуживание|catdirilma|kargo|nakliye|servis\s*(ucreti|haqqi)|xidmet\s*haqqi)\b"),
+        More = Rx(@"^\W*(shipping|delivery(?!\s*(note|date|order))|postage|freight|handling|service\s*(charge|fee)|tip|gratuity|доставка|обслуживание|catdirilma|kargo|nakliye|servis\s*(ucreti|haqqi)|xidmet\s*haqqi)\b"),
         Rates = Rx(@"\b(rate|rates|exchange|equivalent|курс\w*|эквивалент\w*|mezenne\w*|kurs\w*|kur|ekvivalent\w*|karsiligi)\b");
 
     /// <summary>A line about a discount, "Di scount" too: engines put spaces where the letters stand apart.</summary>
