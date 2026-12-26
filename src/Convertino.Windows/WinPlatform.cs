@@ -97,12 +97,15 @@ sealed class WinJobUi : IJobUi
         return new View(t);
     }
 
-    public Task<bool> Ask(ScreenPoint where, string title, string text, string? icon, string yes, string no, string? tip)
+    public IBatchView Batch(ScreenPoint where, string? icon, Action pause, Action stop) => new BatchView(where, icon, pause, stop);
+
+    public Task<bool> Ask(ScreenPoint where, string title, string text, string? icon, string yes, string no, string? tip, CancellationToken gone = default)
     {
         var answer = new TaskCompletionSource<bool>();
         var t = Toasts.Create(new POINT(where.X, where.Y));
         t.SetChoice(title, text, Icons.Glyph(icon) ?? "", yes, no, a => answer.TrySetResult(a), tip);
         Toasts.Show(t);
+        gone.Register(() => Post(() => { if (answer.TrySetResult(false)) t.Dismiss(); }));
         return answer.Task;
     }
 

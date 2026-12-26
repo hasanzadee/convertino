@@ -148,6 +148,16 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 2 && e.Args[0] == "--queue-snapshot")
+        {
+            Settings.Load();
+            Theme.Apply(e.Args.Length > 2 ? e.Args[2] : Settings.Current.Theme);
+            if (e.Args.Length > 3) L.Use(e.Args[3]);
+            DevQueue.Snapshot(System.IO.Path.GetFullPath(e.Args[1]));
+            Shutdown();
+            return;
+        }
+
         if (e.Args.Length >= 2 && e.Args[0] == "--panel")
         {
             Settings.Load();
@@ -309,6 +319,7 @@ public partial class App : Application
             });
         }
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, UpdateCards.Start);
+        JobQueue.AppStarted(); // batches a crash or a restart cut short: asks, starts nothing
         if (Packaged.Is && Packaged.NormalCopyThere && Packaged.AboutOtherCopy(Paths.AppData, Settings.Current.OtherCopySaid) is { } about)
         {
             if (Packaged.OtherCopySaid(Paths.AppData))
@@ -359,6 +370,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        JobQueue.Shutdown();
         _shortcuts?.Dispose();
         _input?.Dispose();
         _tray?.Dispose();

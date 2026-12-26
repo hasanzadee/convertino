@@ -298,6 +298,9 @@ public sealed partial class TrayPanel : Window
             },
         }, new Thickness(0, 14, 0, 0)));
 
+        // big batches, while there are any (QueueUi.cs)
+        stack.Children.Add(QueueSection());
+
         // theme picker
         stack.Children.Add(Label(L.T("Theme")));
         var themes = new UniformGrid { Columns = 4, Margin = new Thickness(-4, 0, -4, 0) };
@@ -318,6 +321,7 @@ public sealed partial class TrayPanel : Window
                 ToggleRow(L.T("Notifications"), s.Notifications, v => s.Notifications = v),
                 ToggleRow(L.T("Live preview"), s.LivePreview, v => s.LivePreview = v),
                 aiRow,
+                ToggleRow(L.T("Video on the graphics chip"), s.HardwareVideo, v => s.HardwareVideo = v),
                 ToggleRow(L.T("Tell me about new versions"), s.CheckForUpdates == true, Updates.Answer),
                 ToggleRow(OperatingSystem.IsMacOS() ? L.T("Open at login") : L.T("Start at login"), s.LaunchAtStartup,
                     v => { s.LaunchAtStartup = v; Platform.Current.SetAutostart(v); }),
@@ -754,7 +758,7 @@ public sealed partial class TrayPanel : Window
         var row = new DockPanel { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Margin = new Thickness(0, 6, 0, 6) };
         DockPanel.SetDock(track, Dock.Right);
         row.Children.Add(track);
-        row.Children.Add(new TextBlock { Text = text, FontSize = 13, Foreground = B(T.Text), VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(new TextBlock { Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 10, 0), Foreground = B(T.Text), VerticalAlignment = VerticalAlignment.Center });
         row.PointerReleased += (_, _) =>
         {
             state = !state;

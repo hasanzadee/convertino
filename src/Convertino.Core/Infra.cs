@@ -60,10 +60,18 @@ public static class Paths
         return p;
     }
 
+    static readonly AsyncLocal<string?> _into = new();
+
+    /// <summary>A batch's private folder (<see cref="Batch"/>): set for one file's run, that's where results "beside" the source go until they're whole.</summary>
+    internal static string? Into { get => _into.Value; set => _into.Value = value; }
+
+    /// <summary>The folder for results made from a file: its own, or <see cref="Into"/>.</summary>
+    public static string HomeOf(string src) => Into ?? Path.GetDirectoryName(src)!;
+
     /// <summary>Output next to the source: "dir/stem suffix.ext".</summary>
     public static string Beside(string src, string ext, string? suffix = null)
     {
-        var dir = Path.GetDirectoryName(src)!;
+        var dir = HomeOf(src);
         var stem = Path.GetFileNameWithoutExtension(src);
         if (!string.IsNullOrEmpty(suffix)) stem += " " + suffix;
         return Unique(dir, stem, ext);
@@ -173,6 +181,8 @@ public sealed class Settings
     public bool LivePreview { get; set; } = true;
     /// <summary>Show petals whose AI model isn't downloaded yet (they ask before fetching it). Off: only the ones already here.</summary>
     public bool AiPetals { get; set; } = true;
+    /// <summary>Let the graphics chip encode video where the size isn't the point (<see cref="Services.HardwareVideo"/>).</summary>
+    public bool HardwareVideo { get; set; } = true;
     /// <summary>Daily check for a newer release: null until the user answers the one-time card, and nothing goes out before.</summary>
     public bool? CheckForUpdates { get; set; }
     public DateTime LastUpdateCheck { get; set; }

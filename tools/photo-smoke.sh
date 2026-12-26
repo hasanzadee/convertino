@@ -9,6 +9,7 @@ BIN="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 cd "$W"
 win() { if command -v cygpath > /dev/null; then cygpath -w "$1"; else echo "$1"; fi; }
+[ -z "${PHOTO_MODELS:-}" ] || [ -n "${CONVERTINO_APPDATA:-}" ] || { echo "PHOTO_MODELS needs CONVERTINO_APPDATA, the folder with the models"; exit 2; }
 if [ -z "${PHOTO_MODELS:-}" ]; then mkdir appdata; CONVERTINO_APPDATA="$(win "$W/appdata")"; export CONVERTINO_APPDATA; fi
 fail() { echo "FAIL: $*"; exit 1; }
 size() { "$PY" -c "

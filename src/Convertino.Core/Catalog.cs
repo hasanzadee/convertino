@@ -125,7 +125,7 @@ public static class Catalog
     public static Pages Full(IReadOnlyList<string> files)
     {
         var p = Base(files);
-        return p with { Recipes = Convertino.Recipes.Petals(files, p), Plugins = Convertino.Plugins.Petals(files), More = [.. p.More, .. Handy.Petals(files)] };
+        return JobQueue.Mark(files, p with { Recipes = Convertino.Recipes.Petals(files, p), Plugins = Convertino.Plugins.Petals(files), More = [.. p.More, .. Handy.Petals(files)] });
     }
 
     static Pages Base(IReadOnlyList<string> files)

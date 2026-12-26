@@ -46,7 +46,7 @@ public sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            desktop.Exit += (_, _) => { _hotkeys?.Dispose(); _input?.Dispose(); _server?.Dispose(); try { File.Delete(Ipc.SocketPath); } catch { } };
+            desktop.Exit += (_, _) => { JobQueue.Shutdown(); _hotkeys?.Dispose(); _input?.Dispose(); _server?.Dispose(); try { File.Delete(Ipc.SocketPath); } catch { } };
         }
 
         Settings.Load();
@@ -110,6 +110,7 @@ public sealed class App : Application
             platform.SetAutostart(Settings.Current.LaunchAtStartup);
             StartIpc();
             Watches.StartAll();
+            JobQueue.AppStarted(); // batches a crash or a restart cut short: asks, starts nothing
         }
         Log.Info($"Convertino {Cli.Version} (Linux) started; session={Environment.GetEnvironmentVariable("XDG_SESSION_TYPE")} x11={x11}");
 
@@ -362,12 +363,15 @@ sealed class LinuxJobUi : IJobUi
         return new View(t);
     }
 
-    public Task<bool> Ask(ScreenPoint where, string title, string text, string? icon, string yes, string no, string? tip)
+    public IBatchView Batch(ScreenPoint where, string? icon, Action pause, Action stop) => new BatchView(where, icon, pause, stop);
+
+    public Task<bool> Ask(ScreenPoint where, string title, string text, string? icon, string yes, string no, string? tip, CancellationToken gone = default)
     {
         var answer = new TaskCompletionSource<bool>();
         var t = Toasts.Create(where);
         t.SetChoice(title, text, icon, yes, no, a => answer.TrySetResult(a), tip);
         Toasts.Show(t);
+        gone.Register(() => Post(() => { if (answer.TrySetResult(false)) t.Dismiss(); }));
         return answer.Task;
     }
 

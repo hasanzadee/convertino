@@ -26,6 +26,9 @@ public sealed class ToastWindow : Window
     readonly Border _card;
     readonly DispatcherTimer _life = new();
     bool _closing, _asking;
+    Button? _pause; // a batch's
+
+    public bool Gone => _closing;
 
     public ScreenPoint Anchor { get; init; }
     public Action? OnCancel { get; set; }
@@ -158,6 +161,9 @@ public sealed class ToastWindow : Window
         _sub.Text = sub;
         _sub.IsVisible = !string.IsNullOrEmpty(sub);
         _track.IsVisible = false;
+        if (_pause != null) _pause.IsVisible = false;
+        ToolTip.SetTip(_close, L.T("Close"));
+        ToolTip.SetTip(_card, null);
         _icon.Key = error ? "alert" : icon ?? "check";
         _icon.InvalidateVisual();
         if (error) _iconBox.Background = B(Skin.Current.Danger);
@@ -166,6 +172,39 @@ public sealed class ToastWindow : Window
         _copy.IsVisible = Outputs.Count > 0 && !error;
         _life.Interval = TimeSpan.FromSeconds(seconds ?? (error ? 9 : 5));
         _life.Start();
+    }
+
+    /// <summary>A batch's running card: a pause button before the x, which stops it; a click elsewhere hides the card.</summary>
+    public void SetBatch(Action pause)
+    {
+        _pause = IconButton("pause", L.T("Pause"));
+        _pause.Click += (_, _) => pause();
+        _buttons.Children.Insert(0, _pause);
+        ToolTip.SetTip(_close, L.T("Stop"));
+        ToolTip.SetTip(_card, L.T("Click to hide the card; the panel keeps the queue"));
+    }
+
+    public void Update(BatchLook look)
+    {
+        if (_closing || !Running) return;
+        _title.Text = look.Title;
+        _sub.Text = look.Line;
+        ToolTip.SetTip(_card, look.Line + "\n" + L.T("Click to hide the card; the panel keeps the queue"));
+        SetProgress(look.Progress);
+        if (_pause?.Content is not IconView icon || icon.Key == (look.Paused ? "play" : "pause")) return;
+        icon.Key = look.Paused ? "play" : "pause";
+        icon.InvalidateVisual();
+        ToolTip.SetTip(_pause, look.Paused ? L.T("Continue") : L.T("Pause"));
+    }
+
+    /// <summary>After <see cref="SetDone"/> with failures: what failed on two lines (all of it in the tooltip) and one button.</summary>
+    public void SetRetry(string text, Action click)
+    {
+        _sub.TextWrapping = TextWrapping.Wrap;
+        _sub.MaxLines = 2;
+        ToolTip.SetTip(_card, _sub.Text);
+        _folder.IsVisible = false;
+        _buttons.Children.Insert(0, TextButton(text, true, () => { click(); Dismiss(); }));
     }
 
     /// <summary>A question with two answers that stays until answered; the text may take two lines.</summary>

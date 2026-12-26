@@ -216,6 +216,9 @@ public sealed partial class Flyout : Window
             },
         }, new Thickness(0, 14, 0, 0)));
 
+        // big batches, while there are any (QueueUi.cs)
+        stack.Children.Add(QueueSection());
+
         if (Packaged.NotTaken(Paths.AppData) is { } notTaken)
         {
             void Seen() { Packaged.Seen(Paths.AppData); Build(); }
@@ -244,6 +247,7 @@ public sealed partial class Flyout : Window
                 ToggleRow(L.T("Notifications"), s.Notifications, v => { s.Notifications = v; s.Save(); }),
                 ToggleRow(L.T("Live preview"), s.LivePreview, v => { s.LivePreview = v; s.Save(); }),
                 aiRow,
+                ToggleRow(L.T("Video on the graphics chip"), s.HardwareVideo, v => { s.HardwareVideo = v; s.Save(); }, L.T("Faster, and the processor stays free; the files come out somewhat bigger. Compress and Fit into a size always use the processor.")),
                 Packaged.Is ? new Border() : ToggleRow(L.T("Right-click menu in Explorer"), s.ExplorerMenu, v => { s.ExplorerMenu = v; s.Save(); Task.Run(ExplorerMenu.Sync); }, L.T("Your most used conversions for each type of file. On Windows 11 it's under “Show more options”.")),
                 Packaged.Is ? new Border() : ToggleRow(L.T("Tell me about new versions"), s.CheckForUpdates == true, Updates.Answer),
                 ToggleRow(L.T("Start with Windows"), s.LaunchAtStartup, v => { s.LaunchAtStartup = v; s.Save(); AutoStart.Apply(v); }),
