@@ -80,8 +80,19 @@ DispatchQueue.global().async {
     usleep(400_000)
     shift(down: true); usleep(120_000)
     shift(down: false); usleep(500_000)
-    // move a little so the drag enters the flower and it blooms (a seed that sees no drag closes after 1.6 s)
+    // keep moving a little, as a hand does, until the drag has entered the flower and it blooms: a seed that sees no drag
+    // closes again, and on a busy machine a single short move can be over before the new window takes drags
     let near = CGPoint(x: held.x, y: held.y - 30)
+    func entered() -> Int {
+        ((try? String(contentsOfFile: ProcessInfo.processInfo.environment["CONVERTINO_LOG"] ?? "", encoding: .utf8)) ?? "").components(separatedBy: "dragenter").count
+    }
+    let before = entered()
+    var moves = 0
+    repeat {
+        moves += 1
+        drag(from: held, to: near, steps: 3); drag(from: near, to: held, steps: 3); usleep(100_000)
+    } while entered() == before && moves < 16
+    print(entered() > before ? "the flower saw the drag after \(moves) move(s)" : "no dragenter in the log (only written with CONVERTINO_DEBUG=1)")
     drag(from: held, to: near, steps: 6); usleep(500_000)
     // Convertino logs "ring 2/4 Tools (wheel)" etc. with CONVERTINO_DEBUG=1; nothing here depends on it
     scroll(-3); usleep(500_000)          // next ring

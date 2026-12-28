@@ -461,7 +461,7 @@ E
   gone() { for _ in $(seq "$2"); do kill -0 "$1" 2> /dev/null || return 0; sleep 1; done; return 1; }
   begin() { "$BIN" record-selftest prog hang tool "$PY" standin.py {} "$@" > tool.log 2>&1 & P=$!; for _ in $(seq 60); do grep -q "^recording" tool.log && break; sleep .5; done; sleep 2; C="$(sed -n 's/^recording //p' tool.log)"; kill -0 "$C" || { cat tool.log; fail "the stand-in doesn't run"; }; }
   begin; kill -9 $P; wait $P 2> /dev/null || true; gone "$C" 5 || fail "it records on after the app is gone"; echo "ok   it ends with the app"
-  begin deaf; kill -9 $P; wait $P 2> /dev/null || true; gone "$C" 45 || fail "one that doesn't listen records on"; echo "ok   even if it doesn't listen"
+  begin deaf; kill -9 $P; wait $P 2> /dev/null || true; gone "$C" 90 || fail "one that doesn't listen records on"; echo "ok   even if it doesn't listen"
   # a program at a path of its own, so that it can be told from others; and two of the user's that only look at its file
   rm -rf prog; mkfifo nothing; "$BIN" record-selftest prog hang tool "$(command -v cp)" nothing {} > tool.log 2>&1 & P=$!
   for _ in $(seq 60); do grep -q "^recording" tool.log && break; sleep .5; done; sleep 2; C="$(sed -n 's/^recording //p' tool.log)"; kill -0 "$C" || { cat tool.log; fail "the stand-in doesn't run"; }

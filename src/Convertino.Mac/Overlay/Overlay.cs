@@ -44,7 +44,10 @@ public sealed class OverlayController
 
     readonly RadialWindow _win = new();
     readonly MacInput? _input;
-    readonly DispatcherTimer _seedTimeout = new() { Interval = TimeSpan.FromMilliseconds(1600) };
+    // A flower that sees no drag closes again. The first one after the start waits longer: on a busy Mac the drag has been
+    // seen to reach the new window only after 2 s. Letting go of the button closes it at once either way
+    static readonly TimeSpan SeedWait = TimeSpan.FromMilliseconds(1600), FirstSeedWait = TimeSpan.FromSeconds(6);
+    readonly DispatcherTimer _seedTimeout = new() { Interval = FirstSeedWait };
     readonly DispatcherTimer _releaseTimer = new() { Interval = TimeSpan.FromMilliseconds(380) };
     readonly DispatcherTimer _leaveTimer = new() { Interval = TimeSpan.FromMilliseconds(520) };
     readonly Dictionary<int, byte[]> _masks = [];
@@ -91,7 +94,7 @@ public sealed class OverlayController
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         _win.KeyDown += (_, e) => { if (e.Key == Key.Escape && Visible) Hide(); };
 
-        _seedTimeout.Tick += (_, _) => { _seedTimeout.Stop(); if (_state == State.Seed && !_pinned) Hide(); };
+        _seedTimeout.Tick += (_, _) => { _seedTimeout.Stop(); _seedTimeout.Interval = SeedWait; if (_state == State.Seed && !_pinned) Hide(); };
         _releaseTimer.Tick += (_, _) => { _releaseTimer.Stop(); if (_state is State.Seed or State.Drag) Hide(); };
         _leaveTimer.Tick += (_, _) => { _leaveTimer.Stop(); if (_state == State.Drag) Hide(); };
 
@@ -256,6 +259,7 @@ public sealed class OverlayController
     void Bloom(IReadOnlyList<string> files, WebDrop? web = null, Offer? offer = null)
     {
         _seedTimeout.Stop();
+        _seedTimeout.Interval = SeedWait;
         _files = files;
         _pages = web?.Pages() ?? offer?.Pages ?? Catalog.For(files);
         _pager.Reset(_pages);
