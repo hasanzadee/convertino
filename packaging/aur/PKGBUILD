@@ -1,6 +1,6 @@
 # Maintainer: hasanzadee <30472052+hasanzadee@users.noreply.github.com>
 pkgname=convertino-bin
-pkgver=1.7.0
+pkgver=1.8.0
 pkgrel=1
 pkgdesc="Radial file converter: drag a file, tap Shift, pick a petal"
 arch=('x86_64')
@@ -16,7 +16,7 @@ provides=('convertino')
 conflicts=('convertino')
 options=('!strip')
 source=("convertino-$pkgver.tar.gz::https://github.com/hasanzadee/convertino/releases/download/v$pkgver/convertino-linux-x64.tar.gz")
-sha256sums=('3d30bed1bf4530f9e0d5661f57a030369ecbf8d73f2e24decb5c93f93560add4')
+sha256sums=('2456b8a095e58967b3e3bec2e96632e4d05e3689e4b3d41c121aba5a0fdb130f')
 
 package() {
   cd "$srcdir/convertino"
