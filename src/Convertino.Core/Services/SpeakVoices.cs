@@ -170,6 +170,11 @@ public sealed partial class CommandVoices : ISystemVoices
         return r;
     }
 
+    /// <summary>"say" takes [[rate 90]] in a text as an order to itself, and on newer Macs <c>&lt;break time="60s"/></c> too: a tag has no space after its bracket.</summary>
+    internal static string Plain(string text) => TagRx().Replace(text.Replace("[[", "[ ["), "< ");
+
+    [GeneratedRegex(@"<(?=[\p{L}_/!?])")] private static partial Regex TagRx();
+
     public async Task<byte[]> Say(SpeakVoice voice, string text, double speed, CancellationToken ct)
     {
         var wav = Path.Combine(Paths.Temp, "speak-" + Guid.NewGuid().ToString("N") + ".wav");
@@ -181,8 +186,7 @@ public sealed partial class CommandVoices : ISystemVoices
             using var stop = ct.Register(() => { try { p.Kill(true); } catch { } });
             var err = p.StandardError.ReadToEndAsync(CancellationToken.None);
             _ = p.StandardOutput.ReadToEndAsync(CancellationToken.None);
-            // "say" takes [[rate 90]] in a text as an order to itself
-            try { await p.StandardInput.WriteAsync((_say ? text.Replace("[[", "[ [") : text).AsMemory(), ct); p.StandardInput.Close(); }
+            try { await p.StandardInput.WriteAsync((_say ? Plain(text) : text).AsMemory(), ct); p.StandardInput.Close(); }
             catch (IOException) { }
             await p.WaitForExitAsync(CancellationToken.None);
             ct.ThrowIfCancellationRequested();
