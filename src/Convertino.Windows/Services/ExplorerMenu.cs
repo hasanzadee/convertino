@@ -18,6 +18,8 @@ public static class ExplorerMenu
     /// <summary>Bring the registry in line with the setting; called at start and when something the menu shows changes.</summary>
     public static void Sync()
     {
+        // the Store copy's registry is its own, Explorer wouldn't see it; its manifest puts Convertino under "Open with" instead
+        if (Packaged.Is) return;
         // a copy running on settings of its own (tests) mustn't touch the user's menu
         if (Environment.GetEnvironmentVariable("CONVERTINO_APPDATA") is { Length: > 0 }) return;
         try

@@ -15,7 +15,9 @@ static class PdfSafe
     public static PdfDocument Open(string path, PdfDocumentOpenMode mode, string? password = null)
     {
         Check(path);
-        return password == null ? PdfReader.Open(path, mode) : PdfReader.Open(path, password, mode);
+        try { return password == null ? PdfReader.Open(path, mode) : PdfReader.Open(path, password, mode); }
+        // what PDFsharp does with a list of pages that names one which isn't there
+        catch (NullReferenceException ex) { throw new IOException(L.En("The list of pages in this PDF is damaged. Save it once from the Pages window, then use that copy"), ex); }
     }
 
     public static void Check(string path)

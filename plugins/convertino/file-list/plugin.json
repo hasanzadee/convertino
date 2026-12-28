@@ -1,0 +1,26 @@
+{
+  "id": "file-list",
+  "name": "File list",
+  "version": "1.0.0",
+  "author": "Convertino",
+  "licence": "MIT",
+  "description": "What's in a folder and all its subfolders: a table with sizes and dates for a spreadsheet, or a tree to read.",
+  "petals": [
+    {
+      "id": "table", "name": "File list", "icon": "table",
+      "for": ["folder"], "output": "csv", "timeout": 900,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/list.ps1", "{in}", "{out}", "table"]},
+        "any": {"program": "python3", "args": ["{plugin}/list.py", "{in}", "{out}", "table"]}
+      }
+    },
+    {
+      "id": "tree", "name": "Folder tree", "icon": "folder",
+      "for": ["folder"], "output": "txt", "timeout": 900,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/list.ps1", "{in}", "{out}", "tree"]},
+        "any": {"program": "python3", "args": ["{plugin}/list.py", "{in}", "{out}", "tree"]}
+      }
+    }
+  ]
+}

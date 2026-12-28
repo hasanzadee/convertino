@@ -251,7 +251,7 @@ public static class MsOffice
                         {
                             if (ext == "png")
                             {
-                                var dir = Paths.UniqueDir(Path.GetDirectoryName(src)!, Path.GetFileNameWithoutExtension(src) + " (slides)");
+                                var dir = Paths.UniqueDir(Paths.HomeOf(src), Path.GetFileNameWithoutExtension(src) + " (slides)");
                                 Directory.CreateDirectory(dir);
                                 float w = (float)pres.PageSetup.SlideWidth, h = (float)pres.PageSetup.SlideHeight;
                                 int outW = 1920, outH = (int)Math.Round(1920 * h / w);

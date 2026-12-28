@@ -16,6 +16,8 @@
   <!-- menu-bar app: no Dock icon, no app menu -->
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
+  <!-- the recorder, only when its Microphone switch is on -->
+  <key>NSMicrophoneUsageDescription</key><string>Your voice in a screen recording, when you switch the microphone on.</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHumanReadableCopyright</key><string>MIT License · github.com/hasanzadee/convertino</string>
 </dict>

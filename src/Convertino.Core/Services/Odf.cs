@@ -152,7 +152,7 @@ public static class Odf
                 else if (z != null && !href.Contains(':')) data = Docs.Entry(z, href.StartsWith("./", StringComparison.Ordinal) ? href[2..] : href);
                 if (Docs.Inline(href.Length > 0 ? href : "x.png", data) is { } u) return $"<img src=\"{u}\" style=\"{(fill ? "width:100%;height:100%" : $"width:{Len(frame.A("width"), "auto")};height:auto")}\">";
             }
-            return "";
+            return frame.K("image").FirstOrDefault() is { } lost ? Docs.Lost(lost.A("href"), $"width:{Len(frame.A("width"), "auto")};height:{Len(frame.A("height"), "auto")}") : "";
         }
 
         string Shape(XElement e, int depth)

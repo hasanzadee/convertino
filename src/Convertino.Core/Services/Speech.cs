@@ -71,8 +71,9 @@ public static class Speech
     {
         await Gate.WaitAsync(job.Token);
         try { await Task.Run(() => All(job, Models.Get(model).Path, formats, language), job.Token); }
-        catch (Exception ex) when (ex is DllNotFoundException or FileNotFoundException or BadImageFormatException || ex.Message.Contains("Native Library", StringComparison.OrdinalIgnoreCase) || ex.Message.Contains("AVX", StringComparison.Ordinal))
+        catch (Exception ex) when (ex is DllNotFoundException or FileNotFoundException or BadImageFormatException || ex.Message.Contains("Native Library", StringComparison.OrdinalIgnoreCase) || ex.Message.Contains("AVX", StringComparison.Ordinal) || ex.Message.Contains("native whisper", StringComparison.OrdinalIgnoreCase))
         {
+            if (Package.OldGlibc) throw new NotSupportedException(L.En("Speech recognition needs a newer Linux than this one: glibc 2.34, as in Ubuntu 22.04 and Debian 12"), ex);
             throw new NotSupportedException(L.En("Speech recognition couldn't start on this computer. It needs a processor with AVX2 and, on Linux, the library libgomp"), ex);
         }
         finally { Gate.Release(); }

@@ -1,0 +1,18 @@
+{
+  "id": "log-digest",
+  "name": "Log digest",
+  "version": "1.0.0",
+  "author": "Convertino",
+  "licence": "MIT",
+  "description": "A long log on one page: how many errors and warnings, from when to when, and the messages that repeat most.",
+  "petals": [
+    {
+      "id": "digest", "name": "Log digest", "icon": "code",
+      "for": ["log", "txt"], "output": "txt", "timeout": 900,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/digest.ps1", "{in}", "{out}"]},
+        "any": {"program": "python3", "args": ["{plugin}/digest.py", "{in}", "{out}"]}
+      }
+    }
+  ]
+}

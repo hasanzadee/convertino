@@ -6,6 +6,7 @@ set -euo pipefail
 C="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 W="$(mktemp -d)"; cd "$W"
+CONVERTINO_APPDATA="$W/appdata"; mkdir -p "$CONVERTINO_APPDATA"; if command -v cygpath > /dev/null; then CONVERTINO_APPDATA="$(cygpath -w "$CONVERTINO_APPDATA")"; fi; export CONVERTINO_APPDATA # never the real settings
 XPID=
 # xclip stays in the foreground (-quiet) and serves the selection until the next one replaces it
 put() { [ -n "$XPID" ] && kill "$XPID" 2>/dev/null || true; xclip -quiet -selection clipboard -t "$1" -i "$2" >/dev/null 2>&1 & XPID=$!; sleep 0.4; }

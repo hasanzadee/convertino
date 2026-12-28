@@ -9,6 +9,7 @@ static class DevHandy
 {
     public static async Task<int> SelfTest(string dir)
     {
+        if (Environment.GetEnvironmentVariable("CONVERTINO_ASSIST_SHOTS") == "1") return await DevAssist.Shots(dir);
         int failed = 0;
         void Check(string what, bool ok) { Console.WriteLine($"{(ok ? "ok  " : "FAIL")} {what}"); if (!ok) failed++; }
         string Shot(string name) => Path.Combine(dir, name + ".png");

@@ -29,5 +29,13 @@ package() {
     s="${i##*-}"; s="${s%.png}"
     install -Dm644 "$i" "$pkgdir/usr/share/icons/hicolor/${s}x${s}/apps/convertino.png"
   done
+  # the file managers' menus, in tarballs from 1.8.0 on
+  if [ -d actions ]; then
+    install -Dm644 actions/convertino.nemo_action "$pkgdir/usr/share/nemo/actions/convertino.nemo_action"
+    install -Dm644 actions/dolphin-convertino.desktop "$pkgdir/usr/share/kio/servicemenus/convertino.desktop"
+    install -Dm644 actions/pcmanfm-convertino.desktop "$pkgdir/usr/share/file-manager/actions/convertino.desktop"
+    install -Dm644 actions/thunar-convertino.desktop "$pkgdir/usr/share/Thunar/sendto/convertino.desktop"
+    install -Dm644 actions/convertino-nautilus.py "$pkgdir/usr/share/nautilus-python/extensions/convertino.py"
+  fi
   install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE THIRD-PARTY-NOTICES.md
 }

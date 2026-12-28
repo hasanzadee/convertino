@@ -390,7 +390,7 @@ public static partial class PdfTables
 
     // ---------- the book ----------
 
-    static string X(string s)
+    internal static string X(string s)
     {
         var sb = new StringBuilder(s.Length + 8);
         foreach (var r in s.EnumerateRunes())
@@ -406,7 +406,7 @@ public static partial class PdfTables
         return sb.ToString();
     }
 
-    static string Ref(int row, int col)
+    internal static string Ref(int row, int col)
     {
         var s = "";
         for (int c = col + 1; c > 0; c = (c - 1) / 26) s = (char)('A' + (c - 1) % 26) + s;

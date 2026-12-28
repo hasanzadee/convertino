@@ -180,6 +180,7 @@ public static partial class Commands
             }
             if (code != 0)
             {
+                if (c.Plugin && output != null) TryDelete(output); // whatever is in it (it wasn't there before), it isn't the result
                 job.Failed = true;
                 job.Title = L.T("{0} failed", c.Name);
                 job.Summary = where + (last is { Length: > 0 } l ? (l.Length > 160 ? l[..160] + "…" : l) : L.T("exit code {0}", code));

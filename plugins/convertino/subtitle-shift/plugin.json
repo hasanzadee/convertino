@@ -1,0 +1,74 @@
+{
+  "id": "subtitle-shift",
+  "name": "Subtitle shift",
+  "version": "1.0.0",
+  "author": "Convertino",
+  "licence": "MIT",
+  "description": "Subtitles too early or too late? Moves every line by 1 or 0.2 seconds; use it again on the result to go further.",
+  "petals": [
+    {
+      "id": "srt-later-1000", "name": "Later 1 s", "icon": "subtitles",
+      "for": ["srt"], "output": "srt", "timeout": 60,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/shift.ps1", "{in}", "{out}", "later", "1000"]},
+        "any": {"program": "sh", "args": ["{plugin}/shift.sh", "{in}", "{out}", "later", "1000"]}
+      }
+    },
+    {
+      "id": "srt-later-200", "name": "Later 0.2 s", "icon": "subtitles",
+      "for": ["srt"], "output": "srt", "timeout": 60,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/shift.ps1", "{in}", "{out}", "later", "200"]},
+        "any": {"program": "sh", "args": ["{plugin}/shift.sh", "{in}", "{out}", "later", "200"]}
+      }
+    },
+    {
+      "id": "srt-earlier-1000", "name": "Earlier 1 s", "icon": "subtitles",
+      "for": ["srt"], "output": "srt", "timeout": 60,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/shift.ps1", "{in}", "{out}", "earlier", "1000"]},
+        "any": {"program": "sh", "args": ["{plugin}/shift.sh", "{in}", "{out}", "earlier", "1000"]}
+      }
+    },
+    {
+      "id": "srt-earlier-200", "name": "Earlier 0.2 s", "icon": "subtitles",
+      "for": ["srt"], "output": "srt", "timeout": 60,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/shift.ps1", "{in}", "{out}", "earlier", "200"]},
+        "any": {"program": "sh", "args": ["{plugin}/shift.sh", "{in}", "{out}", "earlier", "200"]}
+      }
+    },
+    {
+      "id": "vtt-later-1000", "name": "Later 1 s", "icon": "subtitles",
+      "for": ["vtt"], "output": "vtt", "timeout": 60,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/shift.ps1", "{in}", "{out}", "later", "1000"]},
+        "any": {"program": "sh", "args": ["{plugin}/shift.sh", "{in}", "{out}", "later", "1000"]}
+      }
+    },
+    {
+      "id": "vtt-later-200", "name": "Later 0.2 s", "icon": "subtitles",
+      "for": ["vtt"], "output": "vtt", "timeout": 60,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/shift.ps1", "{in}", "{out}", "later", "200"]},
+        "any": {"program": "sh", "args": ["{plugin}/shift.sh", "{in}", "{out}", "later", "200"]}
+      }
+    },
+    {
+      "id": "vtt-earlier-1000", "name": "Earlier 1 s", "icon": "subtitles",
+      "for": ["vtt"], "output": "vtt", "timeout": 60,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/shift.ps1", "{in}", "{out}", "earlier", "1000"]},
+        "any": {"program": "sh", "args": ["{plugin}/shift.sh", "{in}", "{out}", "earlier", "1000"]}
+      }
+    },
+    {
+      "id": "vtt-earlier-200", "name": "Earlier 0.2 s", "icon": "subtitles",
+      "for": ["vtt"], "output": "vtt", "timeout": 60,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/shift.ps1", "{in}", "{out}", "earlier", "200"]},
+        "any": {"program": "sh", "args": ["{plugin}/shift.sh", "{in}", "{out}", "earlier", "200"]}
+      }
+    }
+  ]
+}

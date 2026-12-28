@@ -19,11 +19,11 @@ public static class FitSize
 
     public const double MinMb = 0.05, MaxMb = 4000;
 
-    public static string Label(double mb) => mb.ToString("0.##", L.Culture) + " MB";
+    public static string Label(double mb) => mb < 1 ? (mb * 1000).ToString("0", L.Culture) + " KB" : mb.ToString("0.##", L.Culture) + " MB";
 
     public static PetalAction Petal(double mb, string hint = "") => new()
     {
-        Id = "fit-" + mb.ToString("0.##", CultureInfo.InvariantCulture), Label = Label(mb), Hint = hint.Length > 0 ? L.T(hint) : "",
+        Id = "fit-" + mb.ToString("0.###", CultureInfo.InvariantCulture), Label = Label(mb), Hint = hint.Length > 0 ? L.T(hint) : "",
         Verb = L.T("Fit into {0}", Label(mb)), Short = "≤ " + Label(mb), Run = j => Run(j, (long)(mb * MB)),
     };
 
@@ -66,7 +66,7 @@ public static class FitSize
         job.Summary = $"{Paths.HumanSize(before)} → {Paths.HumanSize(after)}" + (fits > 0 ? " · " + L.N(fits, "{0} already fit", "{0} already fit") : "");
     }
 
-    static string Suffix(long limit) => $"({(limit / (double)MB).ToString("0.##", CultureInfo.InvariantCulture)} MB)";
+    static string Suffix(long limit) => limit < MB ? $"({(limit + 500) / 1000} KB)" : $"({(limit / (double)MB).ToString("0.##", CultureInfo.InvariantCulture)} MB)";
 
     static IOException Impossible(string src, long limit, long best) => best > 0
         ? new(L.En("{0} can't be made to fit into {1}: the smallest possible is {2}", Path.GetFileName(src), Label(limit / (double)MB), Paths.HumanSize(best)))

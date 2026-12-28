@@ -63,6 +63,9 @@ public static class ClipFlower
     /// <summary>A capture already saved as PNG (it was taken on purpose: it stays even if no petal is picked).</summary>
     public static Offer ForScreenshot(string png) => PictureOffer(png, "Screenshot", null);
 
+    /// <summary>A finished recording: the flower any video or GIF gets.</summary>
+    public static Offer ForRecording(string file) => ForFiles([file])!;
+
     static Offer? ForFiles(IReadOnlyList<string> paths)
     {
         var files = paths.Where(p => File.Exists(p) || Directory.Exists(p)).Select(Path.GetFullPath).Distinct().ToList();

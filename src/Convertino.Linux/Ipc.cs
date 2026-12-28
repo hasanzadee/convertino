@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using System.Text;
+using Convertino.Services;
 
 namespace Convertino;
 
@@ -13,7 +14,10 @@ public static class Ipc
             // a LaunchAgent and a Terminal don't share $TMPDIR on macOS; the settings folder is stable
             if (OperatingSystem.IsMacOS()) return Path.Combine(Paths.AppData, "convertino.sock");
             var dir = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
-            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) dir = Path.GetTempPath();
+            // every "flatpak run" gets a runtime folder of its own, except this one, which all copies of the app share
+            if (Package.Flatpak && !string.IsNullOrEmpty(dir)) dir = Path.Combine(dir, "app", Package.AppId);
+            // never in /tmp itself: somebody else could be listening there first, and would be told the files
+            if (string.IsNullOrEmpty(dir) || !OwnFolder.Ours(dir)) dir = Paths.Temp;
             return Path.Combine(dir, $"convertino-{Environment.UserName}.sock");
         }
     }

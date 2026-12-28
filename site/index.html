@@ -50,6 +50,11 @@
   </section>
 
   <section class="shots">
+    <figure><video src="doit.mp4" poster="doit.webp" muted loop playsinline controls preload="none" width="1280" height="800"></video><figcaption data-t="cap5">Do it: say what you want in your own words. The steps show up first, and nothing runs before you press Run.</figcaption></figure>
+    <figure><video src="receipt.mp4" poster="receipt.webp" muted loop playsinline controls preload="none" width="1280" height="800"></video><figcaption data-t="cap6">A photo of a receipt becomes a spreadsheet. What it isn’t sure of is marked for you to check.</figcaption></figure>
+    <figure><video src="pages.mp4" poster="pages.webp" muted loop playsinline controls preload="none" width="1280" height="800"></video><figcaption data-t="cap7">Pages of a PDF by mouse: drag them around, turn them, throw them out, add another file.</figcaption></figure>
+    <figure><video src="screen.mp4" poster="screen.webp" muted loop playsinline controls preload="none" width="1280" height="800"></video><figcaption data-t="cap8">Record a part of the screen as MP4 or GIF. When it ends, the flower opens on the recording.</figcaption></figure>
+    <figure><video src="batch.mp4" poster="batch.webp" muted loop playsinline controls preload="none" width="1280" height="800"></video><figcaption data-t="cap9">Drop a whole folder of photos, pause, even close the app. It offers to go on where it stopped.</figcaption></figure>
     <figure><video src="erase.mp4" poster="erase.webp" muted loop playsinline controls preload="none" width="1280" height="800"></video><figcaption data-t="cap3">Type while the flower is open to find a petal. Here Erase paints an island out of a photo, on this computer. The wait is cut.</figcaption></figure>
     <figure><video src="trim.mp4" poster="trim.webp" muted loop playsinline controls preload="none" width="1280" height="800"></video><figcaption data-t="cap4">Trim a video: drag the two ends, let go, done.</figcaption></figure>
     <figure><img src="live-preview.webp" alt="" loading="lazy" width="1560" height="520"><figcaption data-t="cap1">Hover a petal and the centre shows the result with its real size, before you let go.</figcaption></figure>
@@ -57,8 +62,9 @@
   </section>
 
   <section class="facts">
-    <p><b data-t="f1b">Stays on your computer.</b> <span data-t="f1">Conversions, text recognition and AI run offline; the AI models are optional and are downloaded only if you say yes. No account, no telemetry. Only an online translator, if you choose one and add your own key, gets the text of a file, and Convertino asks first.</span></p>
+    <p><b data-t="f1b">Stays on your computer.</b> <span data-t="f1">Conversions, text recognition and AI run offline; the AI models are optional and are downloaded only if you say yes. No account, no telemetry. Only an online translator or AI service, if you choose one and add your own key, gets the text of a file, and Convertino asks first.</span></p>
     <p><b data-t="f4b">Speaks 58 languages.</b> <span data-t="f4">Translate a document, sheet, presentation, book, PDF or subtitles into the same kind of file, on your computer or through Google, DeepL or your own server.</span></p>
+    <p><b data-t="f5b">Takes plugins.</b> <span data-t="f5">Petals made by others install from a catalogue in one click, and Convertino shows the commands each one runs before you agree.</span></p>
     <p><b data-t="f2b">Never touches the original.</b> <span data-t="f2">The result lands beside it as a new file.</span></p>
     <p><b data-t="f3b">Free and open.</b> <span data-t="f3">MIT licence, the whole source is on GitHub.</span></p>
   </section>
@@ -84,7 +90,8 @@ scoop install hasanzadee/convertino</code></pre>
     <div class="panel" data-os="linux">
       <pre><code>curl -fL https://github.com/hasanzadee/convertino/releases/latest/download/convertino-linux-x64.tar.gz | tar xz
 ./convertino/install.sh</code></pre>
-      <p data-t="linP">x64, needs an X11 session. Installs into your home folder, no root.</p>
+      <p data-t="linP">X11 and Wayland. Installs into your home folder, no root.</p>
+      <p><a href="https://github.com/hasanzadee/convertino/releases/latest" data-t="linMore">Or take the .deb, AppImage or Flatpak; the first two also come for ARM.</a></p>
     </div>
   </section>
 </main>

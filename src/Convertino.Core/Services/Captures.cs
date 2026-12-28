@@ -51,8 +51,9 @@ public static class Captures
     {
         get
         {
+            if (OperatingSystem.IsLinux())
+                return OwnFolder.Make(Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } run && OwnFolder.Ours(run) ? Path.Combine(run, "convertino-clipboard") : Path.Combine(Paths.Temp, "clipboard"));
             var root = Path.GetTempPath();
-            if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } run && Directory.Exists(run)) root = run;
             var dir = Path.Combine(root, OperatingSystem.IsWindows() ? "convertino-clipboard" : $"convertino-clipboard-{Environment.UserName}");
             if (OperatingSystem.IsWindows()) Directory.CreateDirectory(dir);
             else

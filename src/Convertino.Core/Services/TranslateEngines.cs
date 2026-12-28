@@ -191,13 +191,41 @@ public sealed class Wire
         }
     }
 
+    /// <summary>One request with no second try, for answers that take minutes, read only as far as <paramref name="most"/> bytes: a server that never stops sending is cut off.</summary>
+    internal async Task<(int Code, string Text)> Once(HttpMethod method, string path, JsonNode? body, Action<HttpRequestHeaders> auth, string company, int most, int seconds, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(seconds));
+        try
+        {
+            using var ask = new HttpRequestMessage(method, Base + path);
+            if (body != null) ask.Content = new StringContent(body.ToJsonString(Lax), Encoding.UTF8, "application/json");
+            auth(ask.Headers);
+            using var r = await (Local ? Near : Web).SendAsync(ask, HttpCompletionOption.ResponseHeadersRead, limit.Token);
+            await using var s = await r.Content.ReadAsStreamAsync(limit.Token);
+            using var all = new MemoryStream();
+            var buf = new byte[1 << 14];
+            for (int n; (n = await s.ReadAsync(buf, limit.Token)) > 0;)
+            {
+                if (all.Length + n > most) throw new InvalidDataException(L.En("{0} sent far too long an answer", company));
+                all.Write(buf, 0, n);
+            }
+            return ((int)r.StatusCode, Encoding.UTF8.GetString(all.GetBuffer(), 0, (int)all.Length));
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IOException(L.En("{0} didn't answer in time", company)); }
+        catch (Exception ex) when (ex is HttpRequestException || ex is IOException { InnerException: SocketException })
+        {
+            throw new IOException(Local && ex.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionRefused } ? L.En("Nothing answers at {0}: is the server running?", Host) : L.En("Couldn't reach {0}", company), ex);
+        }
+    }
+
     public static InvalidDataException Odd(string company) => new(L.En("{0} answered with something else than a translation", company));
 
     // readable letters rather than \u escapes: a request is limited in bytes
     static readonly JsonSerializerOptions Lax = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>The message in an error answer, short, on one line, without the key should the server repeat it.</summary>
-    static string Said(string body, string? secret)
+    internal static string Said(string body, string? secret)
     {
         string s = "";
         try

@@ -1,0 +1,34 @@
+{
+  "id": "text-tidy",
+  "name": "Text tidy",
+  "version": "1.0.0",
+  "author": "Convertino",
+  "licence": "MIT",
+  "description": "Takes out invisible characters, odd spaces and extra blank lines that copying from web pages and PDFs leaves; sorts lines and drops repeated ones.",
+  "petals": [
+    {
+      "id": "tidy", "name": "Tidy", "icon": "clean",
+      "for": ["txt"], "output": "txt", "timeout": 120,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/tidy.ps1", "{in}", "{out}", "tidy"]},
+        "any": {"program": "python3", "args": ["{plugin}/tidy.py", "{in}", "{out}", "tidy"]}
+      }
+    },
+    {
+      "id": "sorted", "name": "Sorted lines", "icon": "text",
+      "for": ["txt", "log"], "output": "txt", "timeout": 120,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/tidy.ps1", "{in}", "{out}", "sort"]},
+        "any": {"program": "python3", "args": ["{plugin}/tidy.py", "{in}", "{out}", "sort"]}
+      }
+    },
+    {
+      "id": "unique", "name": "No repeats", "icon": "text",
+      "for": ["txt", "log"], "output": "txt", "timeout": 120,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/tidy.ps1", "{in}", "{out}", "unique"]},
+        "any": {"program": "python3", "args": ["{plugin}/tidy.py", "{in}", "{out}", "unique"]}
+      }
+    }
+  ]
+}

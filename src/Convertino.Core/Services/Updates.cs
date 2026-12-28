@@ -38,7 +38,7 @@ public static class Updates
 
     static void Clean() { try { if (Directory.Exists(Work)) Directory.Delete(Work, true); } catch { } }
 
-    public static bool CanInstall(Release r) => r.Package != null && r.Sha256 != null
+    public static bool CanInstall(Release r) => !Packaged.Is && Services.Package.Current == Services.Package.Form.Own && r.Package != null && r.Sha256 != null
         && string.Equals(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), Home, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 
     public static string InstallText => L.T("Installs in a minute and starts again; settings stay");
@@ -96,13 +96,16 @@ public static class Updates
         Process.Start(psi);
     }
 
+    /// <summary>The Store's copy asks nobody and can't replace itself.</summary>
+    public static string StoreText => L.T("This copy is from the Microsoft Store, which keeps it up to date");
+
     // the one-time question, the same on every platform
     public static string AskTitle => L.T("Notify about updates?");
     public static string AskText => L.T("Checks GitHub once a day; nothing else is sent.");
     public static string AskTip => L.T("Let Convertino tell you when a new version is out? It checks GitHub once a day; nothing else is sent.");
 
     /// <summary>Ask on start until answered (quitting without an answer asks again next time). Not in CI (screenshots).</summary>
-    public static bool ShouldAsk => Settings.Current.CheckForUpdates == null && Environment.GetEnvironmentVariable("CI") != "true";
+    public static bool ShouldAsk => !Packaged.Is && Settings.Current.CheckForUpdates == null && Environment.GetEnvironmentVariable("CI") != "true";
 
     static readonly SemaphoreSlim Wake = new(0);
 
@@ -115,7 +118,7 @@ public static class Updates
     }
 
     public static string AnnounceTitle(Release r) => L.T("Convertino {0} is out", r.Version.ToString());
-    public static string AnnounceText => L.T("You have {0} · click to open the release", Current.ToString());
+    public static string AnnounceText => Services.Package.HowToUpdate ?? L.T("You have {0} · click to open the release", Current.ToString());
 
     public static Version Current => Parse(Cli.Version) ?? new Version(0, 0, 0);
 
@@ -151,6 +154,7 @@ public static class Updates
     /// <summary>"Check for updates…": always answers, including when offline.</summary>
     public static async Task<(string Title, string Text, Release? New)> CheckNow()
     {
+        if (Packaged.Is) return ("Convertino " + Current, StoreText, null);
         try
         {
             var r = await Task.Run(() => Latest());
@@ -190,7 +194,7 @@ public static class Updates
     static async Task<Release?> Due()
     {
         var s = Settings.Current;
-        if (s.CheckForUpdates != true || DateTime.Now - s.LastUpdateCheck < Every) return null;
+        if (Packaged.Is || s.CheckForUpdates != true || DateTime.Now - s.LastUpdateCheck < Every) return null;
         s.LastUpdateCheck = DateTime.Now;
         s.Save();
         var r = await Latest();

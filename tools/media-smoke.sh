@@ -9,6 +9,7 @@ BIN="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 SPEECH="${SPEECH:+$(cd "$(dirname "$SPEECH")" && pwd)/$(basename "$SPEECH")}"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 cd "$W"
+if [ -z "${CONVERTINO_APPDATA:-}" ]; then CONVERTINO_APPDATA="$W/appdata"; mkdir -p "$CONVERTINO_APPDATA"; if command -v cygpath > /dev/null; then CONVERTINO_APPDATA="$(cygpath -w "$CONVERTINO_APPDATA")"; fi; export CONVERTINO_APPDATA; fi # never the real settings
 PY="$(command -v python3 || command -v python)"
 fail() { echo "FAIL: $*"; exit 1; }
 run() { local id="$1"; shift; "$BIN" run "$id" "$@" || fail "$id $*"; }
@@ -30,18 +31,18 @@ ff -f lavfi -i "testsrc2=s=1280x720:r=30:d=20,noise=alls=40:allf=t" -f lavfi -i 
 
 echo "== fit into a size"
 run fit-3 big.mp4;  under "big (3 MB).mp4" 3000000
-run fit-0.4 big.mp4; under "big (0.4 MB).mp4" 400000
-near "$(dur 'big (0.4 MB).mp4')" 20 0.2 "still 20 s"
+run fit-0.4 big.mp4; under "big (400 KB).mp4" 400000
+near "$(dur 'big (400 KB).mp4')" 20 0.2 "still 20 s"
 run fit-100 rgb.mp4 | tee fits.txt; grep -q "Already" fits.txt || fail "a file that fits was touched"
 [ "$(ls | grep -c 'rgb (')" = 0 ] || fail "a file that fits was encoded"
-if "$BIN" run fit-0.05 big.mp4 > no.txt 2>&1; then under "big (0.05 MB).mp4" 50000; else echo "ok   too small: $(tail -1 no.txt)"; [ ! -e "big (0.05 MB).mp4" ] || fail "a leftover"; fi
+if "$BIN" run fit-0.05 big.mp4 > no.txt 2>&1; then under "big (50 KB).mp4" 50000; else echo "ok   too small: $(tail -1 no.txt)"; [ ! -e "big (50 KB).mp4" ] || fail "a leftover"; fi
 ff -f lavfi -i "testsrc2=s=2400x1600,noise=alls=60" -frames:v 1 photo.png
 run fit-1 photo.png;   ls photo*; under "$(ls photo\ * | head -1)" 1000000
-run fit-0.1 photo.png; under "$(ls photo*0.1* | head -1)" 100000
+run fit-0.1 photo.png; under "$(ls photo*100* | head -1)" 100000
 ff -i photo.png -q:v 2 p.jpg
 run to-pdf p.jpg; [ -s p.pdf ] || fail "no PDF"
-run fit-0.5 p.pdf; under "p (0.5 MB).pdf" 500000
-CONVERTINO_NO_GS=1 run fit-0.45 p.pdf; under "p (0.45 MB).pdf" 450000
+run fit-0.5 p.pdf; under "p (500 KB).pdf" 500000
+CONVERTINO_NO_GS=1 run fit-0.45 p.pdf; under "p (450 KB).pdf" 450000
 
 echo "== trim"
 "$BIN" media trim rgb.mp4 --from 1.5 --to 0:03.5 || fail trim

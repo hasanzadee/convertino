@@ -359,6 +359,10 @@ public static class PdfPages
             if (Count == 0) throw new IOException(L.En("This PDF has no pages"));
         }
 
+        readonly PageSource? _source;
+        /// <summary>For files that may be locked with a password.</summary>
+        public Book(PageSource source) { (_source, Path) = (source, source.Path); Pages = [.. source.Pages.Select(p => (p.W, p.H))]; }
+
         /// <param name="page">Counted from 0. UI thread only.</param>
         public Task<byte[]> Png(int page)
         {
@@ -366,7 +370,7 @@ public static class PdfPages
             if (at >= 0 && !_kept[at].Png.IsFaulted) return _kept[at].Png;
             if (at >= 0) _kept.RemoveAt(at);
             if (_kept.Count >= 5) _kept.RemoveAt(0);
-            var t = Task.Run(() => Render(Path, page + 1, Pages[page], Pixels));
+            var t = Task.Run(() => _source?.Render(page, Pixels, default) ?? Render(Path, page + 1, Pages[page], Pixels));
             _kept.Add((page, t));
             return t;
         }

@@ -1,0 +1,42 @@
+{
+  "id": "link-tools",
+  "name": "Link tools",
+  "version": "1.0.0",
+  "author": "Convertino",
+  "licence": "MIT",
+  "description": "Lists the web links in a text, or takes the tracking parts (utm_source, fbclid, gclid and the like) out of them. Opens none of them.",
+  "petals": [
+    {
+      "id": "list", "name": "Links", "icon": "link",
+      "for": ["txt", "md", "html", "csv", "log", "json"], "output": "txt", "timeout": 60,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/links.ps1", "{in}", "{out}", "list"]},
+        "any": {"program": "python3", "args": ["{plugin}/links.py", "{in}", "{out}", "list"]}
+      }
+    },
+    {
+      "id": "clean-txt", "name": "No trackers", "icon": "clean",
+      "for": ["txt"], "output": "txt", "timeout": 60,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/links.ps1", "{in}", "{out}", "clean"]},
+        "any": {"program": "python3", "args": ["{plugin}/links.py", "{in}", "{out}", "clean"]}
+      }
+    },
+    {
+      "id": "clean-md", "name": "No trackers", "icon": "clean",
+      "for": ["md"], "output": "md", "timeout": 60,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/links.ps1", "{in}", "{out}", "clean"]},
+        "any": {"program": "python3", "args": ["{plugin}/links.py", "{in}", "{out}", "clean"]}
+      }
+    },
+    {
+      "id": "clean-html", "name": "No trackers", "icon": "clean",
+      "for": ["html"], "output": "html", "timeout": 60,
+      "run": {
+        "windows": {"program": "powershell", "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", "{plugin}/links.ps1", "{in}", "{out}", "clean"]},
+        "any": {"program": "python3", "args": ["{plugin}/links.py", "{in}", "{out}", "clean"]}
+      }
+    }
+  ]
+}

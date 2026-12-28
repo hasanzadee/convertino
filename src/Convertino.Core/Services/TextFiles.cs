@@ -255,6 +255,7 @@ public static class TextFiles
         if (b is [0xEF, 0xBB, 0xBF, ..]) { bom = 3; return new UTF8Encoding(false); }
         if (Unicode(b, out bom) is { } u) return u;
         if (Utf8.IsValid(b)) return new UTF8Encoding(false);
+        if (TextFilesEast.Detect(b) is { } east) return east;
 
         // a stray byte in an otherwise UTF-8 file: UTF-8 read leniently competes too. Each bad byte costs it 6 (a legacy
         // reading pays 20 per undefined character) and each real multi-byte character earns it 2, so near-UTF-8 stays
@@ -332,7 +333,9 @@ public static class TextFiles
                 lower = char.IsLower(w);
             }
             if (cyrillic > 0 && ascii + latin > 0) score -= 5;
-            if (latin >= 2 && ascii == 0 && cyrillic == 0) score -= 2 * latin;
+            // "ÄÖÜß" is no word in Russian either (ДЦЬЯ)
+            if (latin >= 3 && ascii == 0 && s.AsSpan(k - latin, latin).IndexOfAnyExcept("ÄÖÜäöüß") < 0) score += 0.25;
+            else if (latin >= 2 && ascii == 0 && cyrillic == 0) score -= 2 * latin;
             score -= 3 * flips;
         }
         return score;

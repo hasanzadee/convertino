@@ -89,6 +89,22 @@ try:
     for _ in range(40):
         s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('hh' if os.name == 'nt' else 'ii', 1, 0)); s.connect(('127.0.0.1', port)); s.close()
     check('still there after rude visitors', urllib.request.urlopen(url, timeout=10).status == 200)
+    held = []
+    for _ in range(24): s = socket.create_connection(('127.0.0.1', port)); held.append(s)
+    time.sleep(.5); t = time.time()
+    check(f'all 24 places held by silent visitors: a good one still gets in ({urllib.request.urlopen(url, timeout=15).status}, {time.time() - t:.1f} s)', True)
+    for _ in range(200):
+        try: s = socket.create_connection(('127.0.0.1', port), timeout=2); held.append(s)
+        except OSError: pass
+    time.sleep(1); shut = 0
+    for s in held:
+        s.settimeout(.01)
+        try: shut += s.recv(1) == b''
+        except TimeoutError: pass
+        except OSError: shut += 1
+    check(f'and two hundred more don\'t pile up ({shut} of {len(held)} turned away)', shut >= 224 - 48)
+    for s in held: s.close()
+    check('still there afterwards', urllib.request.urlopen(url, timeout=25).status == 200)
     z = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(url + 'all.zip', timeout=20).read()))
     check('all of them in one ZIP', len(z.namelist()) == 3 and z.testzip() is None)
     os.rename('s/f2.bin', 'gone.bin')

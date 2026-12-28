@@ -26,6 +26,12 @@ public abstract class Editor
     public abstract Control Controls { get; }
     public virtual string SaveLabel => L.T("Save");
     public virtual void Reset() { }
+    /// <summary>Null: there is nothing to reset, no button.</summary>
+    public virtual string? ResetLabel => L.T("Reset");
+    /// <summary>Esc, before it closes the window; true: it was used for something else.</summary>
+    public virtual bool Escape() => false;
+    /// <summary>The window is about to close without saving, whichever way. False: not yet, something was said about it.</summary>
+    public virtual bool Leave() => true;
     /// <summary>More files Save made besides the one it returned.</summary>
     public List<string> Extra { get; } = [];
     /// <summary>What the card says afterwards; null = the title.</summary>
@@ -71,7 +77,7 @@ public sealed class EditorWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         using (var ms = new MemoryStream()) { AppIcon.Render(64).Save(ms, PngBitmapEncoderOptions.Default); ms.Position = 0; Icon = new WindowIcon(ms); }
 
-        var reset = new Button { Content = L.T("Reset") };
+        var reset = new Button { Content = editor.ResetLabel };
         reset.Click += (_, _) => editor.Reset();
         var cancel = new Button { Content = L.T("Cancel"), Margin = new Thickness(0, 0, 8, 0) };
         cancel.Click += (_, _) => Close();
@@ -82,6 +88,7 @@ public sealed class EditorWindow : Window
         };
         _save.Click += async (_, _) => await DoSave();
         var footer = new Grid { Margin = new Thickness(16, 10, 16, 16) };
+        reset.IsVisible = editor.ResetLabel != null;
         footer.Children.Add(reset);
         footer.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { cancel, _save } });
 
@@ -100,10 +107,11 @@ public sealed class EditorWindow : Window
         Content = grid;
 
         Opened += (_, _) => editor.Opened();
+        Closing += (_, e) => e.Cancel |= e.CloseReason == WindowCloseReason.WindowClosing && !_done.Task.IsCompleted && !editor.Leave();
         Closed += (_, _) => { editor.Closed(); _done.TrySetResult(null); };
         KeyDown += async (_, e) =>
         {
-            if (e.Key == Key.Escape && FocusManager?.GetFocusedElement() is not TextBox) { Close(); e.Handled = true; return; }
+            if (e.Key == Key.Escape && FocusManager?.GetFocusedElement() is not TextBox) { if (!editor.Escape()) Close(); e.Handled = true; return; }
             if (e.Key == Key.Enter && Editor.Shortcut(e)) { e.Handled = true; await DoSave(); return; }
             editor.OnKey(e);
         };

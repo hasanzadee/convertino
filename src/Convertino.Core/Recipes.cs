@@ -345,7 +345,7 @@ public static class Recipes
     static readonly Dictionary<string, string> Fixed = new()
     {
         ["messenger"] = "jpg", ["rounded"] = "png", ["palette"] = "png", ["cutout"] = "png", ["cover"] = "png", ["frame"] = "png", ["qr"] = "png",
-        ["subtitles"] = "srt", ["zip"] = "zip", ["merge"] = "pdf", ["mergepdf"] = "pdf", ["cbz"] = "cbz", ["attachments"] = FolderType, ["vcompress"] = "mp4", ["720p"] = "mp4",
+        ["subtitles"] = "srt", ["zip"] = "zip", ["data-xlsx"] = "xlsx", ["merge"] = "pdf", ["mergepdf"] = "pdf", ["cbz"] = "cbz", ["attachments"] = FolderType, ["vcompress"] = "mp4", ["720p"] = "mp4",
         ["extract"] = FolderType, ["pdfimages"] = FolderType, ["split"] = FolderType, ["favicon"] = FolderType,
         ["ocr"] = NoFile, ["readqr"] = NoFile, ["md5"] = NoFile, ["sha1"] = NoFile, ["sha512"] = NoFile, ["verify"] = NoFile,
     };
@@ -370,7 +370,7 @@ public static class Recipes
             "compress" => Canon(type) switch { "jpg" => "jpg", "png" or "webp" or "avif" or "gif" or "heic" => Canon(type), _ => "jpg" },
             "upscale2" or "upscale4" or "blurfaces" or "scanauto" => Services.EditOps.OutputExt("x." + type) is var e && e == "gif" ? "png" : e,
             "square" => type == "png" ? "png" : "jpg",
-            _ => null,
+            _ => Services.Steps.Makes(id, type),
         };
     }
 
@@ -394,6 +394,7 @@ public static class Recipes
                             Known.TryAdd(a.Id, (a.EnglishLabel, a.Icon));
             if (Known.TryGetValue(id, out var k)) return k;
         }
+        if (Services.Steps.Label(id) is { } own) return (own, null);
         return id.StartsWith("to-") && id.Length > 3 ? (id[3..].ToUpperInvariant(), null) : null;
     }
 
@@ -419,7 +420,7 @@ public static class Recipes
                     : L.T("can't follow {0}: what it makes can't be told ahead, so it has to be the last step", before)));
                 return (steps, null);
             }
-            var a = (i == 0 && first != null ? first : StepsFor(current, file)).FirstOrDefault(x => x.Id == id);
+            var a = (i == 0 && first != null ? first : StepsFor(current, file)).FirstOrDefault(x => x.Id == id) ?? Services.Steps.For(id, current);
             if (a == null && IsFormat(id, type))
             {
                 steps.Add(new(id, LabelOf(id, file), null, null)); // already that format: passed over
@@ -440,6 +441,13 @@ public static class Recipes
             if (type is { Length: > 0 }) current = [Probe(type)];
         }
         return (steps, type);
+    }
+
+    /// <summary>What these steps would do to these very files, without a name or a file for the chain; the problem is null when it would run.</summary>
+    internal static (List<Step> Steps, string? Problem) Try(IReadOnlyList<string> ids, IReadOnlyList<string> files)
+    {
+        var walk = Walk(ids, files, Load()).Steps;
+        return (walk, FirstProblem(walk));
     }
 
     static string? FirstProblem(List<Step> walk) => FirstProblem(walk, out _);
@@ -597,7 +605,10 @@ public static class Recipes
         if (!Matches(r.For, files)) { problem = L.T("{0} is for {1}", r.Name, ForText(r.For)); return null; }
         var (walk, _) = Walk(r.Steps, files, file, [.. Catalog.Builtin(files), .. Commands.For(files, file)]);
         problem = FirstProblem(walk);
-        return problem == null ? Petal(r, walk) : null;
+        if (problem != null) return null;
+        var petal = Petal(r, walk);
+        petal.PerFile = JobQueue.Splits(files, r);
+        return petal;
     }
 
     static PetalAction Petal(Recipe r, List<Step> walk) => new()
@@ -624,6 +635,9 @@ public static class Recipes
     static async Task Run(Recipe r, Job job)
     {
         var file = Load();
+        // in a batch the results go to its folder; the steps keep to ours
+        var into = Paths.Into;
+        Paths.Into = null;
         int n = r.Steps.Count;
         if (Interlocked.Exchange(ref _swept, 1) == 0) _ = Task.Run(Sweep);
         var root = Path.Combine(Paths.Temp, "recipe-" + Guid.NewGuid().ToString("N")[..12]);
@@ -661,7 +675,7 @@ public static class Recipes
                 job.Report(s, n);
                 Directory.SetLastWriteTimeUtc(root, DateTime.UtcNow); // still in use: Sweep leaves it alone
                 var id = r.Steps[s];
-                var action = StepsFor(current, file).FirstOrDefault(a => a.Id == id);
+                var action = StepsFor(current, file).FirstOrDefault(a => a.Id == id) ?? Services.Steps.For(id, current);
                 if (action == null && current.All(c => IsFormat(id, TypeOf(c)))) continue; // already that format
                 var label = action?.Label ?? LabelOf(id, file);
                 if (action == null || action.Interactive)
@@ -674,11 +688,11 @@ public static class Recipes
                 // where they stay, so a copied path keeps working; or the originals, when no step changed anything
                 if (last && (action.Quick || Makes(action, TypeOf(current[0]), file) == NoFile))
                 {
-                    current = changed ? Finish(r, job, current, root) : [.. job.Inputs];
+                    current = changed ? Finish(r, job, current, root, into) : [.. job.Inputs];
                     finished = true;
                 }
                 int at = s;
-                var step = new Job { Inputs = current, Action = action, Where = job.Where, Token = job.Token, OnProgress = p => job.Report(at, n, p) };
+                var step = new Job { Inputs = current, Action = action, Where = job.Where, Token = job.Token, Ask = job.Ask, OnProgress = p => job.Report(at, n, p) };
                 try { await action.Run(step); }
                 catch (OperationCanceledException) when (job.Token.IsCancellationRequested) { throw; }
                 catch (Exception ex)
@@ -706,7 +720,7 @@ public static class Recipes
                 }
             }
             // nothing changed at all: no copy of the original under the recipe's name
-            if (!finished && changed) Finish(r, job, current, root);
+            if (!finished && changed) Finish(r, job, current, root, into);
             else if (!finished) job.Title = L.T("{0}: nothing to change", r.Name);
             job.Report(1);
         }
@@ -769,7 +783,7 @@ public static class Recipes
         Path.GetFullPath(path).StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Move the results out of the work folder to where the job's results go (beside the originals they came from, by default); they become its outputs.</summary>
-    static List<string> Finish(Recipe r, Job job, List<string> current, string root)
+    static List<string> Finish(Recipe r, Job job, List<string> current, string root, string? into)
     {
         var done = new List<string>();
         foreach (var c in current)
@@ -778,7 +792,7 @@ public static class Recipes
             if (IsUnder(c, root))
             {
                 var (dir, name) = FinalPlace(r, job.Inputs, c);
-                moved = Output.MoveInto(c, Output.DirFor(job.Place, dir), name);
+                moved = Output.MoveInto(c, into ?? Output.DirFor(job.Place, dir), name);
             }
             job.Outputs.Add(moved);
             done.Add(moved);

@@ -60,6 +60,8 @@ public sealed class Segment(List<Piece> pieces, Action<IReadOnlyList<Piece>> put
     public List<Piece> Pieces { get; } = pieces;
     public Action<IReadOnlyList<Piece>> Put { get; } = put;
     public string Text => string.Concat(Pieces.Select(p => p.Text));
+    /// <summary>In how many places it stands (cells of a big sheet share one).</summary>
+    public int Times { get; set; } = 1;
 
     public static Segment Plain(string text, Action<string> put) => new([new(text, Look.None)], p => put(string.Concat(p.Select(x => x.Text))));
 }
@@ -200,9 +202,9 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
             }
             r.AddRange(tail);
             s.Put(Joined([.. r.Select(x => x.Atom is Verbatim v ? new Piece(Exact.Western(v.Text, to), x.Look) : x)]));
-            if (parts.Any(p => p.Kept)) Kept++;
-            else if (parts.Any(p => engine.Doubts(p.Markup))) Doubtful++;
-            Done++;
+            if (parts.Any(p => p.Kept)) Kept += s.Times;
+            else if (parts.Any(p => engine.Doubts(p.Markup))) Doubtful += s.Times;
+            Done += s.Times;
         }
         report(1);
     }
@@ -221,7 +223,7 @@ public sealed class TextTranslator(ITranslator engine, string? from, string to)
             if (sample.Length < 20_000) sample.Append(t).Append(' ');
             if (n < 40 || seen > 400_000) continue;
             seen += n;
-            if (Languages.Guess(t) is { } g) by[g] = by.GetValueOrDefault(g) + n;
+            if (Languages.Guess(t) is { } g) by[g] = by.GetValueOrDefault(g) + n * Math.Min(s.Times, 1000);
         }
         var whole = Languages.Guess(sample.ToString());
         var main = by.Count > 0 && by.Values.Sum() > sample.Length / 4 ? by.MaxBy(x => x.Value).Key : whole;

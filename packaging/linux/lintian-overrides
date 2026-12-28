@@ -1,0 +1,4 @@
+# A self-contained .NET program: the runtime and the native libraries come prebuilt from their projects' NuGet packages, with
+# the image and font code they were built with, and are kept as they were published. See THIRD-PARTY-NOTICES.md.gz.
+convertino: embedded-library * [usr/lib/convertino/*]
+convertino: unstripped-binary-or-object [usr/lib/convertino/*]

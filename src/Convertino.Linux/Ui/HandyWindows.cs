@@ -24,6 +24,8 @@ public static class HandyHost
     {
         "rename" => Rename,
         "phone" => Phone,
+        "do" => DoIt,
+        "ask" => Ask,
         "shelf" => job =>
         {
             Shelf.Add(job.Inputs);
@@ -44,6 +46,26 @@ public static class HandyHost
         // never in job.Outputs: these are the user's own files, and a cancelled job deletes its outputs
         job.Title = L.N(w.Renamed, "{0} file renamed", "{0} files renamed");
         job.Summary = L.T("Undo is in the panel and in this petal");
+    }
+
+    /// <summary>The steps run as any petal does, with a card that shows progress and can cancel.</summary>
+    static async Task DoIt(Job job)
+    {
+        var w = new DoWindow(job.Inputs);
+        w.Show();
+        w.Activate();
+        await w.Done;
+        job.Silent = true;
+        if (w.Result is { } plan) _ = Jobs.Start(Services.DoIt.Petal(plan, job.Inputs), job.Inputs, job.Where);
+    }
+
+    static async Task Ask(Job job)
+    {
+        var w = new AskWindow(job.Inputs[0]);
+        w.Show();
+        w.Activate();
+        await w.Done;
+        job.Silent = true;
     }
 
     static async Task Phone(Job job)
@@ -445,6 +467,8 @@ public sealed class ShelfWindow : HandyWindow
     static ShelfWindow? _open;
     /// <summary>Opens the flower for these files (set by the app).</summary>
     public static Action<IReadOnlyList<string>>? Flower { get; set; }
+    /// <summary>Files were dropped here that a Flatpak can't see.</summary>
+    public static Action<IReadOnlyList<string>>? Unseen { get; set; }
 
     readonly StackPanel _rows = new();
     readonly TextBlock _count = Text("", 12, dim: true), _hint = Para(HandyText.ShelfHint, 12);
@@ -535,7 +559,12 @@ public sealed class ShelfWindow : HandyWindow
         AddHandler(DragDrop.DropEvent, (_, e) =>
         {
             _zone.BorderBrush = Brushes.Transparent;
-            if (!_dragging && FilesOf(e) is { Count: > 0 } f) Shelf.Add(f);
+            if (!_dragging && FilesOf(e) is { Count: > 0 } f)
+            {
+                f = [.. f.Select(Package.RealPath)];
+                if (Package.Hidden(f) is { Count: > 0 } hidden) Unseen?.Invoke(hidden);
+                Shelf.Add(f.Where(p => File.Exists(p) || Directory.Exists(p)).Except(Package.Hidden(f)).ToList());
+            }
             e.Handled = true;
         });
         void Changed() => Dispatcher.UIThread.Post(Fill);

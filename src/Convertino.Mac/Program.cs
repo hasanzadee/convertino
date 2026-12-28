@@ -21,9 +21,9 @@ static class Program
         if (args.Length == 2 && args[0] == "--browser-drop-selftest")
             return Native.MacDrag.SelfTest(Path.GetFullPath(args[1]));
 
-        if (args is ["menu", "--clipboard" or "--capture"])
+        if (args is ["menu", "--clipboard" or "--capture" or "--record"])
         {
-            var verb = args[1] == "--clipboard" ? "clip" : "capture";
+            var verb = args[1] == "--clipboard" ? "clip" : args[1][2..];
             if (Ipc.Send(verb, []) || (StartBundle() && Retry(() => Ipc.Send(verb, [])))) return 0;
             App.StartupVerb = verb;
         }

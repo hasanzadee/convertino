@@ -38,7 +38,7 @@ public static class Fonts
                 {
                     var ext = to is "ttf" or "otf" ? f.Ext : to;
                     var name = fonts.Count > 1 && Name(f) is { Length: > 0 } n ? n : null;
-                    var dst = name == null ? Paths.Beside(src, ext) : Paths.Unique(Path.GetDirectoryName(src)!, name, ext);
+                    var dst = name == null ? Paths.Beside(src, ext) : Paths.Unique(Paths.HomeOf(src), name, ext);
                     File.WriteAllBytes(dst, to switch { "woff" => Woff(f), "woff2" => Woff2(f), _ => Sfnt(f) });
                     job.Outputs.Add(dst);
                 }

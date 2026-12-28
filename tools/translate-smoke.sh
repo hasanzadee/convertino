@@ -88,7 +88,7 @@ def tr(f, *more, engine='google', to='ru'):
     out = f'{stem} ({to}){ext}'
     check('  makes ' + out, os.path.getsize(out) > 0)
     return out
-def left(): return glob.glob('tmp/convertino/translate-*')
+def left(): return glob.glob('tmp/convertino*/translate-*')
 def zipped(name, parts):
     with zipfile.ZipFile(name, 'w', zipfile.ZIP_DEFLATED) as z:
         for n, s in parts.items(): z.writestr(n, s if isinstance(s, bytes) else s.strip(), zipfile.ZIP_STORED if n == 'mimetype' else zipfile.ZIP_DEFLATED)

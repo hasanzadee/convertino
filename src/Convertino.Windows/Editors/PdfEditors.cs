@@ -17,10 +17,12 @@ public abstract class PdfEditor(Job job) : Editor
     protected Job Job { get; } = job;
     public virtual Size Preferred => new(980, 760);
     protected abstract Task Apply();
+    /// <summary>Set by Apply when it said what is wrong in the window itself.</summary>
+    protected bool Stay { get; set; }
     public sealed override async Task<string?> Save()
     {
         await Apply();
-        return Job.Outputs.FirstOrDefault();
+        return Stay ? null : Job.Outputs.FirstOrDefault();
     }
     /// <summary>Dev self-test: resolves when what the window shows has arrived.</summary>
     internal virtual Task Ready => Task.CompletedTask;
@@ -29,9 +31,9 @@ public abstract class PdfEditor(Job job) : Editor
 /// <summary>The windows for PDFs: sign, watermark, password, form.</summary>
 public static class PdfEditors
 {
-    public static Func<Job, Task>? ById(string id) => id is not ("sign" or "watermark" or "lock" or "unlock" or "fillform") ? null : async job =>
+    public static Func<Job, Task>? ById(string id) => id is not ("sign" or "watermark" or "lock" or "unlock" or "fillform" or "pages" or "certsign") ? null : async job =>
     {
-        var editor = await Make(id, job);
+        if (await Make(id, job) is not { } editor) { job.Silent = true; return; }
         var (work, _, scale) = Native.Win32.MonitorAt(new Native.POINT(job.Where.X, job.Where.Y));
         var size = new Size(Math.Min(editor.Preferred.Width, work.Width / scale - 40), Math.Min(editor.Preferred.Height, work.Height / scale - 40));
         var name = job.Inputs.Count == 1 ? Path.GetFileName(job.Inputs[0]) : L.N(job.Inputs.Count, "{0} file", "{0} files");
@@ -41,10 +43,11 @@ public static class PdfEditors
     };
 
     /// <summary>Reads what the window needs off the UI thread, so a big file doesn't freeze it.</summary>
-    static async Task<PdfEditor> Make(string id, Job job)
+    static async Task<PdfEditor?> Make(string id, Job job)
     {
         switch (id)
         {
+            case "pages" or "certsign": return await PdfMore.Make(id, job);
             case "sign": return new SignEditor(job, await Task.Run(() => new PdfPages.Book(job.Inputs[0])));
             case "fillform":
             {
@@ -74,7 +77,7 @@ public static class PdfEditors
             try
             {
                 var job = new Job { Inputs = inputs, Action = new PetalAction { Id = id, Label = id, Verb = id, Short = id, Run = _ => Task.CompletedTask } };
-                var ed = await Make(id, job);
+                var ed = (await Make(id, job))!;
                 if (ed is SignEditor s) { await s.Ready; Shot(ed, size, $"{outDir}/{name}-empty.png"); await s.Pick(files[3]); }
                 ed.DevPrepare();
                 await ed.Ready;
@@ -83,12 +86,13 @@ public static class PdfEditors
             }
             catch (Exception ex) { log.Add($"{name} FAILED: {ex}"); }
         }
+        await PdfMore.DevShots(outDir, files, size, log);
         return log;
     }
 
-    static void Shot(PdfEditor ed, Size size, string file)
+    internal static void Shot(Editor ed, Size size, string file)
     {
-        size = new(Math.Min(size.Width, ed.Preferred.Width), Math.Min(size.Height, ed.Preferred.Height));
+        if (ed is PdfEditor { Preferred: var most }) size = new(Math.Min(size.Width, most.Width), Math.Min(size.Height, most.Height));
         var shell = new EditorShell(ed, "document.pdf", size);
         var root = (FrameworkElement)shell.Content;
         shell.Content = null;

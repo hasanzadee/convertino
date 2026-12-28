@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.hasanzadee.Convertino</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Convertino</name>
+  <summary>Convert and edit files from a radial menu</summary>
+  <developer id="io.github.hasanzadee">
+    <name>hasanzadee</name>
+  </developer>
+  <description>
+    <p>Drag a file and a flower opens under the pointer. Each petal is something you can do with that file: drop it there and the result appears beside the original, which is never changed.</p>
+    <ul>
+      <li>Images: PNG, JPG, WebP, AVIF, HEIC, crop, resize, annotate, remove the background</li>
+      <li>PDF: merge, split, compress, sign, fill in, lock, pages to pictures</li>
+      <li>Video and audio: other formats, trim, GIF, subtitles, speech to text</li>
+      <li>Documents, tables, archives, text recognition and much more</li>
+    </ul>
+    <p>Everything runs on your computer. On Wayland, files are dragged onto a small tab at the edge of the screen, or opened from the file manager or with a shortcut.</p>
+  </description>
+  <launchable type="desktop-id">convertino.desktop</launchable>
+  <url type="homepage">https://hasanzadee.github.io/convertino/</url>
+  <url type="bugtracker">https://github.com/hasanzadee/convertino/issues</url>
+  <url type="vcs-browser">https://github.com/hasanzadee/convertino</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/hasanzadee/convertino/main/docs/live-preview.png</image>
+      <caption>The flower over a dragged picture</caption>
+    </screenshot>
+  </screenshots>
+  <branding>
+    <color type="primary" scheme_preference="light">#e9d5ff</color>
+    <color type="primary" scheme_preference="dark">#4c2a72</color>
+  </branding>
+  <categories>
+    <category>Utility</category>
+    <category>Graphics</category>
+  </categories>
+  <provides>
+    <binary>convertino</binary>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@">
+      <url type="details">https://github.com/hasanzadee/convertino/releases/tag/v@VERSION@</url>
+    </release>
+  </releases>
+</component>

@@ -173,11 +173,41 @@ public sealed class PhoneShare : IDisposable
                 try { c = await tcp.AcceptTcpClientAsync(_stop.Token); }
                 // whoever knocked was gone before the door opened: the next one is still welcome. A stopped listener says so with another exception
                 catch (SocketException) { await Task.Delay(20, _stop.Token); continue; }
-                if (!_slots.Wait(0)) { c.Dispose(); continue; }
-                _ = Task.Run(async () => { try { await Answer(c); } finally { _slots.Release(); } });
+                if (_slots.Wait(0)) { _ = Task.Run(() => Seated(c)); continue; }
+                // full: a few may wait for a place, the rest are turned away, so nobody can pile up connections
+                if (Interlocked.Increment(ref _waiting) > MostWaiting) { Interlocked.Decrement(ref _waiting); c.Dispose(); continue; }
+                _ = Task.Run(async () =>
+                {
+                    bool place = false;
+                    try { place = await Place(); }
+                    catch (OperationCanceledException) { }
+                    finally { Interlocked.Decrement(ref _waiting); }
+                    if (place) { await Seated(c); return; }
+                    using (c) try { await Head(c.GetStream(), 503, "Retry-After: 5\r\nContent-Length: 0\r\n").WaitAsync(TimeSpan.FromSeconds(2)); }
+                        catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException or ObjectDisposedException or InvalidOperationException) { }
+                });
             }
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException or InvalidOperationException) { }
+    }
+
+    const int MostWaiting = 24;
+    int _waiting;
+    /// <summary>Those who are in but have asked for nothing yet, and since when.</summary>
+    readonly System.Collections.Concurrent.ConcurrentDictionary<CancellationTokenSource, long> _silent = new();
+
+    async Task Seated(TcpClient c) { try { await Answer(c); } finally { _slots.Release(); } }
+
+    /// <summary>Waits for a place, twenty seconds at most. Whoever has been in for two seconds without a word makes room.</summary>
+    async Task<bool> Place()
+    {
+        for (int i = 0; i < 80; i++)
+        {
+            if (await _slots.WaitAsync(250, _stop.Token)) return true;
+            var idle = _silent.OrderBy(x => x.Value).FirstOrDefault();
+            if (idle.Key != null && Environment.TickCount64 - idle.Value > 2000 && _silent.TryRemove(idle.Key, out _)) try { idle.Key.Cancel(); } catch (ObjectDisposedException) { }
+        }
+        return false;
     }
 
     sealed record Request(string Method, string Path, Dictionary<string, string> Headers, byte[] Rest);
@@ -214,7 +244,9 @@ public sealed class PhoneShare : IDisposable
             using (var limit = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token))
             {
                 limit.CancelAfter(TimeSpan.FromSeconds(15));
-                r = await Read(s, limit.Token);
+                _silent[limit] = Environment.TickCount64;
+                try { r = await Read(s, limit.Token); }
+                finally { _silent.TryRemove(limit, out long _); }
             }
             if (r == null) return;
             // the same answer for a wrong key and a wrong path: nothing tells how close a guess was
@@ -243,7 +275,7 @@ public sealed class PhoneShare : IDisposable
     static string Reason(int code) => code switch
     {
         200 => "OK", 206 => "Partial Content", 403 => "Forbidden", 404 => "Not Found", 405 => "Method Not Allowed", 411 => "Length Required",
-        413 => "Content Too Large", 415 => "Unsupported Media Type", 416 => "Range Not Satisfiable", 507 => "Insufficient Storage", _ => "Error",
+        413 => "Content Too Large", 415 => "Unsupported Media Type", 416 => "Range Not Satisfiable", 503 => "Service Unavailable", 507 => "Insufficient Storage", _ => "Error",
     };
 
     Task Head(NetworkStream s, int code, string headers) => Send(s, Encoding.ASCII.GetBytes($"HTTP/1.1 {code} {Reason(code)}\r\n{headers}{Common}\r\n"));

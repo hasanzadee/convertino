@@ -21,7 +21,9 @@ public static class Cutout
     static InferenceSession? _session;
     static string _device = "";
     // DirectML is Windows-only; everywhere else ONNX Runtime runs on the CPU
-    static bool _cpuOnly = !OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("CONVERTINO_CUTOUT_CPU") == "1";
+    static readonly bool NoGpu = !OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("CONVERTINO_CUTOUT_CPU") == "1";
+    static bool _cpuOnly = NoGpu;
+    static int _gpuFailures;
 
     public static async Task Run(Job job)
     {
@@ -151,6 +153,7 @@ public static class Cutout
             Log.Error("cutout: GPU run failed, retrying on CPU", ex);
             _session?.Dispose();
             _session = null;
+            _gpuFailures++;
             _cpuOnly = true;
             return InferOn(Open(), img, ct);
         }
@@ -232,6 +235,7 @@ public static class Cutout
             if (_session == null) return;
             _session.Dispose();
             _session = null;
+            _cpuOnly = NoGpu || _gpuFailures > 2; // the GPU may only have been short of memory: next time it gets another chance, but not for ever
             Log.Info("cutout: model unloaded");
         }
         finally { Gate.Release(); }

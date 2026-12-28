@@ -108,6 +108,8 @@ public static class Watches
     // ---------- the desktop app's watchers ----------
 
     static readonly Dictionary<string, Watcher> Running = [];
+    /// <summary>A new file is being converted, or waits for its turn.</summary>
+    public static bool Busy { get { lock (Running) return Running.Values.Any(w => w.Busy); } }
     static FileSystemWatcher? _listWatcher;
     static Timer? _reload;
     static Action<Job, WatchFolder>? _done;
@@ -222,6 +224,8 @@ public sealed class Watcher : IDisposable
         _ = Task.Run(Worker);
         Log.Info($"watch: {wf.Path} → {wf.Action}");
     }
+
+    public bool Busy { get { lock (_pending) return _pending.Count > 0; } }
 
     void Consider(string path, bool rescan = false)
     {

@@ -27,6 +27,9 @@ public interface IPlatform
     /// <summary>Interactive image window by id (crop, adjust, annotate, addbg, redact; erase, pickfaces, idphoto, scan; sign, watermark, lock, unlock, fillform) or null if this UI has none.</summary>
     Func<Job, Task>? Editor(string id);
 
+    /// <summary>The voices the system can read a text aloud with; null when it has none.</summary>
+    ISystemVoices? Voices => CommandVoices.Find();
+
     void Reveal(string path);
     void Open(string path);
     void SetAutostart(bool on);
@@ -49,8 +52,10 @@ public interface IJobUi
     /// <summary>Run on the UI thread.</summary>
     void Post(Action a);
     IJobView Show(PetalAction action, IReadOnlyList<string> files, ScreenPoint where);
-    /// <summary>A card with two buttons that stays until answered.</summary>
-    Task<bool> Ask(ScreenPoint where, string title, string text, string? icon, string yes, string no, string? tip) => Task.FromResult(false);
+    /// <summary>A card with two buttons that stays until answered, or until <paramref name="gone"/>: then the answer is no.</summary>
+    Task<bool> Ask(ScreenPoint where, string title, string text, string? icon, string yes, string no, string? tip, CancellationToken gone = default) => Task.FromResult(false);
+    /// <summary>The card of a big batch (<see cref="JobQueue"/>): with buttons to pause (or go on) and to stop. Null where there is none.</summary>
+    IBatchView? Batch(ScreenPoint where, string? icon, Action pause, Action stop) => null;
 }
 
 public static class Platform
