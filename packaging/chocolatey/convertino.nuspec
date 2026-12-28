@@ -20,6 +20,8 @@
 
 Pictures, PDF, Word, Excel and PowerPoint, video and audio, e-books, drawings, archives and more. Everything runs on your computer. Video and audio need ffmpeg (`choco install ffmpeg`).
 
+Needs 64-bit Windows 10 version 2004 (build 19041), Windows Server 2022 or newer.
+
 Installs for the user who runs Chocolatey, not for the whole machine.</description>
   </metadata>
   <files>

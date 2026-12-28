@@ -1,5 +1,9 @@
 $ErrorActionPreference = 'Stop'
 
+# The setup refuses older systems (MinVersion in setup.iss) with a bare exit code 1: say why instead.
+$build = [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber
+if ($build -lt 19041) { throw "Convertino needs Windows 10 version 2004 (build 19041), Windows Server 2022 or newer. This is build $build." }
+
 $package = @{
   packageName    = 'convertino'
   fileType       = 'exe'
