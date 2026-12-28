@@ -2,7 +2,7 @@
 
 What the Store takes, what the package does differently, and the steps for the owner. The Microsoft pages linked here were read on 25 December 2026; they change, so look again before submitting.
 
-**State:** `build-msix.ps1` builds a package that Microsoft's `makeappx` accepts. It has never been installed or submitted. [What hasn't been tested](#not-tested) says what to try first.
+**State:** on 28 December 2026 the 1.8.0 package was signed with a test certificate and installed on a throwaway Windows Server 2025. It started, converted a picture, `convertino` worked in a terminal, uninstalling left nothing behind, and the App Certification Kit said PASS (its optional check "Blocked executables" notes that Convertino can start other programs). [Not tested yet](#not-tested) lists the rest. The texts for the listing are in [listing.md](listing.md).
 
 ## Which kind of listing
 
@@ -49,7 +49,7 @@ An individual account can't be turned into a company account later. [Policy 10.1
    - Say in the description that Convertino can run plugins, and that its catalogue downloads them when asked (policy 10.2.2, see below).
    - At least one PNG screenshot of 1366 × 768 or larger; four or more are recommended. `dist\msix\store-tile-300.png` is the 300 × 300 tile. ([images](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/screenshots-and-images))
    - At most 7 search terms.
-   - A privacy policy address. It's required for this kind of app even if nothing is collected (policy 10.5.1). **There isn't one yet.** It has to name every place Convertino connects to when asked, among them GitHub, translation services and AI model downloads.
+   - A privacy policy address. It's required for this kind of app even if nothing is collected (policy 10.5.1). It's <https://hasanzadee.github.io/convertino/privacy.html>; keep it in step with every place Convertino connects to.
    - If the version has features that answer with generated text or pictures, tick live generative AI and offer a way to report bad answers (policy 11.16).
 9. Fill in the age rating questions and submit.
 
@@ -97,12 +97,10 @@ The app finds out whether its own program folder belongs to a package ([`Package
 None of this can be tried without installing the package, which needs a certificate the computer trusts or developer mode. On a test machine, not your own:
 
 1. Sign a copy with a test certificate, trust that certificate there, and install it.
-2. Run the [Windows App Certification Kit](https://learn.microsoft.com/en-us/windows/uwp/debug-test-perf/windows-app-certification-kit) on it. It installs and starts the app, so it wasn't run here either.
+2. Run the [Windows App Certification Kit](https://learn.microsoft.com/en-us/windows/uwp/debug-test-perf/windows-app-certification-kit) on it again for a new version.
 3. Check:
    - start, drag a file, tap Shift, convert
    - "Start with Windows" on, sign out and in; then off in Task Manager, and what the panel says
-   - `convertino --version` in a new terminal
    - Open with → Convertino, with one file and with several
    - a plugin, and a video with ffmpeg from winget
    - with the normal copy installed: settings taken over, no second icon after signing in
-   - uninstall: `%LOCALAPPDATA%\Packages\<package>` is gone

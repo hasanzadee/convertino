@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Convertino: privacy</title>
+<link rel="icon" href="icon.png">
+<style>
+  body { margin: 0; background: #14141c; color: #e6e6f0; font: 17px/1.6 system-ui, "Segoe UI", sans-serif }
+  main { max-width: 44rem; margin: 0 auto; padding: 3rem 1.25rem 5rem }
+  h1 { line-height: 1.2 } h2 { margin-top: 2.2rem }
+  a { color: #cba6f7 } code { background: #26263a; padding: .1em .35em; border-radius: 4px; overflow-wrap: anywhere }
+  table { width: 100%; border-collapse: collapse } td, th { text-align: left; vertical-align: top; padding: .6rem .8rem .6rem 0; border-bottom: 1px solid #34344a }
+</style>
+<main>
+<p><a href="./">← Convertino</a></p>
+<h1>Privacy</h1>
+<p>Convertino works on your computer. It has no account, no ads and no usage tracking, and its author receives nothing about you, your files or how you use the app.</p>
+
+<h2>What stays on your computer</h2>
+<p>The files you convert, the results, your settings, recipes, signatures, watched folders, the list of recent results, the activity counters and a log for finding faults. File names can be in the list and the log. Your files and results stay in your folders; the rest is in <code>%APPDATA%\Convertino</code> on Windows (the Microsoft Store copy keeps it in its own package folder), <code>~/.config/convertino</code> on Linux and <code>~/Library/Application Support/Convertino</code> on macOS, and you can delete it at any time.</p>
+
+<h2>When Convertino uses the internet</h2>
+<p>Only for these, and only if you ask for them or allowed them. As with any connection, the other side sees your IP address.</p>
+<table>
+<tr><th>For</th><th>Connects to</th><th>What is sent</th></tr>
+<tr><td>Checking for updates, if you said yes. Not in the Microsoft Store copy.</td><td>GitHub</td><td>A request for the newest version</td></tr>
+<tr><td>Downloading an optional AI model, voice or language</td><td>Hugging Face, GitHub, Google Cloud Storage (Mozilla's translation models), Silero</td><td>A request for that file, none of your files</td></tr>
+<tr><td>The plugin catalogue</td><td>GitHub</td><td>A request for the list and the plugin you pick</td></tr>
+<tr><td>Online translation with your own key</td><td>Google Cloud Translation or DeepL, whichever you chose</td><td>The text to translate and your key. Convertino asks before the first time.</td></tr>
+<tr><td>Your own LibreTranslate or AI model server</td><td>The address you entered</td><td>The text to work on, your question and the key for that server, if you set one</td></tr>
+<tr><td>A time stamp on a PDF signature, if you turn it on</td><td>The time stamp server you chose</td><td>A checksum of the signature, not the document</td></tr>
+<tr><td>A picture or link dropped from a browser</td><td>The site it comes from</td><td>A request for that file</td></tr>
+</table>
+<p>What those services do with a request is covered by their own privacy policies. A plugin is a separate program: what it does is up to its author, and Convertino asks before installing one.</p>
+<p>Sending files to a phone goes over your local network, straight from one device to the other.</p>
+
+<h2>Keys and passwords</h2>
+<p>Keys for translation services are encrypted by Windows, or kept in the macOS keychain or the Linux secret service. Where Linux has no such service, they are in a file only you can read.</p>
+
+<h2>Questions and changes</h2>
+<p>Ask in <a href="https://github.com/hasanzadee/convertino/issues">GitHub issues</a>; they are public. The source code is there too, so all of this can be checked. Changes to this page are kept in its history on GitHub.</p>
+<p>Last changed: 28 December 2026</p>
+</main>
+</html>
