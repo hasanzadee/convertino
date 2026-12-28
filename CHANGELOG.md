@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- macOS: right after the start, on a busy Mac, the first flower could close before the drag reached it. It waits longer now.
+
 ## 1.8.0 — 2026-12-28
 
 **Do it**: write what you want done with the dropped files, in your own words, and get a chain of petals.
