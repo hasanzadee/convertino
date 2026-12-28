@@ -170,10 +170,14 @@ public sealed partial class CommandVoices : ISystemVoices
         return r;
     }
 
-    /// <summary>"say" takes [[rate 90]] in a text as an order to itself, and on newer Macs <c>&lt;break time="60s"/></c> too: a tag has no space after its bracket.</summary>
-    internal static string Plain(string text) => TagRx().Replace(text.Replace("[[", "[ ["), "< ");
+    /// <summary>
+    /// "say" takes [[rate 90]] in a text as an order to itself, and on newer Macs the tags of SSML too, even with a space inside:
+    /// <c>&lt; break time="60s"/></c> is a minute of silence. Other brackets are read the same and order nothing. "a &lt; b" stays.
+    /// </summary>
+    internal static string Plain(string text) => TagRx().Replace(text.Replace("[[", "[ ["), "‹");
 
-    [GeneratedRegex(@"<(?=[\p{L}_/!?])")] private static partial Regex TagRx();
+    [GeneratedRegex(@"<(?=[\p{L}_/!?]|\s+[/!?\s]*(?:[a-z]+:|speak|break|prosody|emphasis|say-as|phoneme|sub|audio|voice|mark|lexicon|lookup|desc|par|seq|media|lang|token|meta|paragraph|sentence)\b)", RegexOptions.IgnoreCase)]
+    private static partial Regex TagRx();
 
     public async Task<byte[]> Say(SpeakVoice voice, string text, double speed, CancellationToken ct)
     {
