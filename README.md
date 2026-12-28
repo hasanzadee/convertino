@@ -107,6 +107,12 @@ Converting a file usually means opening an app, finding *Export…*, picking a f
 
 Download **`Convertino-Setup.exe`** from the [latest release](https://github.com/hasanzadee/convertino/releases/latest) and run it. It isn't code-signed, so SmartScreen may ask first (*More info → Run anyway*).
 
+Or with [Chocolatey](https://community.chocolatey.org/packages/convertino):
+
+```powershell
+choco install convertino
+```
+
 Or with [Scoop](https://scoop.sh):
 
 ```powershell
