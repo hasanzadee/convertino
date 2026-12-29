@@ -105,7 +105,9 @@ Converting a file usually means opening an app, finding *Export…*, picking a f
 
 ### Windows 10 / 11
 
-Download **`Convertino-Setup.exe`** from the [latest release](https://github.com/hasanzadee/convertino/releases/latest) and run it. It isn't code-signed, so SmartScreen may ask first (*More info → Run anyway*).
+Get it from the [**Microsoft Store**](https://apps.microsoft.com/detail/9NMJVM0X1043): signed by Microsoft, and the Store keeps it up to date.
+
+Or download **`Convertino-Setup.exe`** from the [latest release](https://github.com/hasanzadee/convertino/releases/latest) and run it. It isn't code-signed, so SmartScreen may ask first (*More info → Run anyway*).
 
 Or with [Chocolatey](https://community.chocolatey.org/packages/convertino):
 
