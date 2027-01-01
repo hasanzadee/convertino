@@ -19,6 +19,15 @@
 <h2>What stays on your computer</h2>
 <p>The files you convert, the results, your settings, recipes, signatures, watched folders, the list of recent results, the activity counters and a log for finding faults. File names can be in the list and the log. Your files and results stay in your folders; the rest is in <code>%APPDATA%\Convertino</code> on Windows (the Microsoft Store copy keeps it in its own package folder), <code>~/.config/convertino</code> on Linux and <code>~/Library/Application Support/Convertino</code> on macOS, and you can delete it at any time.</p>
 
+<h2>Clipboard, screen and sound</h2>
+<p>Convertino uses these only when you ask for it, and sends none of them to its author.</p>
+<ul>
+<li><b>Clipboard.</b> Read when you press the clipboard shortcut or run a clipboard command, and it keeps no clipboard history. A pasted picture is saved as a file once you pick a petal for it. Text marked as secret by a password manager is shown as hidden.</li>
+<li><b>Screen.</b> Captured or recorded when you start it, and only the part you choose. The picture or video is saved in your own folders.</li>
+<li><b>Microphone and the computer's sound.</b> Off at the start of every recording. If you switch one on, its sound becomes part of that video file.</li>
+</ul>
+<p>What was captured stays on your computer like any other file, unless you send it somewhere yourself, for example to your phone or a translation service.</p>
+
 <h2>When Convertino uses the internet</h2>
 <p>Only for these, and only if you ask for them or allowed them. As with any connection, the other side sees your IP address.</p>
 <table>
@@ -32,13 +41,13 @@
 <tr><td>A picture or link dropped from a browser</td><td>The site it comes from</td><td>A request for that file</td></tr>
 </table>
 <p>What those services do with a request is covered by their own privacy policies. A plugin is a separate program: what it does is up to its author, and Convertino asks before installing one.</p>
-<p>Sending files to a phone goes over your local network, straight from one device to the other.</p>
+<p>Files go to and from a phone over your local network, straight from one device to the other. The phone opens a long random link from a QR code; anyone on that network who has the link can open it too, and the connection is not encrypted. Receiving is off until you turn it on, and sharing ends when you close its window or after ten quiet minutes.</p>
 
 <h2>Keys and passwords</h2>
 <p>Keys for translation services are encrypted by Windows, or kept in the macOS keychain or the Linux secret service. Where Linux has no such service, they are in a file only you can read.</p>
 
 <h2>Questions and changes</h2>
 <p>Ask in <a href="https://github.com/hasanzadee/convertino/issues">GitHub issues</a>; they are public. The source code is there too, so all of this can be checked. Changes to this page are kept in its history on GitHub.</p>
-<p>Last changed: 28 December 2026</p>
+<p>Last changed: 1 January 2027</p>
 </main>
 </html>
